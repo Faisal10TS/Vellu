@@ -1383,6 +1383,25 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // invoerveld dichtgeklapt achter een linkje. Zie renderDiscountField().
   const [discountFieldOpen, setDiscountFieldOpen] = useState(false);
   const [clientFound, setClientFound] = useState(false);
+  // Klantenstop (25-11-2026, initialSalon.new_clients_paused): book-appointment
+  // laat online alleen nog bestaande klanten van deze salon boeken. knownDevice
+  // = dit toestel boekte hier eerder (localStorage of de server-cookie); dan
+  // tonen we de melding vooraf niet. Alleen een hint voor de weergave, de
+  // server beslist. ksRejected = de server weigerde (new_clients_paused): een
+  // blijvend blok in de bevestigstap, want een toast verdwijnt na 5 s en kan
+  // geen knoppen hebben.
+  const ksOn = initialSalon.new_clients_paused === true;
+  const [knownDevice, setKnownDevice] = useState(() => !!rememberedClientOf(initialSalon.id));
+  // Onbekend toestel onder de klantenstop: de melding pas tonen als de
+  // server-cookie (/api/rc, effect hieronder) heeft geantwoord, of na 1,5 s.
+  // Anders flitst hij even op bij een vaste klant wiens iPhone localStorage wiste.
+  const [ksDeviceChecked, setKsDeviceChecked] = useState(() => !ksOn || !!rememberedClientOf(initialSalon.id));
+  useEffect(() => {
+    if (ksDeviceChecked) return;
+    const t = setTimeout(() => setKsDeviceChecked(true), 1500);
+    return () => clearTimeout(t);
+  }, [ksDeviceChecked]);
+  const [ksRejected, setKsRejected] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
   const [waitlistDone, setWaitlistDone] = useState(false);
@@ -1505,6 +1524,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     return () => clearTimeout(t);
   }, [form.email, initialSalon.id]);
 
+  useEffect(() => { setKsRejected(false); }, [form.email, form.phone]);
+
   // "Niet jij?": wist ALLES wat dit toestel voor deze salon onthoudt (niet
   // alleen de getoonde persoon: anders kwam bij het volgende bezoek de
   // volgende opgeslagen persoon tevoorschijn en ging die weer in de cookie)
@@ -1516,6 +1537,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     } catch { /* private mode — skip silently */ }
     forgetOnServer(initialSalon.id);
     setClientFound(false);
+    setKnownDevice(false);
     setDetailsTouched({});
     setForm(f => ({ ...f, firstName: "", lastName: "", email: "", phone: "" }));
     setTimeout(() => document.getElementById("vl-f-first")?.focus(), 0);
@@ -1527,7 +1549,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // zetten we hem nu eenmalig. Eén keer per paginabezoek.
   const serverMemoryRef = useRef(false);
   useEffect(() => {
-    if (mode !== "booking" || reviewMode || serverMemoryRef.current) return;
+    // Onder de klantenstop al op de profielpagina: dan weten we vóór de
+    // melding of dit toestel hier eerder boekte (iPhone wist localStorage).
+    if ((mode !== "booking" && !ksOn) || reviewMode || serverMemoryRef.current) return;
     serverMemoryRef.current = true;
     const salonId = initialSalon.id;
     const local = rememberedClientOf(salonId);
@@ -1548,6 +1572,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         const cl = j && j.client;
         if (!cl || !cl.firstName || !cl.email) return;
         rememberLocally(salonId, cl);
+        setKnownDevice(true);
         try { localStorage.setItem(returnSyncKeyOf(salonId), cl.email); } catch { /* skip */ }
         // Alleen als de klant nog niets heeft getypt; het welkomstblok volgt
         // vanzelf via de e-mailcontrole hierboven.
@@ -1555,8 +1580,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
           ? f
           : { ...f, firstName: cl.firstName, lastName: cl.lastName || "", email: cl.email, phone: cl.phone || "" });
       })
-      .catch(() => { /* geen cookie of geen server (lokale dev) — niets aan de hand */ });
-  }, [mode, reviewMode, initialSalon.id]);
+      .catch(() => { /* geen cookie of geen server (lokale dev) — niets aan de hand */ })
+      .finally(() => setKsDeviceChecked(true));
+  }, [mode, reviewMode, initialSalon.id, ksOn]);
 
   // Scroll-spy: update active tab based on which section is closest to top
   useEffect(() => {
@@ -2279,7 +2305,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     return selectedServices.flatMap(item => item.extras);
   };
 
-  const reset = () => { setMode("profile"); setStep(hasLocations ? 0 : 1); setSelectedServices([]); setPreferredStaff(null); setProductSel({}); setTime(null); setDone(false); setPrepayInfo(null); setBookedAppointmentId(null); setSubmitting(false); setSlotsRefreshKey(k => k + 1); setClientNoShows(0); { const rc = rememberedClientOf(initialSalon.id); setForm({ firstName: "", lastName: "", email: "", phone: "", payment: "on-arrival", allergies: "", birthday: "", website: "", ...rc }); setClientFound(rc ? rc.firstName : false); } setPolicyAgreed(false); setAppliedDiscount(null); setDiscountCode(""); if (hasLocations) setSelectedLocation(null); setWaitlistOpen(false); setWaitlistDone(false); setWaitlistNotes(""); setWaitlistError(""); };
+  const reset = () => { setMode("profile"); setStep(hasLocations ? 0 : 1); setSelectedServices([]); setPreferredStaff(null); setProductSel({}); setTime(null); setDone(false); setPrepayInfo(null); setBookedAppointmentId(null); setSubmitting(false); setSlotsRefreshKey(k => k + 1); setClientNoShows(0); { const rc = rememberedClientOf(initialSalon.id); setForm({ firstName: "", lastName: "", email: "", phone: "", payment: "on-arrival", allergies: "", birthday: "", website: "", ...rc }); setClientFound(rc ? rc.firstName : false); } setPolicyAgreed(false); setAppliedDiscount(null); setDiscountCode(""); if (hasLocations) setSelectedLocation(null); setWaitlistOpen(false); setWaitlistDone(false); setWaitlistNotes(""); setWaitlistError(""); setKsRejected(false); };
 
   // Alleen een dag die nog boekbare tijden heeft (vol, niet dicht) kan op de
   // wachtlijst: een dag zonder tijd — gesloten, of vandaag na de laatste slot —
@@ -2379,6 +2405,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
             ? (lang === "nl" ? "Te veel pogingen, probeer het zo opnieuw." : lang === "es" ? "Demasiados intentos, inténtalo de nuevo en un momento." : "Too many attempts, try again in a moment.")
             // Mailplafond per adres in waitlist-notify (5 per salon, 15 in
             // totaal, per 24 uur).
+            // Klantenstop (25-11-2026): ook de wachtlijst alleen voor bestaande klanten.
+            : code === "new_clients_paused"
+              ? (lang === "nl" ? "Deze salon neemt op dit moment geen nieuwe klanten aan, ook niet via de wachtlijst. Ben je al klant? Gebruik dan het e-mailadres dat de salon van je heeft. Heeft de salon alleen je telefoonnummer, dan werkt dat ook." : lang === "es" ? "Este salón no acepta clientes nuevos en este momento, tampoco en la lista de espera. ¿Ya eres cliente? Usa el correo electrónico que el salón tiene de ti. Si el salón solo tiene tu número de teléfono, también sirve." : "This salon isn't taking new clients right now, not via the waitlist either. Already a client? Use the email address the salon has for you. If the salon only has your phone number, that works too.")
             : code === "waitlist_limit"
               ? (lang === "nl" ? "Dit e-mailadres is vandaag al vaak op de wachtlijst gezet. Probeer het morgen opnieuw of neem contact op met de salon." : lang === "es" ? "Este correo ya se ha apuntado muchas veces hoy a la lista de espera. Inténtalo mañana o contacta con el salón." : "This email address has joined the waitlist many times today. Try again tomorrow or contact the salon.")
               : T[lang].waitlistSubmitError);
@@ -2408,6 +2437,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     const rc = rememberedClientOf(initialSalon.id);
     setForm({ firstName: "", lastName: "", email: "", phone: "", payment: "on-arrival", allergies: "", birthday: "", website: "", ...rc });
     setClientFound(rc ? rc.firstName : false);
+    setKsRejected(false);
     setPolicyAgreed(false);
     setAppliedDiscount(null);
     setDiscountCode("");
@@ -3138,6 +3168,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       const remembered = { firstName: form.firstName, lastName: form.lastName, email: form.email.trim().toLowerCase(), phone: form.phone || "" };
       rememberLocally(initialSalon.id, remembered);
       rememberOnServer(initialSalon.id, remembered);
+      setKnownDevice(true);
+      setKsRejected(false);
 
       // Bevestiging, melding aan de salon en sms gaan volledig server-side via
       // book-appointment. De oude terugvalroute hier (sendEmails/sendSMS vanuit
@@ -3256,6 +3288,13 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         staff_not_available: lang === "es" ? "Este estilista no trabaja a esta hora." : isNl ? "Deze medewerker werkt niet op dit tijdstip." : "This stylist doesn't work at this time.",
         products_not_available: lang === "es" ? "Los productos no están disponibles ahora mismo — quítalos de tu reserva." : isNl ? "Producten zijn nu even niet beschikbaar — haal ze uit je boeking." : "Products aren't available right now — please remove them from your booking.",
         too_many_products: lang === "es" ? "Demasiados productos en una sola reserva — reduce la cantidad." : isNl ? "Te veel producten in één boeking — verklein je aantal." : "Too many products in one booking — please reduce the quantity.",
+        // Klantenstop (25-11-2026). Normaal toont het blok in de bevestigstap
+        // dit (zie hieronder); deze tekst is het vangnet.
+        new_clients_paused: lang === "es"
+          ? "Este salón solo acepta reservas online de clientes existentes."
+          : isNl
+            ? "Deze salon neemt online alleen boekingen van bestaande klanten aan."
+            : "This salon only takes online bookings from existing clients.",
       };
       // Drie fallback-lagen vóór de generieke tekst (Faisal 29-08: "zeg WAAROM"):
       // 1. db_error_*/create_failed = onze kant → "probeer zo opnieuw";
@@ -3263,7 +3302,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       //    Instagram-webview) → expliciet "je pagina lijkt verouderd";
       // 3. écht onbekend → generieke tekst MET de servercode erbij, zodat de
       //    salon bij een supportvraag meteen kan doorgeven wat er stond.
-      const STALE_CODES = ["variant_required", "invalid_json", "missing_salon_slug", "missing_services", "too_many_services", "invalid_date", "invalid_time", "missing_client", "invalid_request", "invalid_datetime", "variant_service_mismatch", "extra_service_mismatch"];
+      const STALE_CODES = ["variant_required", "invalid_json", "missing_salon_slug", "missing_services", "too_many_services", "invalid_date", "invalid_time", "missing_client", "invalid_request", "invalid_datetime", "variant_service_mismatch", "extra_service_mismatch", "invalid_location"];
       let msg = MAP[code];
       if (!msg) {
         if (code.startsWith("db_error") || code === "client_create_failed" || code === "appointment_create_failed") {
@@ -3294,13 +3333,116 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         setForm(f => ({ ...f, payment: "on-arrival" }));
         if (!goToStep(3)) msg = `${timeGoneText} ${msg}`;
       }
-      setErrorToast(msg);
-      setTimeout(() => setErrorToast(""), 5000);
+      if (code === "new_clients_paused") {
+        // Klantenstop: blijvend blok met contactknop in de bevestigstap, geen toast.
+        setKsRejected(true);
+        setTimeout(() => {
+          try { document.querySelector("[data-ks-rejected]")?.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* best-effort */ }
+        }, 60);
+      } else {
+        setErrorToast(msg);
+        setTimeout(() => setErrorToast(""), 5000);
+      }
       setSubmitting(false);
       submittingRef.current = false;
     }
   };
 
+
+  // ─── KLANTENSTOP (25-11-2026) ─────────────────────────────────
+  // Melding vooraf (profielpagina en de eerste stap van het boeken) voor wie
+  // niet als klant op dit toestel bekend is, en het blok na een weigering met
+  // een knop om de salon te bereiken. Geen gegevens van wie dan ook: alleen wat
+  // de bezoeker zelf invulde en de openbare contactgegevens van de salon.
+  const ksSalonName = initialSalon.name || (lang === "nl" ? "Deze salon" : lang === "es" ? "Este salón" : "This salon");
+  const renderKsNotice = (where) => (!ksOn || knownDevice || !ksDeviceChecked) ? null : (
+    <div data-ks-notice={where} role="note" style={{ display: "flex", gap: 10, alignItems: "flex-start", background: `${accent}10`, border: `1px solid ${accent}30`, borderRadius: 12, padding: "12px 14px", margin: where === "profile" ? "28px 0 0" : "0 0 16px", textAlign: "left" }}>
+      <span aria-hidden="true" style={{ color: accentText, flexShrink: 0, marginTop: 1, display: "inline-flex" }}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+      </span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 3 }}>
+          {lang === "nl" ? "Geen nieuwe klanten op dit moment" : lang === "es" ? "Ahora no acepta clientes nuevos" : "Not taking new clients right now"}
+        </div>
+        <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
+          {lang === "nl"
+            ? `${ksSalonName} neemt op dit moment geen nieuwe klanten aan. Ben je al klant? Boek dan met het e-mailadres dat de salon van je heeft. Heeft de salon alleen je telefoonnummer, dan werkt dat ook.`
+            : lang === "es"
+              ? `${ksSalonName} no acepta clientes nuevos en este momento. ¿Ya eres cliente? Reserva con el correo electrónico que el salón tiene de ti. Si el salón solo tiene tu número de teléfono, también sirve.`
+              : `${ksSalonName} isn't taking new clients at the moment. Already a client? Book with the email address the salon has for you. If the salon only has your phone number, that works too.`}
+        </div>
+      </div>
+    </div>
+  );
+  // Eén contactknop, in deze volgorde: WhatsApp, bellen, mailen, Instagram.
+  const ksContactButton = () => {
+    const btn = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, textDecoration: "none", flex: "1 1 180px" };
+    const wa = initialSalon.whatsapp_number;
+    if (wa) {
+      const msg = lang === "nl"
+        // Neutraal: het blok staat ook bij een bestaande klant wiens gegevens
+        // net niet overeenkwamen (ander adres of nummer dan de salon heeft).
+        ? `Hoi ${initialSalon.name || ""}, ik wil graag een afspraak maken, maar online boeken lukt niet: ik word niet herkend als klant. Kunnen jullie me helpen?`
+        : lang === "es"
+          ? `Hola ${initialSalon.name || ""}, quiero pedir una cita, pero no puedo reservar online: no me reconocen como cliente. ¿Me pueden ayudar?`
+          : `Hi ${initialSalon.name || ""}, I'd like to book an appointment, but I can't book online: I'm not recognised as a client. Could you help me?`;
+      return (
+        <a href={getWhatsAppUrl(wa, msg, initialSalon.country_code)} target="_blank" rel="noopener noreferrer" className="btn-ghost" data-ks-contact="whatsapp" style={{ ...btn, color: "#25d366", borderColor: "rgba(37,211,102,0.35)" }}>
+          <WhatsAppLogo size={15} /> {lang === "nl" ? "WhatsApp de salon" : lang === "es" ? "WhatsApp al salón" : "WhatsApp the salon"}
+        </a>
+      );
+    }
+    const tel = String(initialSalon.salon_phone || "").replace(/[^\d+]/g, "");
+    if (tel.replace(/\D/g, "").length >= 6) {
+      return (
+        <a href={`tel:${tel}`} className="btn-ghost" data-ks-contact="phone" style={btn}>
+          <NavIcon name="phone" size={14} color="currentColor" /> {lang === "nl" ? "Bel de salon" : lang === "es" ? "Llama al salón" : "Call the salon"}
+        </a>
+      );
+    }
+    const mail = String(initialSalon.salon_email || "").trim();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+      return (
+        <a href={`mailto:${mail}`} className="btn-ghost" data-ks-contact="email" style={btn}>
+          <NavIcon name="mail" size={14} color="currentColor" /> {lang === "nl" ? "Mail de salon" : lang === "es" ? "Escribe al salón" : "Email the salon"}
+        </a>
+      );
+    }
+    const ig = igHandle(initialSalon.salon_instagram);
+    if (ig) {
+      return (
+        <a href={`https://instagram.com/${ig}`} target="_blank" rel="noopener noreferrer" className="btn-ghost" data-ks-contact="instagram" style={btn}>
+          Instagram
+        </a>
+      );
+    }
+    return null;
+  };
+  const renderKsRejected = () => !ksRejected ? null : (
+    <div data-ks-rejected role="alert" style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "14px 16px", marginBottom: 16, textAlign: "left" }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+        <span aria-hidden="true" style={{ flexShrink: 0, marginTop: 1, display: "inline-flex" }}><NavIcon name="alerttri" size={16} color={c.warning} /></span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 4 }}>
+            {lang === "nl" ? "Online boeken is alleen voor bestaande klanten" : lang === "es" ? "La reserva online es solo para clientes existentes" : "Online booking is for existing clients only"}
+          </div>
+          <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
+            {lang === "nl"
+              ? `We herkennen deze gegevens niet als klant van ${ksSalonName}. Ben je al klant? Gebruik dan het e-mailadres dat de salon van je heeft; heeft de salon alleen je telefoonnummer, dan werkt dat ook. Nieuw bij de salon? Neem dan even contact op.`
+              : lang === "es"
+                ? `No reconocemos estos datos como cliente de ${ksSalonName}. ¿Ya eres cliente? Usa el correo electrónico que el salón tiene de ti; si el salón solo tiene tu número de teléfono, también sirve. ¿Eres nuevo en el salón? Ponte en contacto con ellos.`
+                : `We don't recognise these details as a client of ${ksSalonName}. Already a client? Use the email address the salon has for you; if the salon only has your phone number, that works too. New to the salon? Please get in touch with them.`}
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+        {ksContactButton()}
+        <button type="button" className="btn-ghost" data-ks-edit style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, flex: "1 1 180px" }} onClick={() => { setKsRejected(false); goToStep(3); }}>
+          {lang === "nl" ? "Gegevens aanpassen" : lang === "es" ? "Cambiar mis datos" : "Change my details"}
+        </button>
+      </div>
+    </div>
+  );
 
   // ─── SALON PROFILE VIEW ─────────────────────────────────────
   const FULL_DAYS = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
@@ -3790,6 +3932,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
           {/* ─── MAIN CONTENT ─── */}
           <div className="profile-main">
+
+            {renderKsNotice("profile")}
 
             {/* SERVICES */}
             <section ref={el => profileSectionRefs.current.services = el} className="profile-section">
@@ -4842,6 +4986,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
               {/* Step 0 — Location selection (desktop, only if multiple) */}
               {step === 0 && hasLocations && <>
+                {renderKsNotice("flow")}
                 <PTitle sub={t.selectLocationSub}>{t.selectLocation}</PTitle>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   {(initialSalon.locations || []).map(loc => (
@@ -4857,6 +5002,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
               {/* Step 1 — Service selection (multi-select) */}
               {step === 1 && <>
+                {!hasLocations && renderKsNotice("flow")}
                 <PTitle sub={t.selectServiceSub}>{t.selectService}</PTitle>
                 
                 {/* Category tabs — scrollable with arrows for long lists */}
@@ -5455,6 +5601,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     <div style={{ fontSize: 12, color: c.textLabel, marginTop: 2 }}>{t.confirmSub}</div>
                   </div>
                 </div>
+                {renderKsRejected()}
                 <div className="flow-card" data-confirm-card style={{ padding: "4px 18px", marginBottom: 20 }}>
                   {/* Services list */}
                   <div className="confirm-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
@@ -5645,6 +5792,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
                   {/* Step 0 — Location selection (only if multiple locations) */}
                   {step === 0 && hasLocations && <>
+                {renderKsNotice("flow")}
                     <PTitle sub={t.selectLocationSub}>{t.selectLocation}</PTitle>
                     {(initialSalon.locations || []).map(loc => (
                       <div key={loc.id} className={`service-card ${selectedLocation?.id === loc.id ? "sel" : ""}`} onClick={() => { setSelectedLocation(loc); autoDateRef.current = fmt(getToday()); setDate(autoDateRef.current); setTime(null); }}>
@@ -5665,6 +5813,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
                   {/* Step 1 — Service selection (multi-select) */}
                   {step === 1 && <>
+                    {!hasLocations && renderKsNotice("flow")}
                     <PTitle sub={t.selectServiceSub}>{t.selectService}</PTitle>
                     
                     {/* Category tabs — scrollable with arrows for long lists */}
@@ -6064,6 +6213,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   {/* Step 4 — Confirm (mobile) */}
                   {step === 4 && <>
                     <PTitle sub={t.confirmSub}>{t.confirmBooking}</PTitle>
+                    {renderKsRejected()}
                     <div className="flow-card" data-confirm-card style={{ padding: "4px 18px", marginBottom: 20 }}>
                       {/* Services list */}
                       <div className="confirm-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>

@@ -184,7 +184,7 @@ function stylistenVan(a: any): string[] {
 // niemand een mail — "er is een plek vrij" voor iets wat er niet in past, of
 // bij een andere stylist, stuurt de klant voor niets naar de boekingspagina.
 // Zelfde regel als OwnerApp.notifyWaitlistSpot en prepay-watch.
-async function notifyWaitlist(appt: any, salonMeta: { name?: string; accent?: string; logo?: string; slug?: string; lang?: string; cc?: string | null }) {
+async function notifyWaitlist(appt: any, salonMeta: { name?: string; accent?: string; logo?: string; slug?: string; lang?: string; cc?: string | null; paused?: boolean }) {
   try {
     const ownerId = appt.owner_id;
     const date = appt.date;
@@ -211,8 +211,21 @@ async function notifyWaitlist(appt: any, salonMeta: { name?: string; accent?: st
       const nodig = (Array.isArray(e.service_ids) ? e.service_ids : []).reduce((s: number, id: string) => s + (duurVan.get(id) || 0), 0);
       return nodig <= vrij;
     });
+    // Klantenstop (profiles.new_clients_paused, 25-11-2026): dan alleen wie
+    // klant is (waitlist_entries_allowed, zelfde regels als book-appointment).
+    // Wie zich vóór de stop aanmeldde en geen klant is, slaan we over: die zou
+    // "er is een plek vrij" krijgen en bij het boeken toch geweigerd worden, en
+    // de klant achter haar hoorde niets. Haar rij blijft 'waiting'. Lukt de
+    // controle niet, dan mailen we niemand (alleen bij een salon met de stop aan).
+    let kandidaten = passend;
+    if (salonMeta.paused === true && kandidaten.length > 0) {
+      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", { p_ids: kandidaten.map((e: any) => e.id) });
+      if (magErr || !Array.isArray(mag)) return;
+      const toegestaan = new Set(mag.map(String));
+      kandidaten = kandidaten.filter((e: any) => toegestaan.has(String(e.id)));
+    }
     let entry: any = null;
-    for (const kandidaat of passend) {
+    for (const kandidaat of kandidaten) {
       const { data: claimed, error: updErr } = await supabase
         .from("waitlist")
         .update({ status: "notified", notified_at: new Date().toISOString() })
@@ -515,6 +528,7 @@ serve(async (req) => {
   const notify: { owner_email?: string; staff_emails?: string[]; salon_name?: string; salon_accent?: string; salon_logo?: string; owner_id?: string; lang?: string; staff_view_revenue?: boolean; staff_view_client_contact?: boolean } = {};
   let salonSlug = "";
   let waitlistEnabled = true;
+  let newClientsPaused = false; // klantenstop: plek-vrij-mail alleen voor klanten
   // Gedeactiveerde salon (23-10-2026): de klant mag haar afspraak nog steeds
   // annuleren, maar alleen haar eigen bevestigingsmail gaat nog de deur uit —
   // geen mail/push naar eigenaar of team, geen sms en geen wachtlijstmail.
@@ -522,7 +536,7 @@ serve(async (req) => {
   if (appt.owner_id) {
     const { data: owner } = await supabase
       .from("profiles")
-      .select("email, salon_email, business_name, accent_color, logo_url, slug, waitlist_enabled, country_code, salon_lang, staff_view_revenue, staff_view_client_contact, deactivated_at")
+      .select("email, salon_email, business_name, accent_color, logo_url, slug, waitlist_enabled, country_code, salon_lang, staff_view_revenue, staff_view_client_contact, deactivated_at, new_clients_paused")
       .eq("id", appt.owner_id)
       .maybeSingle();
     if (owner) {
@@ -541,6 +555,7 @@ serve(async (req) => {
         : (DUTCH_COUNTRIES.has(owner.country_code || "NL") ? "nl" : "en");
       salonSlug = owner.slug || "";
       waitlistEnabled = owner.waitlist_enabled !== false;
+      newClientsPaused = owner.new_clients_paused === true;
     }
   }
   // Elke stylist op de afspraak krijgt de melding, niet alleen de primaire: bij
@@ -617,6 +632,7 @@ serve(async (req) => {
           slug: salonSlug,
           cc,
           lang: notify.lang,
+          paused: newClientsPaused,
         })
       : Promise.resolve(),
   ]);

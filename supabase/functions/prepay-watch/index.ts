@@ -188,7 +188,7 @@ const sendMail = (type: string, booking: Record<string, unknown>) =>
     .then(async (r) => { if (!r.ok) console.error(`send-emails ${type} → ${r.status}`, await r.text().catch(() => "")); })
     .catch((e) => console.error(`send-emails ${type} failed:`, e));
 
-const SELECT = "id, owner_id, date, time, service_name, service_price, service_duration, client_name, client_email, client_phone, lang, payment_due_at, created_at, staff_id, staff_assignments, service_breakdown, profiles(business_name, slug, accent_color, logo_url, salon_email, email, country_code, timezone, salon_lang, iban, iban_holder, payment_link, staff_view_client_contact, waitlist_enabled, deactivated_at)";
+const SELECT = "id, owner_id, date, time, service_name, service_price, service_duration, client_name, client_email, client_phone, lang, payment_due_at, created_at, staff_id, staff_assignments, service_breakdown, profiles(business_name, slug, accent_color, logo_url, salon_email, email, country_code, timezone, salon_lang, iban, iban_holder, payment_link, staff_view_client_contact, waitlist_enabled, deactivated_at, new_clients_paused)";
 
 // Betaalgegevens van een reservering (Esther/TTNB 25-09-2026): staat er precies
 // één teamlid op en heeft zij eigen IBAN/betaallink, dan haar rekening — anders
@@ -239,6 +239,7 @@ function baseOf(a: any) {
     ownerEmail: p.salon_email || p.email || null,
     ownerId: a.owner_id,
     waitlistOn: p.waitlist_enabled !== false,
+    paused: p.new_clients_paused === true,
   };
 }
 
@@ -290,8 +291,21 @@ async function notifyWaitlist(a: any, b: ReturnType<typeof baseOf>) {
       const nodig = (Array.isArray(e.service_ids) ? e.service_ids : []).reduce((s: number, id: string) => s + (duurVan.get(id) || 0), 0);
       return nodig <= vrij;
     });
+    // Klantenstop (profiles.new_clients_paused, 25-11-2026): dan alleen wie
+    // klant is (waitlist_entries_allowed, zelfde regels als book-appointment).
+    // Wie zich vóór de stop aanmeldde en geen klant is, slaan we over: die zou
+    // "er is een plek vrij" krijgen en bij het boeken toch geweigerd worden, en
+    // de klant achter haar hoorde niets. Haar rij blijft 'waiting'. Lukt de
+    // controle niet, dan mailen we niemand (alleen bij een salon met de stop aan).
+    let kandidaten = passend;
+    if (b.paused === true && kandidaten.length > 0) {
+      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", { p_ids: kandidaten.map((e: any) => e.id) });
+      if (magErr || !Array.isArray(mag)) return;
+      const toegestaan = new Set(mag.map(String));
+      kandidaten = kandidaten.filter((e: any) => toegestaan.has(String(e.id)));
+    }
     let entry: any = null;
-    for (const kandidaat of passend) {
+    for (const kandidaat of kandidaten) {
       const { data: claimed } = await supabase.from("waitlist")
         .update({ status: "notified", notified_at: new Date().toISOString() })
         .eq("id", kandidaat.id).eq("status", "waiting").select("id");

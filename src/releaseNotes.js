@@ -14,6 +14,22 @@
 
 export const RELEASES = [
   {
+    // 25-11: gevraagd door een salon die vol zit met vaste klanten.
+    id: "2026-11-26a",
+    date: "2026-11-26",
+    title: { nl: "Klantenstop: alleen bestaande klanten boeken online", en: "Pause new clients: only existing clients book online", es: "Pausa de clientes nuevos: solo los clientes existentes reservan online" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Zit je vol? Zet in Instellingen → Planning & boekingen de klantenstop aan. Dan kunnen alleen bestaande klanten nog online boeken en zich op de wachtlijst zetten: iemand in je klantenlijst met hetzelfde e-mailadres, of met hetzelfde telefoonnummer als je van die klant geen e-mailadres hebt. Nieuwe mensen zien op je boekingspagina dat je op dit moment geen nieuwe klanten aanneemt; wie toch probeert te boeken, krijgt een knop om je te bereiken. Je eigen e-mailadres of nummer telt niet als klant, dus test met het adres van een klant. Zelf kun je in je agenda altijd iedereen inplannen.",
+          en: "Fully booked? Turn on \"Not taking new clients\" in Settings → Schedule & bookings. Only existing clients can then book online and join the waitlist: someone in your client list with the same email address, or with the same phone number if you don't have their email address. New people see on your booking page that you're not taking new clients right now; anyone who tries to book anyway gets a button to reach you. Your own email address or number doesn't count as a client, so test with a client's address. You can always book anyone yourself in your agenda.",
+          es: "¿Tienes la agenda llena? Activa \"No aceptar clientes nuevos\" en Ajustes → Horario y reservas. Así solo los clientes existentes pueden reservar online y apuntarse a la lista de espera: alguien de tu lista de clientes con el mismo correo electrónico, o con el mismo número de teléfono si no tienes su correo. Las personas nuevas ven en tu página de reservas que ahora mismo no aceptas clientes nuevos; quien intente reservar de todos modos recibe un botón para contactarte. Tu propio correo o número no cuenta como cliente, así que prueba con el correo de un cliente. Tú siempre puedes agendar a cualquiera en tu agenda.",
+        },
+      },
+    ],
+  },
+  {
     // 17-11: sinds 11-11 (naam bovenaan) vulde het onthouden pas iets in nadat
     // de klant haar naam al had getypt. Nu meteen bij het openen.
     id: "2026-11-17a",

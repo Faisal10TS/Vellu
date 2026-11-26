@@ -6188,6 +6188,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       id: user.slug, name: user.name, city: user.city || "Nederland", accent: ACCENT, 
       services: [], appointments: [], business_hours: DEFAULT_HOURS,
       booking_policy: "", booking_policy_en: "", booking_policy_es: "", salon_phone: "", salon_instagram: "", salon_email: "", phone_required: false, logo_url: "", cover_image_url: "", discount_codes: [],
+      new_clients_paused: false,
       btw_rate: 21,
       locations: [], day_overrides: {}, account_type: user.account_type || "joint",
       min_advance_hours: 0, max_advance_days: 60, cancel_deadline_hours: 0,
@@ -6210,6 +6211,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // render, zodat een regiowissel in Instellingen meteen doorwerkt.
   setFormatRegion(salonData.country_code);
   const [saved, setSaved] = useState(false);
+  // Klantenstop-schakelaar (Instellingen > Planning & boekingen) slaat direct
+  // op; de ref vangt een dubbele tik af nog voordat de state is bijgewerkt.
+  const [newClientsPausedSaving, setNewClientsPausedSaving] = useState(false);
+  const newClientsPausedSavingRef = useRef(false);
 
   // iOS Safari: URL bar overlaps content on initial load but collapses once user interacts.
   // We can't force collapse from JS, but we can DETECT whether the URL bar is expanded by
@@ -7009,6 +7014,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           whatsapp_number: data.whatsapp_number || "",
           phone_required: data.phone_required || false,
           waitlist_enabled: data.waitlist_enabled !== false,
+          // Klantenstop: alleen bestaande klanten boeken nog online (de
+          // boekingspagina toetst dat op de server). Opt-in, standaard uit;
+          // een oude rij zonder de kolom telt als uit.
+          new_clients_paused: data.new_clients_paused === true,
           birthday_email_enabled: data.birthday_email_enabled || false,
           birthday_email_discount_pct: data.birthday_email_discount_pct ?? null,
           birthday_email_code_prefix: data.birthday_email_code_prefix || "",
@@ -8630,9 +8639,21 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // Zelfde aanname als de tijdkiezer: een rij zonder duur bezet 60 minuten.
       const freed = parseInt(a.service_duration) || 60;
       const svcMinutes = (sid) => parseInt((salonData.services || []).find(s => s.id === sid)?.duration) || 0;
-      const entry = (entries || []).find(e => e.client_email
+      let passend = (entries || []).filter(e => e.client_email
         && (!e.staff_id || stylists.has(e.staff_id))
         && (Array.isArray(e.service_ids) ? e.service_ids : []).reduce((sum, sid) => sum + svcMinutes(sid), 0) <= freed);
+      // Klantenstop (25-11-2026): dan alleen wie klant is (waitlist_entries_allowed,
+      // zelfde regels als book-appointment). Wie zich vóór de stop aanmeldde en
+      // geen klant is, slaan we over: die zou "er is een plek vrij" krijgen en
+      // bij het boeken toch geweigerd worden, en de klant achter haar hoorde
+      // niets. Haar rij blijft 'waiting'. Lukt de controle niet: niemand mailen.
+      if (salonData.new_clients_paused === true && passend.length > 0) {
+        const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", { p_ids: passend.map(e => e.id) });
+        if (magErr || !Array.isArray(mag)) return null;
+        const toegestaan = new Set(mag.map(String));
+        passend = passend.filter(e => toegestaan.has(String(e.id)));
+      }
+      const entry = passend[0];
       if (!entry) return null;
       // Eerst claimen, dan pas mailen: lukt de status-update niet, dan gaat er
       // ook geen mail uit — anders krijgt dezelfde klant bij élke volgende
@@ -21381,6 +21402,64 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                 </div>
               </div>
 
+              {/* Klantenstop — profiles.new_clients_paused. Aan = de openbare
+                  boekingspagina neemt alleen nog bestaande klanten aan (zelfde
+                  e-mailadres of telefoonnummer als in de klantenlijst; de
+                  server toetst dat). De eigenaar plant in haar eigen agenda
+                  altijd iedereen in. Op elk plan. Slaat DIRECT op, net als
+                  "Toon eigenaar op boekingspagina", en staat daarom bewust
+                  NIET in de grote Opslaan-knop (zie de notitie bij updateData). */}
+              <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 14, padding: 16, marginBottom: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: c.text }}>{lang === "nl" ? "Klantenstop" : lang === "es" ? "No aceptar clientes nuevos" : "Not taking new clients"}</div>
+                    <div style={{ fontSize: 11, color: c.textLabel, lineHeight: 1.4 }}>
+                      {lang === "nl"
+                        ? "Alleen bestaande klanten kunnen nog online boeken. Nieuwe mensen zien op je boekingspagina dat je op dit moment geen nieuwe klanten aanneemt."
+                        : lang === "es"
+                        ? "Solo los clientes existentes pueden seguir reservando online. Las personas nuevas ven en tu página de reservas que ahora mismo no aceptas clientes nuevos."
+                        : "Only existing clients can still book online. New people see on your booking page that you're not taking new clients right now."}
+                    </div>
+                  </div>
+                  <button type="button" role="switch" aria-checked={!!salonData.new_clients_paused}
+                    aria-label={lang === "nl" ? "Klantenstop" : lang === "es" ? "No aceptar clientes nuevos" : "Not taking new clients"}
+                    data-new-clients-paused={salonData.new_clients_paused ? "on" : "off"}
+                    aria-disabled={newClientsPausedSaving || undefined}
+                    aria-busy={newClientsPausedSaving || undefined}
+                    onClick={async () => {
+                      if (newClientsPausedSavingRef.current) return;
+                      newClientsPausedSavingRef.current = true;
+                      setNewClientsPausedSaving(true);
+                      try {
+                        const next = !salonData.new_clients_paused;
+                        // .select: zonder bijgewerkte rij (RLS, verkeerde id) geen "staat aan".
+                        const { data: saved, error } = await supabase.from("profiles").update({ new_clients_paused: next }).eq("id", salonData.owner_id).select("id");
+                        if (error || !saved || saved.length === 0) { toast.show(t.somethingWrong, "error"); return; }
+                        update(d => { d.new_clients_paused = next; return d; });
+                        toast.show(next
+                          ? (lang === "nl" ? "Klantenstop staat aan" : lang === "es" ? "Ya no aceptas clientes nuevos online" : "No longer taking new clients online")
+                          : (lang === "nl" ? "Klantenstop staat uit" : lang === "es" ? "Vuelves a aceptar clientes nuevos" : "Taking new clients again"), "success");
+                      } finally {
+                        newClientsPausedSavingRef.current = false;
+                        setNewClientsPausedSaving(false);
+                      }
+                    }}
+                    style={{ width: 36, height: 20, borderRadius: 10, background: salonData.new_clients_paused ? accent : c.inputBorder, cursor: newClientsPausedSaving ? "wait" : "pointer", opacity: newClientsPausedSaving ? 0.6 : 1, position: "relative", transition: "background 0.2s, opacity 0.2s", flexShrink: 0, border: "none", padding: 0, display: "block" }}>
+                    <span style={{ display: "block", width: 16, height: 16, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: salonData.new_clients_paused ? 18 : 2, transition: "left 0.2s" }} />
+                  </button>
+                </div>
+                <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.5, marginTop: 8 }}>
+                  {lang === "nl"
+                    ? "Bestaande klant = iemand in je klantenlijst met hetzelfde e-mailadres. Heb je van iemand geen e-mailadres, dan telt het telefoonnummer. Telt niet: alleen geannuleerde afspraken, en je eigen e-mailadres of nummer (test dus met een adres van een klant). De wachtlijst is dan ook alleen voor klanten, en de \"plek vrij\"-mail slaat wie geen klant is over. Haal je iemand weg uit Klanten, dan kan die niet meer online boeken; terugzetten kan onder Klanten → Verborgen klanten. Wil je iemand nieuw toch laten boeken? Zet die persoon eerst in Klanten. Zelf kun je in je agenda altijd iedereen inplannen."
+                    : lang === "es"
+                    ? "Cliente existente = alguien de tu lista de clientes con el mismo correo electrónico. Si no tienes su correo, cuenta su número de teléfono. No cuentan: citas solo canceladas, ni tu propio correo o número (prueba con el correo de un cliente). La lista de espera también es solo para clientes, y el aviso de \"hay un hueco libre\" se salta a quien no es cliente. Si quitas a alguien de Clientes, ya no podrá reservar online; puedes recuperarlo en Clientes → Clientes ocultos. ¿Quieres que alguien nuevo reserve de todos modos? Añádelo primero en Clientes. Tú siempre puedes agendar a cualquiera en tu agenda."
+                    : "Existing client = someone in your client list with the same email address. If you don't have their email address, their phone number counts. Not counted: appointments that were only cancelled, and your own email address or number (so test with a client's address). The waitlist is then for clients only too, and the \"spot available\" email skips anyone who isn't a client. Remove someone from Clients and they can no longer book online; you can restore them under Clients → Hidden clients. Want to let someone new book anyway? Add them to Clients first. You can always book anyone yourself in your agenda."}
+                  {" "}<button type="button" data-new-clients-paused-to-clients onClick={() => setView("klanten")} style={{ color: accent, cursor: "pointer", background: "none", border: "none", padding: 0, font: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}>
+                    {lang === "nl" ? "Naar Klanten" : lang === "es" ? "Ir a Clientes" : "Go to Clients"}
+                  </button>
+                </div>
+              </div>
+
               {/* Reminder timing */}
               <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                 <SL>{t.reminderTiming}</SL>
@@ -24103,6 +24182,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   // gelden direct", zie de rechten-kaart bij Medewerkers). Ze
                   // ook hier meesturen liet een oud tabblad dat later op
                   // Opslaan drukte die directe wijzigingen terugdraaien.
+                  // Om dezelfde reden staat new_clients_paused (Klantenstop,
+                  // Planning & boekingen) hier NIET in: die schakelaar slaat
+                  // ook direct op. Niet toevoegen.
                   min_advance_hours: salonData.min_advance_hours || 0,
                   max_advance_days: salonData.max_advance_days || 60,
                   cancel_deadline_hours: salonData.cancel_deadline_hours || 0,

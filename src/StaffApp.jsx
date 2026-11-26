@@ -1120,7 +1120,18 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       const freedMin = parseInt(a.service_duration) || 60;
       const durationOf = (ids) => (Array.isArray(ids) ? ids : [])
         .reduce((s, sid) => s + (parseInt(shareCat.services.find(x => x.id === sid)?.duration) || 0), 0);
-      const entry = entries.find(e => e.client_email && (!e.staff_id || freedStaff.has(e.staff_id)) && durationOf(e.service_ids) <= freedMin);
+      const passend = entries.filter(e => e.client_email && (!e.staff_id || freedStaff.has(e.staff_id)) && durationOf(e.service_ids) <= freedMin);
+      if (passend.length === 0) return null;
+      // Klantenstop (25-11-2026): het salonprofiel van een teamlid kent
+      // new_clients_paused niet, dus altijd even vragen. waitlist_entries_allowed
+      // geeft bij een salon zonder stop alle rijen terug; met de stop alleen wie
+      // klant is (zelfde regels als book-appointment). Een niet-klant die zich
+      // vóór de stop aanmeldde slaan we zo over; haar rij blijft 'waiting'.
+      // Lukt de controle niet: niemand mailen.
+      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", { p_ids: passend.map(e => e.id) });
+      if (magErr || !Array.isArray(mag)) return null;
+      const toegestaan = new Set(mag.map(String));
+      const entry = passend.find(e => toegestaan.has(String(e.id)));
       if (!entry) return null;
       const { data: claimed, error: updErr } = await supabase
         .from("waitlist")

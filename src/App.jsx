@@ -934,6 +934,9 @@ function SalonRoute({ lang, setLang }) {
 
         phone_required: data.phone_required || false,
         waitlist_enabled: data.waitlist_enabled !== false,
+        // Klantenstop (25-11-2026): alleen bestaande klanten boeken online. De
+        // server (book-appointment) beslist; de pagina toont het alleen vooraf.
+        new_clients_paused: data.new_clients_paused === true,
         // Whether the "pay afterwards via payment request" option makes sense:
         // the salon set up a pay link and/or an IBAN for the invoice email.
         // Boolean only — the actual details never enter the public payload.

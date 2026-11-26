@@ -93,6 +93,25 @@ const MAX_TOTAL_PER_DAY = 15;
 
 const isEmail = (s: unknown) => typeof s === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
+// Tekst die Postgres niet kan opslaan (U+0000 en losse surrogaathelften) gaat
+// eruit, in de hele aanvraag, vóór elke controle (25-11-2026), net als in
+// book-appointment. Anders faalde pas de insert ná de klantenstop, en die
+// bereikt alleen een bestaande klant: een stil "ja, klant".
+const LOSSE_SURROGAAT = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+function schoon(v: unknown, diepte = 0): unknown {
+  if (typeof v === "string") return v.replace(/\u0000/g, "").replace(LOSSE_SURROGAAT, String.fromCharCode(0xfffd));
+  if (v === null || typeof v !== "object") return v;
+  // Zo diep stuurt de boekingspagina nooit iets; weg ermee in plaats van het
+  // ongeschoond door te laten.
+  if (diepte > 8) return null;
+  if (Array.isArray(v)) return v.map((x) => schoon(x, diepte + 1));
+  // Object.fromEntries maakt van "__proto__" een gewone sleutel; met
+  // uit[k] = ... werd het (in Node) het prototype van het object.
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [schoon(k) as string, schoon(x, diepte + 1)]));
+}
+// Inkorten zonder een emoji doormidden te knippen.
+const kap = (s: string, n: number) => s.slice(0, n).replace(/[\ud800-\udbff]$/, "");
+
 // "Vandaag" in de tijdzone van de salon (zelfde tabel als book-appointment):
 // op Bonaire is het om 21:00 lokaal in UTC al morgen.
 const TZ_BY_COUNTRY: Record<string, string> = {
@@ -167,12 +186,13 @@ serve(async (req) => {
 
   let payload: any;
   try { payload = await req.json(); } catch { return json(400, { error: "invalid_json" }, origin); }
+  payload = schoon(payload);
 
   const ownerId = String(payload?.owner_id || "");
   const clientEmail = String(payload?.client_email || "").trim().toLowerCase();
-  const clientName = String(payload?.client_name || "").trim().slice(0, 120);
-  const clientPhone = payload?.client_phone ? (String(payload.client_phone).trim().slice(0, 40) || null) : null;
-  const notes = payload?.notes ? (String(payload.notes).trim().slice(0, 300) || null) : null;
+  const clientName = kap(String(payload?.client_name || "").trim(), 120).trim();
+  const clientPhone = payload?.client_phone ? (kap(String(payload.client_phone).trim(), 40).trim() || null) : null;
+  const notes = payload?.notes ? (kap(String(payload.notes).trim(), 300).trim() || null) : null;
   // Client's own language for their confirmation — es was added after this
   // function was written, so accept all three (Spanish clients were silently
   // getting Dutch emails).
@@ -187,14 +207,24 @@ serve(async (req) => {
     .map((d: unknown) => String(d))
     .filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && isRealDate(d)))].slice(0, 60) as string[];
 
-  if (!ownerId || !isEmail(clientEmail) || !clientName || datesIn.length === 0) {
+  // E-mailadres hoogstens 254 tekens: langer past niet in de index op
+  // waitlist, en die insert komt pas na de klantenstop.
+  if (!ownerId || !isEmail(clientEmail) || clientEmail.length > 254 || !clientName || datesIn.length === 0) {
+    return json(400, { error: "missing_fields" }, origin);
+  }
+  // Id's alleen zoals de database ze schrijft (kleine letters, met streepjes);
+  // zo stuurt de boekingspagina ze ook. Een andere schrijfwijze vond Postgres
+  // wel, maar de vergelijkingen in JS niet: het plafond per salon telde dan
+  // niet mee (26-11-2026, gevonden bij de klantenstop-tests).
+  const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (!IS_ID.test(ownerId) || (staffIdIn !== null && !IS_ID.test(staffIdIn)) || !serviceIdsIn.every((s) => IS_ID.test(s))) {
     return json(400, { error: "missing_fields" }, origin);
   }
 
   // Resolve the salon. If it doesn't exist, do nothing (can't leak anything).
   const { data: salon } = await supabase
     .from("profiles")
-    .select("business_name, accent_color, logo_url, slug, salon_email, email, country_code, timezone, salon_lang, staff_view_revenue, staff_view_client_contact, waitlist_enabled, phone_required, max_advance_days, min_advance_hours, business_hours, day_overrides, account_type, deactivated_at")
+    .select("business_name, accent_color, logo_url, slug, salon_email, email, country_code, timezone, salon_lang, staff_view_revenue, staff_view_client_contact, waitlist_enabled, phone_required, max_advance_days, min_advance_hours, business_hours, day_overrides, account_type, deactivated_at, new_clients_paused")
     .eq("id", ownerId)
     .maybeSingle();
   if (!salon) return json(404, { error: "salon_not_found" }, origin);
@@ -338,6 +368,24 @@ serve(async (req) => {
   const hierAanmeldingen = new Set(eigen.filter((r: any) => r.owner_id === ownerId).map((r: any) => String(r.created_at))).size;
   if (hierAanmeldingen >= MAX_PER_SALON_PER_DAY || aanmeldingen >= MAX_TOTAL_PER_DAY) {
     return json(429, { error: "waitlist_limit" }, origin);
+  }
+
+  // Klantenstop (profiles.new_clients_paused, 25-11-2026): dan alleen bestaande
+  // klanten van deze salon, net als in book-appointment (salon_has_client; de
+  // regels staan in de migratie). Een wachtlijstrij maakt iemand géén klant.
+  // Bewust hier, NA "al wachtend" en het mailplafond en vlak vóór de insert:
+  // die twee gaven anders alleen een klant een ander antwoord (200 inserted 0,
+  // 429) dan een nieuwe boeker (403), zonder rij en zonder mail. Nu krijgen ze
+  // tot hier hetzelfde antwoord, en wie hier doorkomt krijgt een echte rij met
+  // mail naar dat adres. Alleen de code terug, niets loggen.
+  if (salon.new_clients_paused === true) {
+    const { data: isKlant, error: ksErr } = await supabase.rpc("salon_has_client", {
+      p_owner: ownerId,
+      p_email: clientEmail,
+      p_phone: clientPhone,
+    });
+    if (ksErr) return json(500, { error: "waitlist_lookup_failed" }, origin);
+    if (isKlant !== true) return json(403, { error: "new_clients_paused" }, origin);
   }
 
   // Twee identieke aanvragen tegelijk kwamen allebei langs de controle

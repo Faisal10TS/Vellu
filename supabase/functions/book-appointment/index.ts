@@ -174,6 +174,28 @@ function localToUtc(dateStr: string, timeStr: string, tz: string) {
   return new Date(naive.getTime() - tzOffsetMs(guess, tz));
 }
 
+// Tekst die Postgres niet kan opslaan (U+0000 en losse surrogaathelften) gaat
+// eruit, in de HELE aanvraag, vóór elke controle (25-11-2026). Anders faalde
+// pas een insert ná de klantenstop (stap 10d), en die bereikt alleen een
+// bestaande klant: een 500 zonder boeking en zonder mail tegenover een 403
+// voor een nieuwe boeker, dus een stil "ja, dit adres is klant". Ook los van
+// de klantenstop gaf zo'n teken gewoon een 500.
+const LOSSE_SURROGAAT = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+function schoon(v: unknown, diepte = 0): unknown {
+  if (typeof v === "string") return v.replace(/\u0000/g, "").replace(LOSSE_SURROGAAT, String.fromCharCode(0xfffd));
+  if (v === null || typeof v !== "object") return v;
+  // Zo diep stuurt de boekingspagina nooit iets; weg ermee in plaats van het
+  // ongeschoond door te laten.
+  if (diepte > 8) return null;
+  if (Array.isArray(v)) return v.map((x) => schoon(x, diepte + 1));
+  // Object.fromEntries maakt van "__proto__" een gewone sleutel; met
+  // uit[k] = ... werd het (in Node) het prototype van het object.
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [schoon(k) as string, schoon(x, diepte + 1)]));
+}
+// Inkorten zonder een emoji doormidden te knippen: een losse eerste helft aan
+// het eind kan Postgres ook niet opslaan.
+const kap = (s: string, n: number) => s.slice(0, n).replace(/[\ud800-\udbff]$/, "");
+
 // Simple in-memory rate limiter per IP. Resets when function cold-starts but
 // adequate for abuse mitigation combined with Supabase's own request limits.
 const RATE_LIMIT: Map<string, { count: number; resetAt: number }> = new Map();
@@ -259,6 +281,7 @@ serve(async (req) => {
   } catch {
     return err(400, "invalid_json", origin);
   }
+  payload = schoon(payload);
 
   const {
     salon_slug,
@@ -285,16 +308,44 @@ serve(async (req) => {
   if (service_ids.length > 10) return err(400, "too_many_services", origin);
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return err(400, "invalid_date", origin);
   if (typeof time !== "string" || !/^\d{2}:\d{2}$/.test(time)) return err(400, "invalid_time", origin);
+  // Een datum die niet bestaat (2026-02-30) gaf pas bij de eerste datumquery
+  // een 500; nu meteen een nette weigering.
+  {
+    const echt = new Date(date + "T00:00:00Z");
+    if (isNaN(echt.getTime()) || echt.toISOString().slice(0, 10) !== date) return err(400, "invalid_date", origin);
+  }
+
+  // ---------- 0b. Id's: alleen een uuid zoals de database hem schrijft ----------
+  // (25-11-2026) De boekingspagina stuurt id's altijd zo (kleine letters, met
+  // streepjes). Een lijstje [id], een id in hoofdletters of zonder streepjes
+  // kwam door de controles (PostgREST en Postgres lezen ze als hetzelfde id)
+  // maar niet door de vergelijkingen in JS: dubbel geboekte stylist, verkeerde
+  // prijs, of een insert die pas ná de klantenstop faalde (alleen bij een
+  // bestaande klant: een stil "ja, klant"). Daarom hier, vooraan, voor iedereen
+  // gelijk.
+  const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const isId = (v: unknown) => typeof v === "string" && IS_ID.test(v);
+  const leegOfId = (v: unknown) => v == null || v === "" || isId(v);
+  const kaartOk = (m: unknown, waarde: (v: unknown) => boolean) =>
+    m == null || (typeof m === "object" && !Array.isArray(m) &&
+      Object.entries(m as Record<string, unknown>).every(([k, v]) => isId(k) && waarde(v)));
+  const getal = (v: unknown) => v == null || ((typeof v === "number" || typeof v === "string") && String(v).length <= 6);
+  if (!service_ids.every(isId)) return err(400, "invalid_service", origin);
+  if (!kaartOk(variant_ids, leegOfId) || !kaartOk(variant_qtys, getal)) return err(400, "invalid_variant", origin);
+  if (!kaartOk(extra_ids, (v) => v == null || (Array.isArray(v) && v.length <= 20 && v.every(isId))) || !kaartOk(extra_qtys, getal)) return err(400, "invalid_extra", origin);
+  if (!kaartOk(staff_ids_per_service, leegOfId)) return err(400, "invalid_staff", origin);
+  if (!kaartOk(product_ids, getal)) return err(400, "invalid_product", origin);
+  if (!leegOfId(location_id)) return err(400, "invalid_location", origin);
   if (!client || typeof client !== "object") return err(400, "missing_client", origin);
   const email = String(client.email || "").trim().toLowerCase();
-  const firstName = String(client.firstName || "").trim().slice(0, 80);
-  const lastName = String(client.lastName || "").trim().slice(0, 80);
-  const phone = String(client.phone || "").trim().slice(0, 40) || null;
+  const firstName = kap(String(client.firstName || "").trim(), 80).trim();
+  const lastName = kap(String(client.lastName || "").trim(), 80).trim();
+  const phone = kap(String(client.phone || "").trim(), 40).trim() || null;
   // Een ingevuld nummer heeft minstens 6 cijfers (zelfde regel als de
   // boekingspagina); "x" of "-" is geen telefoonnummer. Leeg blijft toegestaan
   // zolang de salon het niet verplicht (phone_required, verderop).
   if (phone && (phone.match(/[0-9]/g) || []).length < 6) return err(400, "invalid_phone", origin);
-  const allergies = String(client.allergies || "").trim().slice(0, 500) || null;
+  const allergies = kap(String(client.allergies || "").trim(), 500).trim() || null;
   // Verjaardag (optioneel veld op de boekingspagina, alleen als de salon het
   // aanzet). Strikt jjjj-mm-dd en een plausibel jaar; anders stil negeren —
   // een rare datum mag nooit de boeking zelf blokkeren.
@@ -303,9 +354,17 @@ serve(async (req) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b)) return null;
     const y = parseInt(b.slice(0, 4), 10);
     if (y < 1900 || y > new Date().getUTCFullYear()) return null;
+    // Ook een bestaande dag: "2026-02-31" kwam door de regex en liet daarna de
+    // clients-insert falen (alleen bij een nieuwe klantrij, dus alleen bij
+    // bestaande klanten onder de klantenstop: een stil "ja, klant").
+    const echt = new Date(b + "T00:00:00Z");
+    if (isNaN(echt.getTime()) || echt.toISOString().slice(0, 10) !== b) return null;
     return b;
   })();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "invalid_email", origin);
+  // Hoogstens 254 tekens (de grens voor een e-mailadres). Een veel langer adres
+  // past niet in de index op clients/appointments, en die insert komt pas na
+  // de klantenstop: alleen een bestaande klant liep daarop vast.
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "invalid_email", origin);
   if (!firstName || !lastName) return err(400, "missing_name", origin);
   // Botval: het veld `website` staat op de boekingspagina buiten beeld en heeft
   // autocomplete uit, dus een echte klant kan het niet invullen. Formulierbots
@@ -317,7 +376,7 @@ serve(async (req) => {
   // ---------- 1. Look up salon ----------
   const { data: salon, error: salonErr } = await supabase
     .from("profiles")
-    .select("id, business_name, email, salon_email, owner_name, business_hours, day_overrides, min_advance_hours, max_advance_days, break_minutes, phone_required, discount_codes, booking_policy, account_type, accent_color, logo_url, address, kvk_number, btw_id, btw_rate, iban, iban_holder, payment_link, prepay_enabled, prepay_term_hours, country_code, timezone, salon_lang, plan, staff_view_revenue, staff_view_client_contact, auto_block_no_show_threshold, cancel_deadline_hours, deactivated_at")
+    .select("id, business_name, email, salon_email, owner_name, business_hours, day_overrides, min_advance_hours, max_advance_days, break_minutes, phone_required, discount_codes, booking_policy, account_type, accent_color, logo_url, address, kvk_number, btw_id, btw_rate, iban, iban_holder, payment_link, prepay_enabled, prepay_term_hours, country_code, timezone, salon_lang, plan, staff_view_revenue, staff_view_client_contact, auto_block_no_show_threshold, cancel_deadline_hours, deactivated_at, new_clients_paused")
     .eq("slug", salon_slug)
     .maybeSingle();
   if (salonErr || !salon) return err(404, "salon_not_found", origin);
@@ -329,46 +388,6 @@ serve(async (req) => {
   // booking policy to agree to. New salons have none, so the client UI shows
   // no checkbox — enforcing it unconditionally here would reject every booking.
   if (salon.booking_policy && !policy_agreed) return err(400, "policy_not_agreed", origin);
-
-  // ---------- 1b. No-show blokkade ----------
-  // Instellingen belooft: "Klanten die bij jouw salon dit aantal no-shows hebben
-  // worden automatisch geblokkeerd." Die belofte werd nergens waargemaakt — de
-  // drempel en de client_no_shows-tellers bestonden alleen in het dashboard, dus
-  // een geblokkeerde klant boekte gewoon opnieuw. We toetsen het hier, vóór alle
-  // zware validatie, zodat een geweigerde boeking ook geen slot bezet houdt.
-  // Drempel 0 (de default) betekent: functie uit, dan kijken we nergens naar —
-  // ook niet naar oude blocked-rijen, want de eigenaar heeft de blokkade juist
-  // uitgezet.
-  const noShowThreshold = parseInt(salon.auto_block_no_show_threshold) || 0;
-  if (noShowThreshold > 0) {
-    // De teller staat per salon op (owner_id, client_email); record_no_show
-    // schrijft het adres in kleine letters weg en `email` hierboven is al
-    // lowercase. We matchen tóch hoofdletterongevoelig voor oudere rijen, maar
-    // vergelijken daarna alsnog exact in JS: ilike ziet een '_' in een adres als
-    // jokerteken, en dat mag nooit iemand anders zijn no-shows aanrekenen.
-    const { data: noShowRows, error: nsErr } = await supabase
-      .from("client_no_shows")
-      .select("client_email, blocked")
-      .eq("owner_id", salon.id)
-      .ilike("client_email", email);
-    if (nsErr) return err(500, "db_error_no_shows", origin);
-    const row = (noShowRows || []).find(
-      (r: any) => String(r.client_email || "").trim().toLowerCase() === email,
-    );
-    // We leunen UITSLUITEND op blocked=true — het oordeel dat record_no_show zelf
-    // velde toen de eigenaar de no-show aanvinkte (die RPC zet blocked + blocked_at
-    // zodra no_show_count de drempel haalt). Zelf hier op de teller blokkeren lijkt
-    // logisch, maar maakt de klant onzichtbaar: de lijst "Geblokkeerd" in
-    // Instellingen toont alleen rijen met blocked=true, dus bij een rij met
-    // blocked=false zou de eigenaar wél de boeking geweigerd zien worden zonder dat
-    // er iemand geblokkeerd in beeld staat — en dus zonder Deblokkeer-knop. Concreet:
-    // TTNB Den Haag heeft drempel 3 en een klant op 2 no-shows (blocked=false);
-    // verlaagt de eigenaar de drempel naar 2, dan zat die klant klem en was de enige
-    // uitweg de drempel weer omhoog zetten. Verlaagt de eigenaar de drempel, dan
-    // blokkeert de eerstvolgende geregistreerde no-show die klant alsnog, en dan
-    // staat hij ook netjes in de lijst.
-    if (row?.blocked) return err(403, "client_blocked", origin);
-  }
 
   // ---------- 2. Validate services belong to this salon ----------
   // visible=true is hier geen weergave-detail maar de echte grens: de
@@ -1125,6 +1144,155 @@ serve(async (req) => {
   };
   if (botstMet(existingAppts || [])) return err(409, "slot_conflict", origin);
 
+  // ---------- 10a. Vestiging ----------
+  // location_id ging ongetoetst de insert in. Een id dat niet van deze salon is
+  // liet die insert pas helemaal aan het eind falen (appointment_create_failed),
+  // en onder de klantenstop alleen voor wie daar al doorheen was: een stil
+  // "ja, klant" zonder dat er iets geboekt werd. Daarom hier, voor iedereen gelijk.
+  if (location_id != null && location_id !== "") {
+    const locId = String(location_id);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(locId)) return err(400, "invalid_location", origin);
+    const { data: loc, error: locErr } = await supabase
+      .from("locations")
+      .select("id")
+      .eq("id", locId)
+      .eq("owner_id", salon.id)
+      .maybeSingle();
+    if (locErr) return err(500, "db_error_location", origin);
+    if (!loc) return err(400, "invalid_location", origin);
+  }
+
+  // 12a en 12b staan sinds 25-11-2026 hier, vóór de klantenstop (10d): ze
+  // kunnen weigeren (prepay_not_available, prepay_too_late), en dat moet voor
+  // een klant en een nieuwe boeker op dezelfde manier gebeuren.
+  // ---------- 12a. Betaalgegevens voor deze boeking ----------
+  // Esther/TTNB 25-09-2026: "als het Lady's klant is die vooruitbetaalt, moet
+  // het naar Lady's rekening". Staat er precies één teamlid op de boeking en
+  // heeft zij eigen betaalgegevens (in haar eigen app onder Instellingen →
+  // Factuur), dan gaan vooruitbetaling en herinnering naar háár IBAN/betaallink.
+  // Twee stylistes op één boeking, of geen eigen gegevens: de salon. Dezelfde
+  // regel staat in prepay-watch (herinnering) en OwnerApp (WhatsApp-knoppen).
+  const payStaff = staffIdsFlat.length === 1 ? staffById[staffIdsFlat[0]] : null;
+  const staffHasPay = !!(payStaff && (String(payStaff.iban || "").trim() || String(payStaff.payment_link || "").trim()));
+  const payDetails = staffHasPay
+    ? { iban: String(payStaff.iban || ""), iban_holder: String(payStaff.iban_holder || payStaff.name || ""), payment_link: String(payStaff.payment_link || "") }
+    : { iban: String(salon.iban || ""), iban_holder: String(salon.iban_holder || salon.business_name || ""), payment_link: String(salon.payment_link || "") };
+
+  // ---------- 12b. Vooruitbetalen ----------
+  // De klant koos "Vooruitbetalen": de afspraak wordt een RESERVERING (status
+  // pending_payment) die het slot vasthoudt tot payment_due_at. De salon zet
+  // hem in de app op "Betaling ontvangen" (→ confirmed); prepay-watch laat hem
+  // na de termijn vervallen en geeft de tijd weer vrij. Kan alleen als de salon
+  // het aanzet én er een betaallink of IBAN is (van de salon, of van het ene
+  // teamlid op de boeking) — anders valt er nergens naar te betalen. Gratis
+  // (bv. 100% korting): niets te betalen, gewoon bevestigen.
+  const prepayReady = !!salon.prepay_enabled && !!(salon.payment_link || salon.iban || staffHasPay);
+  if (payment_method === "prepay" && !prepayReady) return err(400, "prepay_not_available", origin);
+  const prepay = payment_method === "prepay" && prepayReady && Number(totalPrice) > 0;
+  // Begint de afspraak binnen 4 uur, dan past er geen termijn meer tussen "nu
+  // + 2 uur" en "start - 2 uur": de klant kan dan niet meer op tijd betalen en
+  // de salon de betaling niet meer zien. De boekingspagina biedt Vooruitbetalen
+  // dan ook niet aan; dit is de grens voor een verzoek dat het toch probeert.
+  if (prepay && apptStart.getTime() - Date.now() < 4 * 3600000) return err(400, "prepay_too_late", origin);
+  let dueAt: Date | null = null;
+  if (prepay) {
+    const nowMs = Date.now();
+    const startMs = apptStart.getTime();
+    // Betaaltermijn van de salon (Instellingen → Vooruitbetalen, sinds
+    // 25-09-2026; was vast 24 uur, of 48 bij een afspraak over meer dan een
+    // week), maar uiterlijk 2 uur vóór de afspraak zodat de salon de betaling
+    // nog kan zien; en nooit korter dan 2 uur vanaf nu, behalve als de
+    // afspraak zelf eerder begint.
+    const termHours = Math.min(336, Math.max(1, Number(salon.prepay_term_hours) || 24));
+    let due = nowMs + termHours * 3600000;
+    due = Math.min(due, startMs - 2 * 3600000);
+    due = Math.max(due, Math.min(nowMs + 2 * 3600000, startMs));
+    dueAt = new Date(due);
+  }
+
+  // ---------- 10d. Klantenstop ----------
+  // Zet de salon in Instellingen → Planning & boekingen de klantenstop aan
+  // (profiles.new_clients_paused, 25-11-2026), dan boekt online alleen nog wie
+  // al klant is bij DEZE salon (salon_has_client, alleen voor de service role;
+  // de regels staan in de migratie): hetzelfde e-mailadres als op een afspraak
+  // of klantkaart, of hetzelfde nummer bij iemand van wie de salon geen
+  // e-mailadres heeft. De salon zelf plant in de agenda iedereen in; dat loopt
+  // niet via deze function.
+  // Bewust zo laat: alles wat verder nog op de invoer kan weigeren staat
+  // hierboven, en wat daarna nog mis kan gaan is een storing, geen invoer
+  // (daarom schoon() en de lengtegrens op het e-mailadres bovenaan). Wie hier
+  // met een e-mailadres doorkomt, krijgt een echte boeking met mail naar dat
+  // adres, dus stil uitproberen of een adres klant is kan niet. Bij een match
+  // op alleen het nummer gaat de mail naar het adres van de boeker; dat kan
+  // alleen bij klanten zonder e-mailadres bij de salon, en is de prijs van
+  // "WhatsApp-klanten kunnen ook online boeken". In het antwoord alleen de
+  // code, geen klantgegevens, en niets loggen.
+  // Vóór stap 11: die maakt voor elke nieuwe boeker een clients-rij.
+  // De no-show-opvraging (10e) loopt onder de stop TEGELIJK met deze controle:
+  // anders deed een geblokkeerde klant er één databaseronde langer over dan
+  // een nieuwe boeker, en verried de responstijd wie klant is.
+  const noShowThreshold = parseInt(salon.auto_block_no_show_threshold) || 0;
+  // ilike: \ % en _ in het adres letterlijk nemen (een adres op "\" gaf 22025).
+  const noShowQuery = () => supabase
+    .from("client_no_shows")
+    .select("client_email, blocked")
+    .eq("owner_id", salon.id)
+    .ilike("client_email", email.replace(/[\\%_]/g, "\\$&"));
+  let noShowRes: any = null;
+  if (salon.new_clients_paused === true) {
+    const [ks, ns] = await Promise.all([
+      supabase.rpc("salon_has_client", { p_owner: salon.id, p_email: email, p_phone: phone }),
+      noShowThreshold > 0 ? noShowQuery() : Promise.resolve(null),
+    ]);
+    if (ks.error) return err(500, "db_error_client_check", origin);
+    if (ks.data !== true) return err(403, "new_clients_paused", origin);
+    noShowRes = ns;
+  }
+
+  // ---------- 10e. No-show blokkade (was 1b) ----------
+  // Sinds 25-11-2026 hier, ná alle invoercontroles en de klantenstop. Vooraan
+  // was hij met willekeurige onzin-invoer uit te proberen: "client_blocked"
+  // tegenover bijvoorbeeld "invalid_service" verraadde dat een adres een
+  // geblokkeerde klant van deze salon is. Nu komt client_blocked alleen nog
+  // waar iemand anders een echte boeking (met mail naar dat adres) zou krijgen.
+  // Staat de klantenstop aan, dan krijgt een geblokkeerde klant hetzelfde
+  // antwoord als een nieuwe boeker; anders zou client_blocked tegenover
+  // new_clients_paused zonder boeking laten zien wie klant is.
+  // Een geweigerde boeking houdt ook zo geen slot bezet: dit staat vóór stap 11.
+  // Instellingen belooft: "Klanten die bij jouw salon dit aantal no-shows hebben
+  // worden automatisch geblokkeerd." Die belofte werd nergens waargemaakt — de
+  // drempel en de client_no_shows-tellers bestonden alleen in het dashboard, dus
+  // een geblokkeerde klant boekte gewoon opnieuw. We toetsen het hier, vóór er
+  // iets wordt weggeschreven.
+  // Drempel 0 (de default) betekent: functie uit, dan kijken we nergens naar —
+  // ook niet naar oude blocked-rijen, want de eigenaar heeft de blokkade juist
+  // uitgezet.
+  if (noShowThreshold > 0) {
+    // De teller staat per salon op (owner_id, client_email); record_no_show
+    // schrijft het adres in kleine letters weg en `email` hierboven is al
+    // lowercase. We matchen tóch hoofdletterongevoelig voor oudere rijen, maar
+    // vergelijken daarna alsnog exact in JS: ilike ziet een '_' in een adres als
+    // jokerteken, en dat mag nooit iemand anders zijn no-shows aanrekenen.
+    const { data: noShowRows, error: nsErr } = noShowRes ?? await noShowQuery();
+    if (nsErr) return err(500, "db_error_no_shows", origin);
+    const row = (noShowRows || []).find(
+      (r: any) => String(r.client_email || "").trim().toLowerCase() === email,
+    );
+    // We leunen UITSLUITEND op blocked=true — het oordeel dat record_no_show zelf
+    // velde toen de eigenaar de no-show aanvinkte (die RPC zet blocked + blocked_at
+    // zodra no_show_count de drempel haalt). Zelf hier op de teller blokkeren lijkt
+    // logisch, maar maakt de klant onzichtbaar: de lijst "Geblokkeerd" in
+    // Instellingen toont alleen rijen met blocked=true, dus bij een rij met
+    // blocked=false zou de eigenaar wél de boeking geweigerd zien worden zonder dat
+    // er iemand geblokkeerd in beeld staat — en dus zonder Deblokkeer-knop. Concreet:
+    // TTNB Den Haag heeft drempel 3 en een klant op 2 no-shows (blocked=false);
+    // verlaagt de eigenaar de drempel naar 2, dan zat die klant klem en was de enige
+    // uitweg de drempel weer omhoog zetten. Verlaagt de eigenaar de drempel, dan
+    // blokkeert de eerstvolgende geregistreerde no-show die klant alsnog, en dan
+    // staat hij ook netjes in de lijst.
+    if (row?.blocked) return err(403, salon.new_clients_paused === true ? "new_clients_paused" : "client_blocked", origin);
+  }
+
   // ---------- 11. Upsert client ----------
   // Klantrijen zijn per salon (clients.owner_id, 12-11-2026): alleen de rij van
   // DEZE salon zoeken en een nieuwe rij aan deze salon hangen. Een andere salon
@@ -1191,51 +1359,6 @@ serve(async (req) => {
       return stid ? staffById[stid]?.name : null;
     })
     .filter(Boolean))];
-
-  // ---------- 12a. Betaalgegevens voor deze boeking ----------
-  // Esther/TTNB 25-09-2026: "als het Lady's klant is die vooruitbetaalt, moet
-  // het naar Lady's rekening". Staat er precies één teamlid op de boeking en
-  // heeft zij eigen betaalgegevens (in haar eigen app onder Instellingen →
-  // Factuur), dan gaan vooruitbetaling en herinnering naar háár IBAN/betaallink.
-  // Twee stylistes op één boeking, of geen eigen gegevens: de salon. Dezelfde
-  // regel staat in prepay-watch (herinnering) en OwnerApp (WhatsApp-knoppen).
-  const payStaff = staffIdsFlat.length === 1 ? staffById[staffIdsFlat[0]] : null;
-  const staffHasPay = !!(payStaff && (String(payStaff.iban || "").trim() || String(payStaff.payment_link || "").trim()));
-  const payDetails = staffHasPay
-    ? { iban: String(payStaff.iban || ""), iban_holder: String(payStaff.iban_holder || payStaff.name || ""), payment_link: String(payStaff.payment_link || "") }
-    : { iban: String(salon.iban || ""), iban_holder: String(salon.iban_holder || salon.business_name || ""), payment_link: String(salon.payment_link || "") };
-
-  // ---------- 12b. Vooruitbetalen ----------
-  // De klant koos "Vooruitbetalen": de afspraak wordt een RESERVERING (status
-  // pending_payment) die het slot vasthoudt tot payment_due_at. De salon zet
-  // hem in de app op "Betaling ontvangen" (→ confirmed); prepay-watch laat hem
-  // na de termijn vervallen en geeft de tijd weer vrij. Kan alleen als de salon
-  // het aanzet én er een betaallink of IBAN is (van de salon, of van het ene
-  // teamlid op de boeking) — anders valt er nergens naar te betalen. Gratis
-  // (bv. 100% korting): niets te betalen, gewoon bevestigen.
-  const prepayReady = !!salon.prepay_enabled && !!(salon.payment_link || salon.iban || staffHasPay);
-  if (payment_method === "prepay" && !prepayReady) return err(400, "prepay_not_available", origin);
-  const prepay = payment_method === "prepay" && prepayReady && Number(totalPrice) > 0;
-  // Begint de afspraak binnen 4 uur, dan past er geen termijn meer tussen "nu
-  // + 2 uur" en "start - 2 uur": de klant kan dan niet meer op tijd betalen en
-  // de salon de betaling niet meer zien. De boekingspagina biedt Vooruitbetalen
-  // dan ook niet aan; dit is de grens voor een verzoek dat het toch probeert.
-  if (prepay && apptStart.getTime() - Date.now() < 4 * 3600000) return err(400, "prepay_too_late", origin);
-  let dueAt: Date | null = null;
-  if (prepay) {
-    const nowMs = Date.now();
-    const startMs = apptStart.getTime();
-    // Betaaltermijn van de salon (Instellingen → Vooruitbetalen, sinds
-    // 25-09-2026; was vast 24 uur, of 48 bij een afspraak over meer dan een
-    // week), maar uiterlijk 2 uur vóór de afspraak zodat de salon de betaling
-    // nog kan zien; en nooit korter dan 2 uur vanaf nu, behalve als de
-    // afspraak zelf eerder begint.
-    const termHours = Math.min(336, Math.max(1, Number(salon.prepay_term_hours) || 24));
-    let due = nowMs + termHours * 3600000;
-    due = Math.min(due, startMs - 2 * 3600000);
-    due = Math.max(due, Math.min(nowMs + 2 * 3600000, startMs));
-    dueAt = new Date(due);
-  }
 
   // ---------- 13. Insert appointment ----------
   const { data: appt, error: aErr } = await supabase.from("appointments").insert({
