@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 27-11-2026: vervolg op 2026-11-27a — "Geen voorkeur" in "+ Afspraak"
+    // maakte afspraken zonder medewerker; nu kiest de app een vrije.
+    id: "2026-11-27b",
+    date: "2026-11-27",
+    title: { nl: "\"Geen voorkeur\" kiest een vrije medewerker", en: "\"No preference\" picks a free team member", es: "\"Sin preferencia\" elige a alguien libre" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Kies je bij een nieuwe afspraak \"Geen voorkeur\", dan kiest Vellu nu zelf een medewerker die de behandeling doet en op dat moment vrij is. Je ziet vóór het opslaan wie het wordt. Is niemand vrij, dan kies je zelf.",
+          en: "If you choose \"No preference\" for a new appointment, Vellu now picks a team member who does the treatment and is free at that time. You see who it will be before you save. If nobody is free, you choose yourself.",
+          es: "Si eliges \"Sin preferencia\" en una cita nueva, Vellu elige ahora a un miembro del equipo que hace el tratamiento y está libre a esa hora. Ves quién será antes de guardar. Si nadie está libre, eliges tú.",
+        },
+      },
+    ],
+  },
+  {
     // 27-11-2026: TTNB zag een afspraak pas na herladen. Oorzaak: agenda op
     // "Esther" gefilterd + afspraak zonder medewerker → verborgen, tijd "vrij".
     id: "2026-11-27a",

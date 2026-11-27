@@ -9094,6 +9094,110 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     return w;
   };
 
+  // ── "Geen voorkeur" in een team: de app kiest een vrije medewerker ──────
+  //
+  // Online kan dit niet meer (de boekingspagina verbergt "Geen voorkeur" bij
+  // een team met 2+ medewerkers, book-appointment weigert staff_required),
+  // maar "+ Afspraak" van de eigenaar wél. Zo'n afspraak hoorde bij niemand:
+  // hij verdween uit elk medewerkerfilter en kwam in niemands eigen agenda
+  // (TTNB 26-11-2026). Nu kiest de app bij "Geen voorkeur" iemand die de
+  // dienst doet, die dag werkt, en op dat moment geen afspraak of blokkade
+  // heeft — bij gelijkspel wie die dag het minst geboekt staat. Het formulier
+  // toont vóór het opslaan wie het wordt; is niemand vrij, dan moet de
+  // eigenaar zelf kiezen (en mag ze dan via "Toch boeken" dubbel boeken).
+  const activeTeam = (salonData.staff || []).filter(m => m.active !== false);
+  const autoPickOn = salonData.account_type === "team" && activeTeam.length > 1;
+  // Duur van één formulierregel, zelfde som als bij het opslaan.
+  const apptRowDuration = (r) => {
+    const svc = (salonData.services || []).find(s => s.id === r.service_id);
+    if (!svc) return 0;
+    const variant = svc.variants?.find(v => v.id === r.variant_id);
+    const extras = (svc.extras || []).filter(ex => (r.extra_ids || []).includes(ex.id));
+    const eQty = (ex) => ex.per_unit ? Math.max(1, Math.min(parseInt((r.extra_qtys || {})[ex.id]) || 1, ex.max_quantity || 10)) : 1;
+    const d = parseInt(variant ? variant.duration : svc.duration) + extras.reduce((s, ex) => s + (parseInt(ex.duration) || 0) * eQty(ex), 0);
+    return Number.isFinite(d) ? d : 60;
+  };
+  // Werkvensters van één medewerker op een datum: eigen of salonbrede
+  // uitzonderingen gaan vóór het weekrooster; geen weekrooster (of die dag
+  // niet ingevuld) = de openingstijden van de salon. Zelfde regel als
+  // isStaffAvailable op de boekingspagina.
+  const staffWindowsOn = (m, date) => {
+    const exc = [];
+    const ov = (salonData.day_overrides || {})[date];
+    if (ov?.type === "exception" && ov.open && ov.close && (!ov.staff_id || ov.staff_id === m.id)) exc.push({ open: ov.open, close: ov.close });
+    for (const r of salonData.staff_exceptions || []) {
+      if (r.date === date && r.block_time_start && r.block_time_end && (!r.staff_id || r.staff_id === m.id)) exc.push({ open: r.block_time_start, close: r.block_time_end });
+    }
+    if (exc.length) return exc.map(w => ({ s: toMinutes(w.open), e: toMinutes(w.close) }));
+    const dow = new Date(`${date}T12:00:00`).getDay();
+    const wh = m.working_hours?.[dow] || hoursForDate(date);
+    if (!wh || wh.closed || !wh.open || !wh.close) return [];
+    const s = toMinutes(wh.open), e = toMinutes(wh.close);
+    if (wh.break_start && wh.break_end) {
+      const bs = toMinutes(wh.break_start), be = toMinutes(wh.break_end);
+      return [{ s, e: bs }, { s: be, e }].filter(w => w.e > w.s);
+    }
+    return [{ s, e }];
+  };
+  // Is medewerker m vrij van `start` tot `end` (minuten) op `date`? `extra`
+  // = in dit formulier al aan haar toegewezen delen (meerdere diensten).
+  const staffFreeAt = (m, date, start, end, serviceId, extra = []) => {
+    if (!staffWindowsOn(m, date).some(w => start >= w.s && end <= w.e)) return false;
+    const ov = (salonData.day_overrides || {})[date];
+    if (ov?.type === "blocked" && (!ov.staff_id || ov.staff_id === m.id)) {
+      if (!ov.block_time_start || !ov.block_time_end) return false;
+      if (start < toMinutes(ov.block_time_end) && end > toMinutes(ov.block_time_start)) return false;
+    }
+    for (const b of (salonData.staff_blocks || [])) {
+      if (!blockAppliesOn(b, date)) continue;
+      if (b.staff_id && b.staff_id !== m.id) continue;
+      if (b.service_id && b.service_id !== serviceId) continue;
+      if (!b.block_time_start || !b.block_time_end) return false;
+      if (start < toMinutes(b.block_time_end) && end > toMinutes(b.block_time_start)) return false;
+    }
+    for (const x of (salonData.appointments || [])) {
+      if (x.date !== date || isSaleRow(x) || x.status === "cancelled" || x.status === "no_show") continue;
+      if (!apptInvolvesStaff(x, m.id)) continue;
+      const xs = toMinutes(x.time), xe = xs + (parseInt(x.service_duration) || 60);
+      if (start < xe && end > xs) return false;
+    }
+    return !extra.some(p => start < p.e && end > p.s);
+  };
+  // Per formulierregel zonder medewerker: wie de app kiest. Uitkomst
+  // { [rij-id]: staffId | null } — null = niemand vrij, eigenaar moet kiezen.
+  // Leeg object als er niets te kiezen valt (geen team, geen datum/tijd).
+  const autoPickStaff = (form) => {
+    const out = {};
+    if (!autoPickOn || !form?.date || !form?.time) return out;
+    const date = form.date;
+    const bookedMin = (m) => (salonData.appointments || [])
+      .filter(x => x.date === date && !isSaleRow(x) && x.status !== "cancelled" && x.status !== "no_show" && apptInvolvesStaff(x, m.id))
+      .reduce((s, x) => s + (parseInt(x.service_duration) || 60), 0);
+    const taken = {}; // staffId → [{s,e}] binnen dit formulier
+    let cursor = toMinutes(form.time);
+    let prev = null;
+    for (const r of (form.services || [])) {
+      const dur = apptRowDuration(r);
+      const start = cursor, end = cursor + dur;
+      cursor = end;
+      if (!r.service_id) continue;
+      if (r.staff_id) { (taken[r.staff_id] ||= []).push({ s: start, e: end }); prev = r.staff_id; continue; }
+      const svc = (salonData.services || []).find(s => s.id === r.service_id);
+      const canDo = activeTeam.filter(m => !m.service_ids || m.service_ids.length === 0 || m.service_ids.includes(r.service_id))
+        // Extra's die een medewerker niet doet (staff_extra_exclusions) sluiten haar uit.
+        .filter(m => !(svc?.extras || []).some(ex => (r.extra_ids || []).includes(ex.id) && (ex.excluded_staff_ids || []).includes(m.id)));
+      const free = canDo.filter(m => staffFreeAt(m, date, start, end, r.service_id, taken[m.id] || []));
+      // Volgende dienst bij dezelfde stylist als dat kan; anders de minst
+      // geboekte, dan de teamvolgorde.
+      const pick = free.find(m => m.id === prev)
+        || free.slice().sort((a, b) => (bookedMin(a) + (taken[a.id] || []).reduce((s, p) => s + p.e - p.s, 0)) - (bookedMin(b) + (taken[b.id] || []).reduce((s, p) => s + p.e - p.s, 0)) || ((a.position ?? 0) - (b.position ?? 0)))[0]
+        || null;
+      out[r.id] = pick ? pick.id : null;
+      if (pick) { (taken[pick.id] ||= []).push({ s: start, e: end }); prev = pick.id; }
+    }
+    return out;
+  };
+
   const openEditAppt = (raw) => {
     const a = fullAppt(raw);
     setEditingAppt(a);
@@ -24440,14 +24544,14 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {/* Multi-service list — the owner picks one or more services
                       per client. Each row can point at its own stylist. */}
-                  {(addApptForm.services || []).map((row, idx) => {
+                  {(() => { const formPicks = autoPickStaff(addApptForm); return (addApptForm.services || []).map((row, idx) => {
                     const selSvc = salonData.services.find(s => s.id === row.service_id);
                     const hasVariants = !!selSvc?.variants?.length;
                     const hasExtras = !!selSvc?.extras?.length;
                     // Teamprijs van de gekozen stylist (zelfde regel als bij het
                     // opslaan hieronder), zodat de keuzelijst toont wat er straks
                     // echt op de afspraak komt.
-                    const rowStaff = (salonData.staff || []).find(m => m.id === row.staff_id);
+                    const rowStaff = (salonData.staff || []).find(m => m.id === (row.staff_id || formPicks[row.id]));
                     const shownPrice = (serviceId, variant) => staffPriceOverride(rowStaff, serviceId, variant?.id || null) ?? parseFloat(variant ? variant.price : (salonData.services.find(s => s.id === serviceId)?.price));
                     return (
                       <div key={row.id} style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 14, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -24546,9 +24650,22 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                             {(salonData.staff || []).filter(m => m.active !== false || m.id === row.staff_id).map(m => <option key={m.id} value={m.id} style={{ background: c.selectBg }}>{m.name}</option>)}
                           </select>
                         )}
+                        {/* "Geen voorkeur" in een team: vooraf laten zien wie de
+                            app kiest (zie autoPickStaff), of dat niemand vrij is. */}
+                        {autoPickOn && !row.staff_id && row.service_id && Object.prototype.hasOwnProperty.call(formPicks, row.id) && (() => {
+                          const who = activeTeam.find(m => m.id === formPicks[row.id]);
+                          return (
+                            <div data-auto-staff={who ? who.id : "none"} style={{ fontSize: 11, lineHeight: 1.45, color: who ? c.textSub : c.danger, display: "flex", alignItems: "center", gap: 6 }}>
+                              <NavIcon name="user" size={11} color="currentColor" />
+                              {who
+                                ? (lang === "nl" ? `Wordt geboekt bij ${who.name}, die is dan vrij` : lang === "es" ? `Será con ${who.name}, que está libre a esa hora` : `Will be booked with ${who.name}, who is free then`)
+                                : (lang === "nl" ? "Niemand van het team is dan vrij — kies zelf een medewerker" : lang === "es" ? "Nadie del equipo está libre a esa hora — elige tú a alguien" : "Nobody on the team is free then — choose a team member")}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
-                  })}
+                  }); })()}
                   <button type="button" className="btn-ghost"
                     onClick={() => setAddApptForm(f => ({ ...f, services: [...(f.services || []), { id: `s_${Date.now()}_${Math.random().toString(36).slice(2,6)}`, service_id: "", variant_id: "", extra_ids: [], variant_qty: 1, extra_qtys: {}, staff_id: "" }] }))}
                     style={{ borderStyle: "dashed", borderColor: `${accent}44`, color: accent, fontSize: 11, padding: "10px 14px", display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center" }}>
@@ -24754,12 +24871,21 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     // Engelse bevestiging uit met "Gellak handen + Nail art".
                     const apptLang = addApptForm.client_lang || defaultApptLang;
                     const nmIn = (x) => apptLang === "nl" ? x.name_nl : apptLang === "es" ? (x.name_es || x.name_en || x.name_nl) : (x.name_en || x.name_nl);
+                    // "Geen voorkeur" in een team: de vrije medewerker die het
+                    // formulier al toonde (autoPickStaff). Niemand vrij → zelf
+                    // kiezen; anders kwam er weer een afspraak zonder stylist.
+                    const picks = autoPickStaff(addApptForm);
+                    if (Object.values(picks).some(v => v === null)) {
+                      toast.show(lang === "nl" ? "Niemand van het team is dan vrij — kies zelf een medewerker" : lang === "es" ? "Nadie del equipo está libre a esa hora — elige tú a alguien" : "Nobody on the team is free then — choose a team member", "error");
+                      setAddApptLoading(false);
+                      return;
+                    }
                     const rows = [];
                     for (const r of (addApptForm.services || [])) {
                       const svc = salonData.services.find(s => s.id === r.service_id);
                       if (!svc) continue;
                       const variant = svc.variants?.find(v => v.id === r.variant_id);
-                      const staff = (salonData.staff || []).find(m => m.id === r.staff_id);
+                      const staff = (salonData.staff || []).find(m => m.id === (r.staff_id || picks[r.id]));
                       const extras = (svc.extras || []).filter(ex => (r.extra_ids || []).includes(ex.id));
                       // Per-unit quantity: variant × its qty, each extra × its qty (clamped).
                       const vQty = variant && variant.per_unit ? Math.max(1, Math.min(parseInt(r.variant_qty) || 1, variant.max_quantity || 10)) : 1;
