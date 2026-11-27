@@ -7392,6 +7392,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         // staff_assignments matches.
         if (myParts.length === 0) {
           if (a.staff_id === agendaStaff || Object.values(a.staff_assignments || {}).includes(agendaStaff)) return [a];
+          // Afspraak ZONDER medewerker (nergens een stylist: geen staff_id,
+          // lege staff_assignments, geen staff_id in de delen) hoort bij
+          // niemand, dus verdween hij uit elk medewerkerfilter — en zijn tijd
+          // stond als "vrij" in de dagweergave. TTNB (26-11-2026): Esther had
+          // de agenda op "Esther" staan, een afspraak die zonder stylist was
+          // ingevoerd stond er niet, 09:30–11:00 heette "vrij", en pas na
+          // herladen (filter terug op Iedereen) verscheen hij. Nu blijft hij
+          // in elk filter staan, met een "Geen medewerker"-label (_unassigned),
+          // zoals salonbrede blokkades ook in elk filter staan. Omzet per
+          // medewerker telt hem niet mee.
+          const hasAnyStaff = !!a.staff_id
+            || Object.values(a.staff_assignments || {}).some(Boolean)
+            || breakdown.some(p => p && p.staff_id);
+          if (!hasAnyStaff) return [{ ...a, _unassigned: true }];
           return [];
         }
         // Add offset_min to the parent time so each sub-slot starts when the
@@ -11165,9 +11179,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
   // Nieuwe afspraak (knop in de paginakop én snelle actie): één plek voor het
   // leegmaken van het formulier.
+  // Staat de agenda gefilterd op een medewerker, dan is zij al ingevuld:
+  // anders kwam een afspraak die je vanuit "Esther" inplant zonder stylist
+  // in de database, en viel hij juist uit dat filter (TTNB 26-11-2026).
   const openAddAppt = () => {
     setShowAddAppt(true); setAddApptDone(false);
-    setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: "" }], date: fmt(salonNow(salonData)), time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true });
+    setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: agendaStaff || "" }], date: fmt(salonNow(salonData)), time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true });
     setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false);
   };
   // Zelfde formulier, maar met dag en (optioneel) tijd al ingevuld — voor de
@@ -11432,6 +11449,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           {(() => {
             // Stylist-pil: met een medewerkerfilter alleen háár naam, anders de
             // hele lijst zoals opgeslagen ("Esther, Lady").
+            // Zonder medewerker (in een filter zichtbaar via _unassigned): niet
+            // háár naam tonen, maar zeggen dat er niemand aan hangt.
+            if (agendaStaff && a._unassigned) return (
+              <div data-no-stylist style={{ fontSize: 10, marginTop: 4, display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 8px", borderRadius: 6, background: c.inputBg, color: c.textMuted, border: `1px dashed ${c.inputBorder}`, fontWeight: 600 }}>
+                <NavIcon name="user" size={9} color="currentColor" /> {lang === "nl" ? "Geen medewerker" : lang === "es" ? "Sin estilista" : "No stylist"}
+              </div>
+            );
             const name = agendaStaff ? ((salonData.staff || []).find(s => s.id === agendaStaff)?.name || a.staff_name) : a.staff_name;
             return name ? (
               <div style={{ fontSize: 10, marginTop: 4, display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 8px", borderRadius: 6, background: `${accent}18`, color: accent, border: `1px solid ${accent}33`, fontWeight: 600 }}>
@@ -14568,7 +14592,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               periodLabel = String(yr);
             }
             // Medewerkerfilter: haar aandeel in een gecombineerde boeking, niet de hele prijs.
-            const periodRevenue = periodAppts.filter(a => a.status === "completed").reduce((s, a) => s + (agendaStaff ? shareOf(a, agendaStaff) : parseFloat(a.service_price || 0)), 0);
+            // Afspraken zonder medewerker staan wel in het filter, maar zijn
+            // niet háár omzet (zie _unassigned in filteredAgendaAppts).
+            const periodRevenue = periodAppts.filter(a => a.status === "completed" && !(agendaStaff && a._unassigned)).reduce((s, a) => s + (agendaStaff ? shareOf(a, agendaStaff) : parseFloat(a.service_price || 0)), 0);
             const periodConfirmed = periodAppts.filter(a => a.status === "confirmed").length;
             const periodDone = periodAppts.filter(a => a.status === "completed").length;
 
@@ -15204,7 +15230,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           const pad2 = n => String(n).padStart(2, "0");
                           const endMinLocal = startMin + durMin;
                           const endTime = `${pad2(Math.floor(endMinLocal / 60) % 24)}:${pad2(endMinLocal % 60)}`;
-                          const hasChip = !!a.staff_name;
+                          // Zonder medewerker in een filter: een gestippeld
+                          // "Geen medewerker"-pilletje op de plek van de naam.
+                          const noStylist = !!(agendaStaff && a._unassigned);
+                          const hasChip = !!a.staff_name || noStylist;
                           // ── Hoogtebudget ──
                           // Vaste regelhoogtes (de line-heights staan expliciet in de stijlen
                           // hieronder): kopregel 14 — 17 als de medewerker-pil erin zit —,
@@ -15235,7 +15264,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           // de pil er niet naast. De eindtijd zie je aan de kaarthoogte en in
                           // de tooltip.
                           const timeLabel = (compact && chipInHeader) ? fmtTime(a.time) : `${fmtTime(a.time)}–${fmtTime(endTime)}`;
-                          const staffChip = hasChip ? (
+                          const staffChip = noStylist ? (
+                            <div data-no-stylist style={{ fontSize: 9, height: 17, display: "inline-flex", alignItems: "center", gap: 4, padding: "0 7px", borderRadius: 6, background: c.inputBg, color: c.textMuted, border: `1px dashed ${c.inputBorder}`, fontWeight: 700, letterSpacing: "0.04em", maxWidth: "100%", minWidth: 0, lineHeight: "11px" }}>
+                              <NavIcon name="user" size={8} color="currentColor" />
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{lang === "nl" ? "Geen medewerker" : lang === "es" ? "Sin estilista" : "No stylist"}</span>
+                            </div>
+                          ) : hasChip ? (
                             <div style={{ fontSize: 9, height: 17, display: "inline-flex", alignItems: "center", gap: 4, padding: "0 7px", borderRadius: 6, background: `${accent}20`, color: accent, border: `1px solid ${accent}44`, fontWeight: 700, letterSpacing: "0.04em", maxWidth: "100%", minWidth: 0, lineHeight: "11px" }}>
                               <NavIcon name="user" size={8} color={accent} />
                               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{a.staff_name}</span>
@@ -15847,7 +15881,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 {calViewMode !== "day" && (
                 <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                   <button className="btn-ghost" style={{ flex: 1, padding: "12px 18px", borderStyle: "dashed", borderColor: `${accent}44`, color: accent, display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center" }}
-                    onClick={() => { setShowAddAppt(true); setAddApptDone(false); setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: "" }], date: calDate, time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true }); setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false); }}>
+                    onClick={() => { setShowAddAppt(true); setAddApptDone(false); setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: agendaStaff || "" }], date: calDate, time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true }); setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false); }}>
                     <NavIcon name="plus" size={14} color="currentColor" /> {t.addAppointment}
                   </button>
                   {/* Verse verkoop: ook korting, kadobon en de vorige bevestiging

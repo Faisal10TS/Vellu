@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 27-11-2026: TTNB zag een afspraak pas na herladen. Oorzaak: agenda op
+    // "Esther" gefilterd + afspraak zonder medewerker → verborgen, tijd "vrij".
+    id: "2026-11-27a",
+    date: "2026-11-27",
+    title: { nl: "Agenda: afspraken zonder medewerker blijven zichtbaar", en: "Calendar: appointments without a stylist stay visible", es: "Agenda: las citas sin estilista siguen visibles" },
+    items: [
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Filter je je agenda op een medewerker, dan zie je nu ook afspraken waar nog niemand aan gekoppeld is, met het label \"Geen medewerker\". Eerder verdwenen die uit het filter en stond die tijd als vrij. Plan je een afspraak in terwijl het filter aan staat, dan is die medewerker al ingevuld.",
+          en: "When you filter your calendar by a team member, you now also see appointments that nobody is assigned to yet, labelled \"No stylist\". Before, they disappeared from the filter and that time showed as free. If you add an appointment while the filter is on, that team member is already filled in.",
+          es: "Si filtras tu agenda por un miembro del equipo, ahora también ves las citas que aún no tienen a nadie asignado, con la etiqueta \"Sin estilista\". Antes desaparecían del filtro y esa hora aparecía como libre. Si agendas una cita con el filtro activado, ese miembro del equipo ya viene elegido.",
+        },
+      },
+    ],
+  },
+  {
     // 26-11-2026: klantenstop ook per medewerker (open / klanten van de salon /
     // eigen klanten), gevraagd door dezelfde salon als 2026-11-26a.
     id: "2026-11-26b",
