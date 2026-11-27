@@ -3286,10 +3286,10 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       )}
                       <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.5, marginTop: 10 }}>
                         {lang === "nl"
-                          ? "Eigen klanten = wie al eens een afspraak bij jou had (alleen geannuleerd telt niet) of wie de salon zelf in Klanten zette en nog nooit een afspraak had. Klanten van de salon = iedereen in de klantenlijst van de salon."
+                          ? "Eigen klanten = wie een afspraak bij jou had of nog heeft staan (een geannuleerde afspraak telt niet), of wie de salon zelf in Klanten zette en nog nooit een afspraak had. Klanten van de salon = iedereen in de klantenlijst van de salon."
                           : lang === "es"
-                          ? "Clientes propios = quien ya tuvo una cita contigo (las solo canceladas no cuentan) o a quien el salón añadió en Clientes y aún no tuvo ninguna cita. Clientes del salón = cualquiera de la lista de clientes del salón."
-                          : "Own clients = anyone who has had an appointment with you (only cancelled ones don't count) or whom the salon added to Clients and who has never had an appointment. Salon clients = anyone in the salon's client list."}
+                          ? "Clientes propios = quien ya tuvo o tiene una cita contigo (una cita cancelada no cuenta), o a quien el salón añadió en Clientes y aún no tuvo ninguna cita. Clientes del salón = cualquiera de la lista de clientes del salón."
+                          : "Own clients = anyone who has had or has booked an appointment with you (a cancelled appointment doesn't count), or whom the salon added to Clients and who has never had an appointment. Salon clients = anyone in the salon's client list."}
                         {clientStopCfg?.salonPaused && (
                           <span data-staff-client-mode-salon-paused>{" "}{lang === "nl" ? "De salon neemt op dit moment online alleen bestaande klanten aan; dat gaat voor." : lang === "es" ? "Ahora mismo el salón solo acepta clientes existentes online; eso tiene prioridad." : "Right now the salon only takes existing clients online; that comes first."}</span>
                         )}

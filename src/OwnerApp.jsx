@@ -20970,10 +20970,10 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         </div>
                         <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.45, marginTop: 6 }}>
                           {lang === "nl"
-                            ? "Eigen klanten = wie al eens een afspraak bij haar had (alleen geannuleerd telt niet) of wie je zelf in Klanten zette en nog nooit een afspraak had. Klanten van de salon = iedereen in je klantenlijst. De klantenstop van de hele salon gaat altijd voor."
+                            ? "Eigen klanten = wie een afspraak bij haar had of nog heeft staan (een geannuleerde afspraak telt niet), of wie je zelf in Klanten zette en nog nooit een afspraak had. Klanten van de salon = iedereen in je klantenlijst. De klantenstop van de hele salon gaat altijd voor."
                             : lang === "es"
-                            ? "Clientes propios = quien ya tuvo una cita con ella (las solo canceladas no cuentan) o a quien añadiste tú en Clientes y aún no tuvo ninguna cita. Clientes del salón = cualquiera de tu lista de clientes. La pausa de clientes nuevos de todo el salón siempre tiene prioridad."
-                            : "Own clients = anyone who has had an appointment with her (only cancelled ones don't count) or whom you added to Clients yourself and who has never had an appointment. Salon clients = anyone in your client list. The salon-wide stop on new clients always comes first."}
+                            ? "Clientes propios = quien ya tuvo o tiene una cita con ella (una cita cancelada no cuenta), o a quien añadiste tú en Clientes y aún no tuvo ninguna cita. Clientes del salón = cualquiera de tu lista de clientes. La pausa de clientes nuevos de todo el salón siempre tiene prioridad."
+                            : "Own clients = anyone who has had or has booked an appointment with her (a cancelled appointment doesn't count), or whom you added to Clients yourself and who has never had an appointment. Salon clients = anyone in your client list. The salon-wide stop on new clients always comes first."}
                         </div>
                       </div>
                     )}
