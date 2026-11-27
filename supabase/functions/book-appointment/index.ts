@@ -334,6 +334,11 @@ serve(async (req) => {
   if (!kaartOk(variant_ids, leegOfId) || !kaartOk(variant_qtys, getal)) return err(400, "invalid_variant", origin);
   if (!kaartOk(extra_ids, (v) => v == null || (Array.isArray(v) && v.length <= 20 && v.every(isId))) || !kaartOk(extra_qtys, getal)) return err(400, "invalid_extra", origin);
   if (!kaartOk(staff_ids_per_service, leegOfId)) return err(400, "invalid_staff", origin);
+  // (26-11-2026) Een stylist onder een dienst die niet in deze boeking zit, telt
+  // verderop nergens mee behalve in de klantenstop per medewerker (en in
+  // staffIdsFlat). Daarom hier al weigeren, voor iedereen gelijk en vóór elke
+  // databaseronde. De boekingspagina stuurt alleen sleutels uit service_ids.
+  if (staff_ids_per_service != null && Object.keys(staff_ids_per_service).some((k) => !service_ids.includes(k))) return err(400, "invalid_staff", origin);
   if (!kaartOk(product_ids, getal)) return err(400, "invalid_product", origin);
   if (!leegOfId(location_id)) return err(400, "invalid_location", origin);
   if (!client || typeof client !== "object") return err(400, "missing_client", origin);
@@ -522,9 +527,13 @@ serve(async (req) => {
   if (staffIdsFlat.length > 0) {
     const { data: staff, error: stErr } = await supabase
       .from("staff_members")
-      .select("id, name, email, owner_id, iban, iban_holder, payment_link")
+      // new_clients_mode: klantenstop per medewerker (10c/10d, 26-11-2026).
+      // Alleen actieve teamleden: een gedeactiveerde stylist hoort niet online
+      // geboekt te worden (en heeft geen geldige klantenstop-keuze meer).
+      .select("id, name, email, owner_id, iban, iban_holder, payment_link, new_clients_mode")
       .in("id", staffIdsFlat)
-      .eq("owner_id", salon.id);
+      .eq("owner_id", salon.id)
+      .eq("active", true);
     if (stErr) return err(500, "db_error_staff", origin);
     if (!staff || staff.length !== staffIdsFlat.length) return err(400, "invalid_staff", origin);
     for (const s of staff) staffById[s.id] = s;
@@ -1210,6 +1219,108 @@ serve(async (req) => {
     dueAt = new Date(due);
   }
 
+  // ---------- 10c. Klantenstop per medewerker: wie is dicht? ----------
+  // (26-11-2026) Per teamlid staat staff_members.new_clients_mode op 'open'
+  // (iedereen), 'salon' (alleen klanten van de salon, salon_has_client) of 'own'
+  // (alleen wie al bij HAAR was, of op een zichtbare klantkaart staat;
+  // staff_has_client). client_may_book_staff kiest per stylist de juiste regel.
+  // De salonbrede stop blijft de baas: die eist altijd een salonklant, de
+  // keuzes per stylist komen daar alleen bovenop.
+  // Wie dicht is, is publieke salonconfig (public_staff). Alles hieronder hangt
+  // dus alleen af van het verzoek en die config, nooit van wie er boekt: elke
+  // boeker krijgt dezelfde opvragingen, in dezelfde rondes.
+  const isDicht = (s: any) => String(s?.new_clients_mode || "open") !== "open";
+  // Stylisten die op een deel van deze boeking staan en niet open zijn.
+  const dichteStylisten: string[] = Array.from(new Set(
+    serviceBreakdown
+      .map((p: any) => p.staff_id)
+      .filter((id: any) => id && isDicht(staffById[id])) as string[],
+  )).sort();
+  // Delen zonder stylist ("geen voorkeur"; kan alleen bij een salon zonder of
+  // met één actief teamlid, zie staff_required in stap 5). Zo'n deel is dicht
+  // als ELKE stylist die het kan doen (actief, doet de dienst volgens
+  // staff_services of heeft geen dienstenlijst, geen van de gekozen extra's
+  // uitgesloten) niet open is; dan moet minstens één van hen deze klant
+  // aannemen. Kan niemand het deel doen, of zijn er geen stylisten, dan geldt
+  // geen eis per medewerker (de salonbrede stop wel). We wijzen hier nooit een
+  // stylist toe: de boeking blijft zonder voorkeur.
+  const dichteLosseDelen: string[][] = [];
+  const losseDelen = serviceBreakdown.filter((p: any) => !p.staff_id);
+  if (losseDelen.length > 0) {
+    const { data: actief, error: acErr } = await supabase
+      .from("staff_members")
+      .select("id, new_clients_mode")
+      .eq("owner_id", salon.id)
+      .eq("active", true);
+    if (acErr) return err(500, "db_error_staff", origin);
+    const actieven = actief || [];
+    if (actieven.some(isDicht)) {
+      const actieveIds = actieven.map((s: any) => s.id);
+      const losseExtras = Array.from(new Set(
+        losseDelen.flatMap((p: any) => ((extra_ids as Record<string, string[]>)?.[p.service_id] || [])),
+      ));
+      // staff_services kan bij een groot team over de 1000-rijengrens van
+      // PostgREST gaan: in pagina's ophalen (aantal rondes hangt alleen af van
+      // de salonconfig).
+      const haalDienstenlijsten = async () => {
+        const rijen: any[] = [];
+        for (let van = 0; ; van += 1000) {
+          const { data, error } = await supabase
+            .from("staff_services")
+            .select("staff_id, service_id")
+            .in("staff_id", actieveIds)
+            .order("staff_id")
+            .order("service_id")
+            .range(van, van + 999);
+          if (error) return { data: null, error };
+          rijen.push(...(data || []));
+          if ((data || []).length < 1000) return { data: rijen, error: null };
+        }
+      };
+      const [ssRes, exRes]: any[] = await Promise.all([
+        haalDienstenlijsten(),
+        losseExtras.length > 0
+          ? supabase
+              .from("staff_extra_exclusions")
+              .select("staff_id, extra_id")
+              .in("staff_id", actieveIds)
+              .in("extra_id", losseExtras)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (ssRes.error) return err(500, "db_error_staff_services", origin);
+      if (exRes.error) return err(500, "db_error_staff_extras", origin);
+      const dienstenVan = new Map<string, Set<string>>();
+      for (const r of ssRes.data || []) {
+        if (!dienstenVan.has(r.staff_id)) dienstenVan.set(r.staff_id, new Set());
+        dienstenVan.get(r.staff_id)!.add(r.service_id);
+      }
+      const uitgesloten = new Set((exRes.data || []).map((r: any) => `${r.staff_id}:${r.extra_id}`));
+      for (const deel of losseDelen) {
+        const extrasVanDeel: string[] = (extra_ids as Record<string, string[]>)?.[deel.service_id] || [];
+        const kanHet = actieven.filter((s: any) => {
+          const lijst = dienstenVan.get(s.id);
+          if (lijst && !lijst.has(deel.service_id)) return false;
+          return !extrasVanDeel.some((eid) => uitgesloten.has(`${s.id}:${eid}`));
+        });
+        if (kanHet.length > 0 && kanHet.every(isDicht)) {
+          dichteLosseDelen.push(kanHet.map((s: any) => s.id).sort());
+        }
+      }
+    }
+  }
+  // Iedere stylist die meetelt één keer (één client_may_book_staff per persoon).
+  const ksStylisten: string[] = Array.from(new Set([...dichteStylisten, ...dichteLosseDelen.flat()])).sort();
+  const stopApplies = salon.new_clients_paused === true || ksStylisten.length > 0;
+  // De weigering. Telt er een stylist mee, dan staan ÁLLE meetellende stylisten
+  // erin (publieke config), nooit "bij wie je zakte". Alleen de salonbrede stop:
+  // precies het antwoord van vóór 26-11-2026.
+  const ksWeiger = () => ksStylisten.length > 0
+    ? new Response(JSON.stringify({ error: "new_clients_paused", staff_ids: ksStylisten }), {
+        status: 403,
+        headers: { ...corsHeaders(origin), "Content-Type": "application/json" },
+      })
+    : err(403, "new_clients_paused", origin);
+
   // ---------- 10d. Klantenstop ----------
   // Zet de salon in Instellingen → Planning & boekingen de klantenstop aan
   // (profiles.new_clients_paused, 25-11-2026), dan boekt online alleen nog wie
@@ -1218,6 +1329,8 @@ serve(async (req) => {
   // of klantkaart, of hetzelfde nummer bij iemand van wie de salon geen
   // e-mailadres heeft. De salon zelf plant in de agenda iedereen in; dat loopt
   // niet via deze function.
+  // Sinds 26-11-2026 ook per medewerker (10c): dezelfde plek, dezelfde ronde,
+  // dezelfde weigering (plus de lijst staff_ids zodra een stylist meetelt).
   // Bewust zo laat: alles wat verder nog op de invoer kan weigeren staat
   // hierboven, en wat daarna nog mis kan gaan is een storing, geen invoer
   // (daarom schoon() en de lengtegrens op het e-mailadres bovenaan). Wie hier
@@ -1239,13 +1352,26 @@ serve(async (req) => {
     .eq("owner_id", salon.id)
     .ilike("client_email", email.replace(/[\\%_]/g, "\\$&"));
   let noShowRes: any = null;
-  if (salon.new_clients_paused === true) {
-    const [ks, ns] = await Promise.all([
-      supabase.rpc("salon_has_client", { p_owner: salon.id, p_email: email, p_phone: phone }),
+  if (stopApplies) {
+    // Eén ronde: salonbrede controle (alleen als die stop aan staat), de
+    // no-show-opvraging en één client_may_book_staff per meetellende stylist.
+    // Welke aanroepen er gaan hangt alleen af van verzoek + config.
+    const [ks, ns, ...perStylist]: any[] = await Promise.all([
+      salon.new_clients_paused === true
+        ? supabase.rpc("salon_has_client", { p_owner: salon.id, p_email: email, p_phone: phone })
+        : Promise.resolve(null),
       noShowThreshold > 0 ? noShowQuery() : Promise.resolve(null),
+      ...ksStylisten.map((sid) =>
+        supabase.rpc("client_may_book_staff", { p_owner: salon.id, p_staff: sid, p_email: email, p_phone: phone })
+      ),
     ]);
-    if (ks.error) return err(500, "db_error_client_check", origin);
-    if (ks.data !== true) return err(403, "new_clients_paused", origin);
+    if (ks?.error || perStylist.some((r: any) => r?.error)) return err(500, "db_error_client_check", origin);
+    const magBij = new Map<string, boolean>(ksStylisten.map((sid, i) => [sid, perStylist[i]?.data === true]));
+    const allowed =
+      (salon.new_clients_paused !== true || ks?.data === true) &&
+      dichteStylisten.every((sid) => magBij.get(sid) === true) &&
+      dichteLosseDelen.every((kanHet) => kanHet.some((sid) => magBij.get(sid) === true));
+    if (!allowed) return ksWeiger();
     noShowRes = ns;
   }
 
@@ -1290,7 +1416,10 @@ serve(async (req) => {
     // uitweg de drempel weer omhoog zetten. Verlaagt de eigenaar de drempel, dan
     // blokkeert de eerstvolgende geregistreerde no-show die klant alsnog, en dan
     // staat hij ook netjes in de lijst.
-    if (row?.blocked) return err(403, salon.new_clients_paused === true ? "new_clients_paused" : "client_blocked", origin);
+    // Onder een klantenstop (salonbreed of per medewerker, stopApplies) krijgt
+    // een geblokkeerde klant exact de weigering van een nieuwe boeker, ook met
+    // dezelfde staff_ids.
+    if (row?.blocked) return stopApplies ? ksWeiger() : err(403, "client_blocked", origin);
   }
 
   // ---------- 11. Upsert client ----------

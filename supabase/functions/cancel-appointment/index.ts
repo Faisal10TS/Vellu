@@ -215,11 +215,23 @@ async function notifyWaitlist(appt: any, salonMeta: { name?: string; accent?: st
     // klant is (waitlist_entries_allowed, zelfde regels als book-appointment).
     // Wie zich vóór de stop aanmeldde en geen klant is, slaan we over: die zou
     // "er is een plek vrij" krijgen en bij het boeken toch geweigerd worden, en
-    // de klant achter haar hoorde niets. Haar rij blijft 'waiting'. Lukt de
-    // controle niet, dan mailen we niemand (alleen bij een salon met de stop aan).
+    // de klant achter haar hoorde niets. Haar rij blijft 'waiting'.
+    // Sinds 26-11-2026 ook per medewerker (staff_members.new_clients_mode): we
+    // vragen het daarom ALTIJD na zodra er kandidaten zijn, niet alleen bij de
+    // salonbrede stop, met p_staff = de stylisten van de vrijgekomen afspraak
+    // (een wachtende zonder stylist mag dan als één van hen haar aanneemt). Lukt
+    // de controle niet, dan mailen we niemand.
     let kandidaten = passend;
-    if (salonMeta.paused === true && kandidaten.length > 0) {
-      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", { p_ids: kandidaten.map((e: any) => e.id) });
+    if (kandidaten.length > 0) {
+      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", {
+        p_ids: kandidaten.map((e: any) => e.id),
+        // Alleen uuid-vormige id's: één rare waarde in staff_assignments laat
+        // de uuid[]-cast mislukken en dan mailt niemand.
+        p_staff: (() => {
+          const ids = stylisten.filter((s: any) => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s));
+          return ids.length > 0 ? ids : null;
+        })(),
+      });
       if (magErr || !Array.isArray(mag)) return;
       const toegestaan = new Set(mag.map(String));
       kandidaten = kandidaten.filter((e: any) => toegestaan.has(String(e.id)));

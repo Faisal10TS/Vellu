@@ -14,6 +14,31 @@
 
 export const RELEASES = [
   {
+    // 26-11-2026: klantenstop ook per medewerker (open / klanten van de salon /
+    // eigen klanten), gevraagd door dezelfde salon als 2026-11-26a.
+    id: "2026-11-26b",
+    date: "2026-11-26",
+    title: { nl: "Klantenstop per medewerker", en: "Pause new clients per team member", es: "Pausa de clientes nuevos por miembro del equipo" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Je kunt nu per medewerker kiezen wie haar online mag boeken. In Instellingen → Team kies je bij elke medewerker: Open voor nieuwe klanten, Alleen klanten van de salon, of Alleen eigen klanten (wie al een afspraak bij haar had, of wie je zelf onder Klanten zette en nog nooit een afspraak had). Op je boekingspagina staat dat bij haar naam, en het geldt ook voor de wachtlijst; nieuwe klanten kunnen bij een collega boeken die wel open staat. Je medewerkers kunnen dit ook zelf instellen in hun app, tenzij je in Instellingen → Planning & boekingen \"Medewerkers mogen dit zelf instellen\" uitzet. Staat de klantenstop voor de hele salon aan, dan gaat die altijd voor.",
+          en: "You can now choose per team member who may book them online. In Settings → Team, pick for each team member: Open to new clients, Salon clients only, or Own clients only (people who already had an appointment with them, or whom you added yourself under Clients and who has never had an appointment). Your booking page shows this next to their name, and it applies to the waitlist too; new clients can still book with a colleague who is open to new clients. Your team members can also set this themselves in their app, unless you turn that off in Settings → Schedule & bookings. If \"Not taking new clients\" is on for the whole salon, that always comes first.",
+          es: "Ahora puedes elegir por miembro del equipo quién puede reservar con ella online. En Ajustes → Equipo eliges para cada miembro: Abierta a clientes nuevos, Solo clientes del salón o Solo clientes propios (quien ya tuvo una cita con ella, o a quien tú añadiste en Clientes y aún no tuvo ninguna cita). Tu página de reservas lo muestra junto a su nombre, y también vale para la lista de espera; los clientes nuevos pueden reservar con una compañera que sí esté abierta a clientes nuevos. Tu equipo también puede ajustarlo en su app, salvo que lo desactives en Ajustes → Horario y reservas. Si \"No aceptar clientes nuevos\" está activado para todo el salón, eso siempre tiene prioridad.",
+        },
+      },
+      {
+        kind: "new", audience: ["staff"],
+        text: {
+          nl: "Zit je vol? In Instellingen → Werktijden kies je onder \"Nieuwe klanten\" wie je online mag boeken: Open voor nieuwe klanten, Alleen klanten van de salon, of Alleen eigen klanten (wie al een afspraak bij jou had, of wie de salon zelf onder Klanten zette en nog nooit een afspraak had). Bepaalt je salon dit, dan zie je daar je huidige keuze.",
+          en: "Fully booked? In Settings → Hours, under \"New clients\", choose who may book you online: Open to new clients, Salon clients only, or Own clients only (people who already had an appointment with you, or whom the salon added itself under Clients and who has never had an appointment). If your salon decides this, you'll see your current choice there.",
+          es: "¿Tienes la agenda llena? En Ajustes → Horario, en \"Clientes nuevos\", eliges quién puede reservar contigo online: Abierta a clientes nuevos, Solo clientes del salón o Solo clientes propios (quien ya tuvo una cita contigo, o a quien el salón añadió en Clientes y aún no tuvo ninguna cita). Si tu salón lo decide, ahí ves tu elección actual.",
+        },
+      },
+    ],
+  },
+  {
     // 25-11: gevraagd door een salon die vol zit met vaste klanten.
     id: "2026-11-26a",
     date: "2026-11-26",

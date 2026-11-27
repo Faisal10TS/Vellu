@@ -1402,6 +1402,10 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     return () => clearTimeout(t);
   }, [ksDeviceChecked]);
   const [ksRejected, setKsRejected] = useState(false);
+  // Klantenstop per medewerker (26-11-2026): de 403 noemt in staff_ids ALLE
+  // niet-open stylistes op deze boeking (openbare instelling, nooit "bij wie
+  // je zakte"). Leeg = alleen de salonbrede stop, dan blijft het blok zoals het was.
+  const [ksRejectedStaff, setKsRejectedStaff] = useState([]);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
   const [waitlistDone, setWaitlistDone] = useState(false);
@@ -1525,6 +1529,10 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   }, [form.email, initialSalon.id]);
 
   useEffect(() => { setKsRejected(false); }, [form.email, form.phone]);
+  // Klantenstop per medewerker (26-11-2026): andere dienst of andere stylist
+  // gekozen = de weigering hoort niet meer bij deze boeking.
+  const ksChoiceKey = selectedServices.map(i => `${i.service?.id || ""}:${i.variant?.id || ""}:${i.staff?.id || ""}`).join("|");
+  useEffect(() => { setKsRejected(false); }, [ksChoiceKey]);
 
   // "Niet jij?": wist ALLES wat dit toestel voor deze salon onthoudt (niet
   // alleen de getoonde persoon: anders kwam bij het volgende bezoek de
@@ -2366,6 +2374,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     const serviceIds = selectedServices.map(s => s.service?.id).filter(Boolean);
     let ok = false;
     let code = "";
+    // Klantenstop per medewerker (26-11-2026): staff_ids alleen als een
+    // stylistregel meespeelde (zelfde regel als bij boeken).
+    let wlStaffIds = [];
     try {
       const { data, error } = await supabase.functions.invoke("waitlist-notify", {
         body: {
@@ -2386,6 +2397,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
           if (error.context && typeof error.context.json === "function") {
             const body = await error.context.json();
             code = String(body?.error || "");
+            if (Array.isArray(body?.staff_ids)) wlStaffIds = body.staff_ids.map(String);
           }
         } catch { /* geen leesbare body — algemene melding */ }
       } else {
@@ -2396,8 +2408,24 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       }
     } catch (e) { console.error("waitlist-notify failed:", e); }
     setWaitlistSubmitting(false);
+    // Klantenstop per medewerker (26-11-2026): noem de gekozen stylist als
+    // haar regel meespeelde; zonder staff_ids blijft de salonbrede tekst.
+    let wlStaffMsg = "";
+    if (!ok && code === "new_clients_paused" && wlStaffIds.length > 0) {
+      const chosen = staffId ? (initialSalon.staff || []).find(m => String(m.id) === String(staffId)) : null;
+      const already = lang === "nl"
+        ? "Ben je al klant? Gebruik dan het e-mailadres dat de salon van je heeft. Heeft de salon alleen je telefoonnummer, dan werkt dat ook."
+        : lang === "es"
+          ? "¿Ya eres cliente? Usa el correo electrónico que el salón tiene de ti. Si el salón solo tiene tu número de teléfono, también sirve."
+          : "Already a client? Use the email address the salon has for you. If the salon only has your phone number, that works too.";
+      if (chosen && wlStaffIds.includes(String(chosen.id))) {
+        wlStaffMsg = `${ksStaffSentence(chosen)}${lang === "nl" ? ", ook via de wachtlijst." : lang === "es" ? ", también en la lista de espera." : ", also via the waitlist."} ${already}`;
+      } else {
+        wlStaffMsg = `${lang === "nl" ? "De medewerkers voor deze behandeling nemen online alleen bestaande klanten aan, ook via de wachtlijst." : lang === "es" ? "Las personas del equipo para este tratamiento solo aceptan clientes existentes online, también en la lista de espera." : "The team members for this treatment only take existing clients online, also via the waitlist."} ${already}`;
+      }
+    }
     if (!ok) {
-      setWaitlistError(code.includes("phone")
+      setWaitlistError(wlStaffMsg ? wlStaffMsg : code.includes("phone")
         ? waitlistPhoneMsg
         : code === "waitlist_disabled"
           ? (lang === "nl" ? "De wachtlijst is bij deze salon niet beschikbaar." : lang === "es" ? "La lista de espera no está disponible en este salón." : "The waitlist isn't available at this salon.")
@@ -3137,15 +3165,22 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         // always "Edge Function returned a non-2xx status code". The real code lives in
         // the Response body under `context`, which we have to .json() ourselves.
         let serverCode = "booking_failed";
+        let serverStaffIds = [];
         try {
           if (fnErr.context && typeof fnErr.context.json === "function") {
             const body = await fnErr.context.json();
             if (body?.error) serverCode = String(body.error);
+            // Klantenstop per medewerker (26-11-2026): welke stylistes op deze
+            // boeking alleen bestaande klanten nemen.
+            if (Array.isArray(body?.staff_ids)) serverStaffIds = body.staff_ids.map(String);
           } else if (fnErr.context?.body?.error) {
             serverCode = String(fnErr.context.body.error);
+            if (Array.isArray(fnErr.context.body.staff_ids)) serverStaffIds = fnErr.context.body.staff_ids.map(String);
           }
         } catch { /* swallow — fall back to generic code */ }
-        throw new Error(serverCode);
+        const thrown = new Error(serverCode);
+        thrown.staffIds = serverStaffIds;
+        throw thrown;
       }
       if (!result?.success) throw new Error(result?.error || "booking_failed");
 
@@ -3335,6 +3370,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       }
       if (code === "new_clients_paused") {
         // Klantenstop: blijvend blok met contactknop in de bevestigstap, geen toast.
+        setKsRejectedStaff(Array.isArray(err?.staffIds) ? err.staffIds : []);
         setKsRejected(true);
         setTimeout(() => {
           try { document.querySelector("[data-ks-rejected]")?.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* best-effort */ }
@@ -3418,31 +3454,98 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     }
     return null;
   };
-  const renderKsRejected = () => !ksRejected ? null : (
-    <div data-ks-rejected role="alert" style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "14px 16px", marginBottom: 16, textAlign: "left" }}>
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-        <span aria-hidden="true" style={{ flexShrink: 0, marginTop: 1, display: "inline-flex" }}><NavIcon name="alerttri" size={16} color={c.warning} /></span>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 4 }}>
-            {lang === "nl" ? "Online boeken is alleen voor bestaande klanten" : lang === "es" ? "La reserva online es solo para clientes existentes" : "Online booking is for existing clients only"}
-          </div>
-          <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
-            {lang === "nl"
-              ? `We herkennen deze gegevens niet als klant van ${ksSalonName}. Ben je al klant? Gebruik dan het e-mailadres dat de salon van je heeft; heeft de salon alleen je telefoonnummer, dan werkt dat ook. Nieuw bij de salon? Neem dan even contact op.`
-              : lang === "es"
-                ? `No reconocemos estos datos como cliente de ${ksSalonName}. ¿Ya eres cliente? Usa el correo electrónico que el salón tiene de ti; si el salón solo tiene tu número de teléfono, también sirve. ¿Eres nuevo en el salón? Ponte en contacto con ellos.`
-                : `We don't recognise these details as a client of ${ksSalonName}. Already a client? Use the email address the salon has for you; if the salon only has your phone number, that works too. New to the salon? Please get in touch with them.`}
+  // Klantenstop per medewerker (26-11-2026): staff_members.new_clients_mode via
+  // public_staff ('open' | 'salon' | 'own'). Openbare salonconfiguratie, dus
+  // voor iedereen zichtbaar; de chip blijft altijd kiesbaar (bestaande klanten
+  // moeten haar nog kunnen kiezen). Alleen een label, de server beslist.
+  const ksStaffModeLabel = (m) => {
+    const mode = m?.new_clients_mode;
+    if (mode === "salon") return lang === "nl" ? "Alleen klanten van de salon" : lang === "es" ? "Solo clientes del salón" : "Salon clients only";
+    if (mode === "own") return lang === "nl" ? "Alleen eigen klanten" : lang === "es" ? "Solo clientes propios" : "Own clients only";
+    return null;
+  };
+  const renderKsStaffModeLabel = (m, style = null) => {
+    const label = ksStaffModeLabel(m);
+    return label ? <div data-ks-staff-mode={m.new_clients_mode} style={{ fontSize: 10, color: c.textMuted, marginTop: 2, ...(style || {}) }}>{label}</div> : null;
+  };
+  // Eén zin per gesloten stylist. Onbekende of intussen weer open stand (oude
+  // pagina): neutraal "bestaande klanten", want de server weigerde wel.
+  const ksStaffSentence = (m) => {
+    const mode = m?.new_clients_mode;
+    if (lang === "nl") return mode === "own" ? `${m.name} neemt online alleen eigen klanten aan` : mode === "salon" ? `${m.name} neemt online alleen klanten van de salon aan` : `${m.name} neemt online alleen bestaande klanten aan`;
+    if (lang === "es") return mode === "own" ? `${m.name} solo acepta reservas online de sus propios clientes` : mode === "salon" ? `${m.name} solo acepta reservas online de clientes del salón` : `${m.name} solo acepta reservas online de clientes existentes`;
+    return mode === "own" ? `${m.name} only takes her own clients online` : mode === "salon" ? `${m.name} only takes salon clients online` : `${m.name} only takes existing clients online`;
+  };
+  // De stylistes uit staff_ids die deze pagina kent, in de volgorde van het team.
+  const ksRejectedMembers = () => {
+    if (!ksRejectedStaff.length) return [];
+    const ids = new Set(ksRejectedStaff);
+    return (initialSalon.staff || []).filter(m => ids.has(String(m.id)));
+  };
+  const renderKsRejected = () => {
+    if (!ksRejected) return null;
+    const perStaff = ksRejectedStaff.length > 0;
+    const members = perStaff ? ksRejectedMembers() : [];
+    // Bij wie de klant "bekend" moet zijn, voor de uitlegzin. Eén stylist met
+    // eigen klanten (en geen salonbrede stop): haar naam. Alleen salonklanten
+    // of de salonbrede stop: de salon. Anders neutraal.
+    const ksWho = (() => {
+      if (members.length === 1 && members[0].new_clients_mode === "own" && !ksOn) {
+        return lang === "nl" ? `klant van ${members[0].name}` : lang === "es" ? `cliente de ${members[0].name}` : `a client of ${members[0].name}`;
+      }
+      if (ksOn || (members.length > 0 && members.every(m => m.new_clients_mode === "salon"))) {
+        return lang === "nl" ? `klant van ${ksSalonName}` : lang === "es" ? `cliente de ${ksSalonName}` : `a client of ${ksSalonName}`;
+      }
+      return lang === "nl" ? "bestaande klant" : lang === "es" ? "cliente existente" : "an existing client";
+    })();
+    // "Kies een andere medewerker" alleen als er iemand anders te kiezen valt.
+    const otherStaffExists = perStaff && (initialSalon.staff || []).some(m => !ksRejectedStaff.includes(String(m.id)));
+    const btnStyle = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, flex: "1 1 180px" };
+    return (
+      <div data-ks-rejected role="alert" style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "14px 16px", marginBottom: 16, textAlign: "left" }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+          <span aria-hidden="true" style={{ flexShrink: 0, marginTop: 1, display: "inline-flex" }}><NavIcon name="alerttri" size={16} color={c.warning} /></span>
+          <div style={{ minWidth: 0 }}>
+            {perStaff && members.length > 0 ? (
+              <div data-ks-rejected-staff style={{ marginBottom: 4 }}>
+                {members.map(m => (
+                  <div key={m.id} style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: 1.45 }}>{ksStaffSentence(m)}</div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 4 }}>
+                {lang === "nl" ? "Online boeken is alleen voor bestaande klanten" : lang === "es" ? "La reserva online es solo para clientes existentes" : "Online booking is for existing clients only"}
+              </div>
+            )}
+            <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
+              {!perStaff
+                ? (lang === "nl"
+                  ? `We herkennen deze gegevens niet als klant van ${ksSalonName}. Ben je al klant? Gebruik dan het e-mailadres dat de salon van je heeft; heeft de salon alleen je telefoonnummer, dan werkt dat ook. Nieuw bij de salon? Neem dan even contact op.`
+                  : lang === "es"
+                    ? `No reconocemos estos datos como cliente de ${ksSalonName}. ¿Ya eres cliente? Usa el correo electrónico que el salón tiene de ti; si el salón solo tiene tu número de teléfono, también sirve. ¿Eres nuevo en el salón? Ponte en contacto con ellos.`
+                    : `We don't recognise these details as a client of ${ksSalonName}. Already a client? Use the email address the salon has for you; if the salon only has your phone number, that works too. New to the salon? Please get in touch with them.`)
+                : (lang === "nl"
+                  ? `We herkennen deze gegevens niet als ${ksWho}. Ben je al klant? Gebruik dan het e-mailadres dat de salon van je heeft; heeft de salon alleen je telefoonnummer, dan werkt dat ook. ${otherStaffExists ? "Of kies een andere medewerker, of neem even contact op met de salon." : "Nieuw? Neem dan even contact op met de salon."}`
+                  : lang === "es"
+                    ? `No reconocemos estos datos como ${ksWho}. ¿Ya eres cliente? Usa el correo electrónico que el salón tiene de ti; si el salón solo tiene tu número de teléfono, también sirve. ${otherStaffExists ? "También puedes elegir a otra persona del equipo o ponerte en contacto con el salón." : "¿Eres nuevo? Ponte en contacto con el salón."}`
+                    : `We don't recognise these details as ${ksWho}. Already a client? Use the email address the salon has for you; if the salon only has your phone number, that works too. ${otherStaffExists ? "Or pick another team member, or get in touch with the salon." : "New here? Please get in touch with the salon."}`)}
+            </div>
           </div>
         </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+          {ksContactButton()}
+          <button type="button" className="btn-ghost" data-ks-edit style={btnStyle} onClick={() => { setKsRejected(false); goToStep(3); }}>
+            {lang === "nl" ? "Gegevens aanpassen" : lang === "es" ? "Cambiar mis datos" : "Change my details"}
+          </button>
+          {otherStaffExists && (
+            <button type="button" className="btn-ghost" data-ks-other-staff style={btnStyle} onClick={() => { setKsRejected(false); goToStep(1); }}>
+              {lang === "nl" ? "Kies een andere medewerker" : lang === "es" ? "Elegir a otra persona" : "Choose another team member"}
+            </button>
+          )}
+        </div>
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-        {ksContactButton()}
-        <button type="button" className="btn-ghost" data-ks-edit style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, flex: "1 1 180px" }} onClick={() => { setKsRejected(false); goToStep(3); }}>
-          {lang === "nl" ? "Gegevens aanpassen" : lang === "es" ? "Cambiar mis datos" : "Change my details"}
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   // ─── SALON PROFILE VIEW ─────────────────────────────────────
   const FULL_DAYS = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
@@ -4053,6 +4156,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                             )}
                           </div>
                           {member.role && <div style={{ fontSize: 11.5, color: c.textLabel, marginTop: 2 }}>{member.role}</div>}
+                          {/* Klantenstop per medewerker (26-11-2026). */}
+                          {renderKsStaffModeLabel(member, { fontSize: 11 })}
                           {member.bio && (
                             <ClampedBio text={member.bio} moreLabel={lang === "nl" ? "Lees meer" : lang === "es" ? "Leer más" : "Read more"} onMore={() => setTeamDetail(member)} />
                           )}
@@ -4501,6 +4606,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 16, color: c.text }}>{m.name}</div>
                     {m.role && <div style={{ fontSize: 12, color: c.textLabel, marginTop: 2 }}>{m.role}</div>}
+                    {/* Klantenstop per medewerker (26-11-2026). */}
+                    {renderKsStaffModeLabel(m, { fontSize: 11.5 })}
                   </div>
                 </div>
                 {m.bio && <div className="profile-team-modal-bio" data-team-modal-bio>{m.bio}</div>}
@@ -5253,6 +5360,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                   {chipPrice != null && Number.isFinite(chipPrice) && (
                                     <div style={{ fontSize: 10, color: item?.staff?.id === m.id ? accentText : c.textSub, fontWeight: 600, marginTop: 2 }}>{fmtPrice(cur, chipPrice)}</div>
                                   )}
+                                  {/* Klantenstop per medewerker (26-11-2026): alleen een label. */}
+                                  {renderKsStaffModeLabel(m)}
                                 </div>
                                 );
                               })}
@@ -5997,6 +6106,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                   {chipPrice != null && Number.isFinite(chipPrice) && (
                                     <div style={{ fontSize: 10, color: c.textSub, fontWeight: 600, marginTop: 2 }}>{fmtPrice(cur, chipPrice)}</div>
                                   )}
+                                  {/* Klantenstop per medewerker (26-11-2026): alleen een label. */}
+                                  {renderKsStaffModeLabel(m)}
                                 </div>
                                 );
                               })}

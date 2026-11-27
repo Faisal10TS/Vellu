@@ -299,13 +299,18 @@ serve(async (req) => {
   // waarin de klant ze koos. Namen in de salontaal voor de salonmelding.
   let serviceIds: string[] = [];
   let serviceName = "";
+  // Mislukte opvraging onthouden (26-11-2026): zonder diensten zou de
+  // klantenstop per medewerker hieronder met de verkeerde groep stylisten
+  // rekenen. Daar pas afhandelen (zelfde late plek voor iedereen).
+  let svcLookupErr = false;
   if (serviceIdsIn.length) {
-    const { data: svcs } = await supabase
+    const { data: svcs, error: svcErr } = await supabase
       .from("services")
       .select("id, name, name_nl, name_en, name_es")
       .in("id", serviceIdsIn)
       .eq("owner_id", ownerId)
       .eq("visible", true);
+    if (svcErr) svcLookupErr = true;
     if (svcs?.length) {
       // Preserve the order the client picked them in.
       const byId = new Map(svcs.map((s: any) => [s.id, (salonLang === "nl" ? s.name_nl : salonLang === "es" ? (s.name_es || s.name_en) : s.name_en) || s.name_nl || s.name_en || s.name || ""]));
@@ -314,18 +319,30 @@ serve(async (req) => {
     }
   }
 
-  // Stylist: alleen een stylist van deze salon, anders geen.
+  // Stylist: alleen een actieve stylist van deze salon, anders geen (dan valt
+  // het id stil weg, net als een vreemd id). Sinds 26-11-2026 ook haar keuze
+  // voor nieuwe klanten (staff_members.new_clients_mode), voor de klantenstop
+  // per medewerker hieronder.
   let staffId: string | null = null;
   let staffName = "";
   let staffEmail = "";
+  let staffMode = "open";
+  // Mislukte opvraging: dan weten we haar keuze niet. Niet stil "geen stylist"
+  // maken (dan zou haar eis wegvallen), maar bij de klantenstop hieronder 500.
+  let staffLookupErr = false;
   if (staffIdIn) {
-    const { data: staff } = await supabase
+    const { data: staff, error: staffErr } = await supabase
       .from("staff_members")
-      .select("id, name, email")
+      .select("id, name, email, new_clients_mode")
       .eq("id", staffIdIn)
       .eq("owner_id", ownerId)
+      .eq("active", true)
       .maybeSingle();
-    if (staff) { staffId = staff.id; staffName = staff.name || ""; staffEmail = staff.email || ""; }
+    if (staffErr) staffLookupErr = true;
+    if (staff) {
+      staffId = staff.id; staffName = staff.name || ""; staffEmail = staff.email || "";
+      staffMode = staff.new_clients_mode || "open";
+    }
   }
 
   // Al wachtend voor die dag (zelfde salon, zelfde adres)? Dan niet nog een rij
@@ -378,14 +395,95 @@ serve(async (req) => {
   // 429) dan een nieuwe boeker (403), zonder rij en zonder mail. Nu krijgen ze
   // tot hier hetzelfde antwoord, en wie hier doorkomt krijgt een echte rij met
   // mail naar dat adres. Alleen de code terug, niets loggen.
-  if (salon.new_clients_paused === true) {
-    const { data: isKlant, error: ksErr } = await supabase.rpc("salon_has_client", {
-      p_owner: ownerId,
-      p_email: clientEmail,
-      p_phone: clientPhone,
-    });
-    if (ksErr) return json(500, { error: "waitlist_lookup_failed" }, origin);
-    if (isKlant !== true) return json(403, { error: "new_clients_paused" }, origin);
+  //
+  // Klantenstop per medewerker (staff_members.new_clients_mode, 26-11-2026):
+  // 'open' = iedereen, 'salon' = alleen klanten van de salon, 'own' = alleen
+  // haar eigen klanten (client_may_book_staff kiest de juiste controle). De
+  // salonbrede stop blijft de baas: een medewerker voegt alleen eisen toe.
+  // - Stylist gekozen en niet open: zij moet deze klant aannemen.
+  // - Geen stylist (of een vreemd/inactief id, stil weggevallen): per gekozen
+  //   dienst de actieve stylisten die hem doen (staff_services, of geen lijst =
+  //   alles; zonder diensten: alle actieve stylisten). Zijn die allemaal niet
+  //   open, dan moet minstens één van hen deze klant aannemen. Anders geen eis.
+  // Welke controles we doen hangt alleen af van het verzoek en de publieke
+  // instellingen, nooit van wie de klant is; alles in één Promise.all. Bij een
+  // weigering noemen we ALLE niet-open stylisten die meetelden (publiek), nooit
+  // welke controle faalde; zonder stylistregel blijft het antwoord zoals het was.
+  let gekozenEis = false;
+  let dichteGroepen: string[][] = [];
+  if (staffLookupErr) return json(500, { error: "waitlist_lookup_failed" }, origin);
+  if (staffId) {
+    gekozenEis = staffMode !== "open";
+  } else {
+    const { data: actief, error: actErr } = await supabase
+      .from("staff_members")
+      .select("id, new_clients_mode")
+      .eq("owner_id", ownerId)
+      .eq("active", true);
+    if (actErr) return json(500, { error: "waitlist_lookup_failed" }, origin);
+    const lijst = (actief || []) as Array<{ id: string; new_clients_mode: string | null }>;
+    const isOpen = new Map(lijst.map((s) => [s.id, (s.new_clients_mode || "open") === "open"]));
+    if (lijst.some((s) => !isOpen.get(s.id))) {
+      if (svcLookupErr) return json(500, { error: "waitlist_lookup_failed" }, origin);
+      let groepen: string[][];
+      if (serviceIds.length === 0) {
+        groepen = [lijst.map((s) => s.id)];
+      } else {
+        // Alle rijen, in pagina's van 1000 (PostgREST kapt anders af en dan
+        // lijkt een stylist met een lange lijst "geen lijst" = alles te doen).
+        // Niet op service_id filteren: we moeten weten of ze überhaupt een
+        // lijst heeft.
+        const ss: any[] = [];
+        for (let van = 0; ; van += 1000) {
+          const { data, error: ssErr } = await supabase
+            .from("staff_services")
+            .select("staff_id, service_id")
+            .in("staff_id", lijst.map((s) => s.id))
+            .order("staff_id")
+            .order("service_id")
+            .range(van, van + 999);
+          if (ssErr) return json(500, { error: "waitlist_lookup_failed" }, origin);
+          ss.push(...(data || []));
+          if ((data || []).length < 1000) break;
+        }
+        const metLijst = new Set(ss.map((r: any) => String(r.staff_id)));
+        const doet = new Set(ss.map((r: any) => `${r.staff_id}:${r.service_id}`));
+        groepen = serviceIds.map((sid) => lijst
+          .filter((s) => !metLijst.has(s.id) || doet.has(`${s.id}:${sid}`))
+          .map((s) => s.id));
+      }
+      dichteGroepen = groepen.filter((g) => g.length > 0 && g.every((id) => !isOpen.get(id)));
+    }
+  }
+  const dichteIds = [...new Set([
+    ...(gekozenEis && staffId ? [staffId] : []),
+    ...dichteGroepen.flat(),
+  ])].sort();
+  const stylistEis = dichteIds.length > 0;
+  if (salon.new_clients_paused === true || stylistEis) {
+    const [salonRes, ...staffRes] = await Promise.all([
+      salon.new_clients_paused === true
+        ? supabase.rpc("salon_has_client", { p_owner: ownerId, p_email: clientEmail, p_phone: clientPhone })
+        : Promise.resolve(null),
+      ...dichteIds.map((sid) => supabase.rpc("client_may_book_staff", {
+        p_owner: ownerId,
+        p_staff: sid,
+        p_email: clientEmail,
+        p_phone: clientPhone,
+      })),
+    ]);
+    if ((salonRes && salonRes.error) || staffRes.some((r) => r.error)) {
+      return json(500, { error: "waitlist_lookup_failed" }, origin);
+    }
+    const magBij = new Map(dichteIds.map((sid, i) => [sid, staffRes[i].data === true]));
+    const salonOk = salon.new_clients_paused !== true || salonRes?.data === true;
+    const gekozenOk = !gekozenEis || (staffId !== null && magBij.get(staffId) === true);
+    const groepenOk = dichteGroepen.every((g) => g.some((id) => magBij.get(id) === true));
+    if (!(salonOk && gekozenOk && groepenOk)) {
+      return json(403, stylistEis
+        ? { error: "new_clients_paused", staff_ids: dichteIds }
+        : { error: "new_clients_paused" }, origin);
+    }
   }
 
   // Twee identieke aanvragen tegelijk kwamen allebei langs de controle

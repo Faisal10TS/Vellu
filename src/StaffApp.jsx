@@ -188,6 +188,31 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const [saved, setSaved] = useState(false);
   const [editingWH, setEditingWH] = useState(false);
   const [whForm, setWhForm] = useState(staffMember.working_hours || {});
+  // Klantenstop per medewerker (26-11-2026): haar eigen keuze
+  // (staff_members.new_clients_mode: open / salon / own). Of ze die zelf mag
+  // zetten bepaalt de salon (profiles.staff_may_set_client_stop); het
+  // salonprofiel van een teamlid (rpc staff_salon_profile) kent die vlag niet,
+  // dus lezen we hem uit public_salons, samen met new_clients_paused (de
+  // salonbrede stop gaat altijd voor). null = nog niet geladen. Lukt het lezen
+  // niet, dan laten we de knoppen staan: de guard op staff_members beslist en
+  // een weigering (42501) geeft een melding.
+  const [clientStopCfg, setClientStopCfg] = useState(null);
+  const [clientModeSaving, setClientModeSaving] = useState(false);
+  const clientModeSavingRef = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from("public_salons").select("staff_may_set_client_stop, new_clients_paused").eq("id", salonProfile.id).maybeSingle();
+        if (cancelled) return;
+        if (error || !data) { setClientStopCfg({ maySet: true, salonPaused: false }); return; }
+        setClientStopCfg({ maySet: data.staff_may_set_client_stop !== false, salonPaused: data.new_clients_paused === true });
+      } catch {
+        if (!cancelled) setClientStopCfg({ maySet: true, salonPaused: false });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [salonProfile.id]);
   const [invoiceForm, setInvoiceForm] = useState({
     address: staffMember.address || "",
     kvk_number: staffMember.kvk_number || "",
@@ -815,6 +840,33 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     setMyStaff(s => ({...s, working_hours: whForm}));
     setSaved(true); setTimeout(() => setSaved(false), 2000);
   };
+  // Klantenstop per medewerker (26-11-2026): slaat direct op, op haar eigen
+  // rij, net als de werktijden. Mag de salon dit niet (staff_may_set_client_stop
+  // uit), dan weigert de guard met 42501: melding en de knoppen op alleen-lezen.
+  const myClientMode = ["salon", "own"].includes(myStaff.new_clients_mode) ? myStaff.new_clients_mode : "open";
+  const saveClientMode = async (mode) => {
+    if (clientModeSavingRef.current || mode === myClientMode) return;
+    clientModeSavingRef.current = true;
+    setClientModeSaving(true);
+    try {
+      const { data: savedRows, error } = await supabase.from("staff_members").update({ new_clients_mode: mode }).eq("id", staffMember.id).eq("owner_id", salonProfile.id).select("id");
+      if (error && error.code === "42501") {
+        setClientStopCfg(cfg => ({ ...(cfg || { salonPaused: false }), maySet: false }));
+        toast.show(lang === "nl" ? "Je salon bepaalt dit. Vraag het aan de eigenaar." : lang === "es" ? "Tu salón decide esto. Pregúntaselo al propietario." : "Your salon decides this. Ask the owner.", "error");
+        return;
+      }
+      if (error || !savedRows || savedRows.length === 0) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
+      setMyStaff(s => ({ ...s, new_clients_mode: mode }));
+      toast.show(mode === "salon"
+        ? (lang === "nl" ? "Je neemt online alleen klanten van de salon aan" : lang === "es" ? "Online solo aceptas clientes del salón" : "Online you now only take salon clients")
+        : mode === "own"
+        ? (lang === "nl" ? "Je neemt online alleen je eigen klanten aan" : lang === "es" ? "Online solo aceptas tus clientes propios" : "Online you now only take your own clients")
+        : (lang === "nl" ? "Je bent weer open voor nieuwe klanten" : lang === "es" ? "Vuelves a estar abierta a clientes nuevos" : "You're open to new clients again"), "success");
+    } finally {
+      clientModeSavingRef.current = false;
+      setClientModeSaving(false);
+    }
+  };
 
   const exportCalendar = (apptList) => {
     // Altijd UTC-momenten (…Z), uitgerekend op de klok van de SALON
@@ -1128,7 +1180,18 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       // klant is (zelfde regels als book-appointment). Een niet-klant die zich
       // vóór de stop aanmeldde slaan we zo over; haar rij blijft 'waiting'.
       // Lukt de controle niet: niemand mailen.
-      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", { p_ids: passend.map(e => e.id) });
+      // Klantenstop per medewerker (26-11-2026): p_staff = de stylisten van de
+      // vrijgekomen afspraak (zelfde lijst als hierboven), leeg = null; zo telt
+      // ook hun eigen keuze (alleen klanten van de salon / alleen eigen klanten).
+      const { data: mag, error: magErr } = await supabase.rpc("waitlist_entries_allowed", {
+        p_ids: passend.map(e => e.id),
+        // Alleen uuid-vormige id's: één rare waarde laat de uuid[]-cast
+        // mislukken en dan mailt niemand.
+        p_staff: (() => {
+          const ids = [...freedStaff].filter(s => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s));
+          return ids.length > 0 ? ids : null;
+        })(),
+      });
       if (magErr || !Array.isArray(mag)) return null;
       const toegestaan = new Set(mag.map(String));
       const entry = passend.find(e => toegestaan.has(String(e.id)));
@@ -3174,6 +3237,66 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     {saved ? <><NavIcon name="check" size={13} color={c.btnOnDark} /> {lang === "nl" ? "Opgeslagen" : lang === "es" ? "Guardado" : "Saved"}</> : t.saveChanges}
                   </button>
                 </div>
+
+                {/* Klantenstop per medewerker (26-11-2026): wie mag haar online
+                    boeken. Zelfde drie keuzes als bij de eigenaar (Team-tab);
+                    slaat direct op (saveClientMode). Mag de salon dit niet,
+                    dan alleen-lezen met "Je salon bepaalt dit". Verborgen tot
+                    de kolom bestaat (oude rij zonder new_clients_mode). */}
+                {staffMember.new_clients_mode !== undefined && (() => {
+                  const maySet = clientStopCfg ? clientStopCfg.maySet : null;
+                  const label = (mode) => mode === "salon"
+                    ? (lang === "nl" ? "Alleen klanten van de salon" : lang === "es" ? "Solo clientes del salón" : "Salon clients only")
+                    : mode === "own"
+                    ? (lang === "nl" ? "Alleen eigen klanten" : lang === "es" ? "Solo clientes propios" : "Own clients only")
+                    : (lang === "nl" ? "Open voor nieuwe klanten" : lang === "es" ? "Abierta a clientes nuevos" : "Open to new clients");
+                  return (
+                    <div className="vl-card" data-staff-client-mode={myClientMode} style={{ padding: 18, marginTop: 12 }}>
+                      <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 8 }}>
+                        {lang === "nl" ? "Nieuwe klanten" : lang === "es" ? "Clientes nuevos" : "New clients"}
+                      </div>
+                      <div style={{ fontSize: 11, color: c.textLabel, marginBottom: 12, lineHeight: 1.5 }}>
+                        {lang === "nl"
+                          ? "Wie mag jou online boeken? In je eigen agenda plan je altijd iedereen in."
+                          : lang === "es"
+                          ? "¿Quién puede reservarte online? En tu propia agenda siempre puedes agendar a cualquiera."
+                          : "Who can book you online? In your own agenda you can always book anyone."}
+                      </div>
+                      {maySet === false ? (
+                        <div data-staff-client-mode-readonly style={{ fontSize: 12, color: c.text }}>
+                          <div style={{ fontWeight: 500 }}>{label(myClientMode)}</div>
+                          <div style={{ fontSize: 11, color: c.textMuted, marginTop: 4 }}>{lang === "nl" ? "Je salon bepaalt dit." : lang === "es" ? "Tu salón decide esto." : "Your salon decides this."}</div>
+                        </div>
+                      ) : (
+                        <div role="radiogroup" aria-label={lang === "nl" ? "Wie mag jou online boeken" : lang === "es" ? "Quién puede reservarte online" : "Who can book you online"} style={{ display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: "wrap", gap: 6 }}>
+                          {["open", "salon", "own"].map(mode => {
+                            const aan = myClientMode === mode;
+                            const uit = maySet === null || clientModeSaving;
+                            return (
+                              <button key={mode} type="button" role="radio" aria-checked={aan} data-mode={mode}
+                                disabled={maySet === null}
+                                aria-disabled={uit || undefined}
+                                onClick={() => saveClientMode(mode)}
+                                style={{ fontSize: 11, padding: "9px 14px", borderRadius: 8, cursor: uit ? "wait" : "pointer", border: `1px solid ${aan ? accent : c.inputBorder}`, background: aan ? `${accent}18` : "transparent", color: aan ? accent : c.textSub, fontWeight: aan ? 600 : 400, opacity: uit && !aan ? 0.6 : 1, transition: "all 0.2s", fontFamily: "inherit", textAlign: isMobile ? "left" : "center", ...(isMobile ? {} : { flex: "1 1 auto" }) }}>
+                                {label(mode)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.5, marginTop: 10 }}>
+                        {lang === "nl"
+                          ? "Eigen klanten = wie al eens een afspraak bij jou had (alleen geannuleerd telt niet) of wie de salon zelf in Klanten zette en nog nooit een afspraak had. Klanten van de salon = iedereen in de klantenlijst van de salon."
+                          : lang === "es"
+                          ? "Clientes propios = quien ya tuvo una cita contigo (las solo canceladas no cuentan) o a quien el salón añadió en Clientes y aún no tuvo ninguna cita. Clientes del salón = cualquiera de la lista de clientes del salón."
+                          : "Own clients = anyone who has had an appointment with you (only cancelled ones don't count) or whom the salon added to Clients and who has never had an appointment. Salon clients = anyone in the salon's client list."}
+                        {clientStopCfg?.salonPaused && (
+                          <span data-staff-client-mode-salon-paused>{" "}{lang === "nl" ? "De salon neemt op dit moment online alleen bestaande klanten aan; dat gaat voor." : lang === "es" ? "Ahora mismo el salón solo acepta clientes existentes online; eso tiene prioridad." : "Right now the salon only takes existing clients online; that comes first."}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Telefoon-agenda (iCal-abonnement) — de medewerkers-versie van
                     de eigenaars-kaart: alleen haar eigen afspraken, en nieuwe
