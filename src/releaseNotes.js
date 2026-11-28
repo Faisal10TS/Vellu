@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 28-11-2026: verzoek van een salon — klant boekt na een maand dezelfde
+    // behandeling met één tik (kaart op de boekingspagina + link in de mail).
+    id: "2026-11-28a",
+    date: "2026-11-28",
+    title: { nl: "Klanten boeken opnieuw met één tik", en: "Clients book again in one tap", es: "Tus clientes reservan de nuevo con un toque" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Komt een klant terug op je boekingspagina, dan staat bovenaan \"Opnieuw boeken\" met de vorige behandeling, extra's en medewerker. Eén tik en alleen de dag en tijd moeten nog gekozen worden. De knop in de herinneringsmail om opnieuw te boeken opent nu ook meteen die keuze.",
+          en: "When a client comes back to your booking page, \"Book again\" shows at the top with their last treatment, extras and team member. One tap and only the day and time are left to pick. The button in the reminder email to book again now opens that same choice too.",
+          es: "Cuando un cliente vuelve a tu página de reservas, arriba aparece \"Reservar de nuevo\" con su último tratamiento, extras y profesional. Con un toque solo falta elegir día y hora. El botón del correo recordatorio para volver a reservar ahora abre también esa misma selección.",
+        },
+      },
+    ],
+  },
+  {
     // 27-11-2026: vervolg op 2026-11-27a — "Geen voorkeur" in "+ Afspraak"
     // maakte afspraken zonder medewerker; nu kiest de app een vrije.
     id: "2026-11-27b",

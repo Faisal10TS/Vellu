@@ -17,8 +17,8 @@
 // alleen naar deze functie mee), geen CORS (andere sites kunnen het antwoord
 // niet lezen), en schrijven alleen vanaf onze eigen pagina (Origin-check).
 //
-// GET  /api/rc?s=<slug>              -> { client: {firstName,lastName,email,phone} | null }
-// POST /api/rc { s, firstName, lastName, email, phone }   -> 204, cookie 1 jaar
+// GET  /api/rc?s=<slug>              -> { client: {firstName,lastName,email,phone} | null, again: {a,l} | null }
+// POST /api/rc { s, firstName, lastName, email, phone, again?, againLoc? }   -> 204, cookie 1 jaar
 // POST /api/rc { s, forget: true }                         -> 204, cookie weg
 //
 // s = de slug van de salon (in ClientApp heet die salon.id). Eén cookie per
@@ -44,6 +44,12 @@ function readCookie(req, name) {
   return null;
 }
 
+// "Opnieuw boeken" (28-11-2026): de laatste keuze als id's
+// (dienst~optie*aantal~extra*aantal.extra~stylist, diensten met komma) plus de
+// vestiging. Geen persoonsgegevens; de pagina toetst alles opnieuw.
+const AGAIN_RE = /^[0-9A-Za-z~*.,_-]{1,1500}$/;
+const LOC_RE = /^[0-9A-Za-z-]{1,64}$/;
+
 function decode(value) {
   try {
     const o = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
@@ -51,8 +57,12 @@ function decode(value) {
       firstName: clean(o.f, 80), lastName: clean(o.l, 80),
       email: clean(o.e, 254).toLowerCase(), phone: clean(o.p, 40),
     };
-    return client.firstName && EMAIL_RE.test(client.email) ? client : null;
-  } catch { return null; }
+    if (!client.firstName || !EMAIL_RE.test(client.email)) return { client: null, again: null };
+    const again = typeof o.a === "string" && AGAIN_RE.test(o.a)
+      ? { a: o.a, l: typeof o.al === "string" && LOC_RE.test(o.al) ? o.al : null }
+      : null;
+    return { client, again };
+  } catch { return { client: null, again: null }; }
 }
 
 function setCookie(res, name, value, maxAge) {
@@ -77,7 +87,7 @@ export default function handler(req, res) {
     const slug = String((req.query && req.query.s) || "");
     if (!SLUG_RE.test(slug)) return res.status(400).json({ client: null });
     const value = readCookie(req, cookieName(slug));
-    return res.status(200).json({ client: value ? decode(value) : null });
+    return res.status(200).json(value ? decode(value) : { client: null, again: null });
   }
 
   if (req.method !== "POST") {
@@ -100,7 +110,12 @@ export default function handler(req, res) {
 
   const f = clean(body.firstName, 80), e = clean(body.email, 254).toLowerCase();
   if (!f || !EMAIL_RE.test(e)) return res.status(400).end();
-  const value = Buffer.from(JSON.stringify({ f, l: clean(body.lastName, 80), e, p: clean(body.phone, 40) }), "utf8").toString("base64url");
+  const rec = { f, l: clean(body.lastName, 80), e, p: clean(body.phone, 40) };
+  if (typeof body.again === "string" && AGAIN_RE.test(body.again)) {
+    rec.a = body.again;
+    if (typeof body.againLoc === "string" && LOC_RE.test(body.againLoc)) rec.al = body.againLoc;
+  }
+  const value = Buffer.from(JSON.stringify(rec), "utf8").toString("base64url");
   setCookie(res, name, value, MAX_AGE);
   return res.status(204).end();
 }

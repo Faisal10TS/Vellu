@@ -692,6 +692,11 @@ serve(async (req) => {
       // stylist) zet in stap 7 zijn korting op de delen waar hij op geldt, zodat
       // die schaal niet over de andere delen uitsmeert.
       price: Math.round((price + extrasPrice) * 100) / 100,
+      // Sinds 28-11-2026: de gekozen optie en extra's als id's, zodat de
+      // herinneringsmail (send-rebook-nudge) "Opnieuw boeken" met precies
+      // dezelfde keuze kan openen. Alleen als ze er zijn.
+      ...(variant ? { variant_id: variant.id, ...(variant.per_unit ? { variant_qty: variantQty(variant) } : {}) } : {}),
+      ...(svcExtras.length > 0 ? { extras: svcExtras.map((e: any) => ({ id: e.id, qty: extraQty(e) })) } : {}),
     });
     runningOffset += duration;
   }

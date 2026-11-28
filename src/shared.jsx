@@ -3742,6 +3742,7 @@ function NavIcon({ name, size = 18, color = "currentColor" }) {
     barcode: <svg {...props}><path d="M3 8V5.5A2.5 2.5 0 015.5 3H8"/><path d="M16 3h2.5A2.5 2.5 0 0121 5.5V8"/><path d="M21 16v2.5a2.5 2.5 0 01-2.5 2.5H16"/><path d="M8 21H5.5A2.5 2.5 0 013 18.5V16"/><line x1="7.5" y1="8" x2="7.5" y2="16"/><line x1="11" y1="8" x2="11" y2="16"/><line x1="14" y1="8" x2="14" y2="16"/><line x1="17" y1="8" x2="17" y2="16"/></svg>,
     note: <svg {...props}><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8.5" x2="16" y2="8.5"/><line x1="8" y1="12.5" x2="16" y2="12.5"/><line x1="8" y1="16.5" x2="13" y2="16.5"/></svg>,
     ban: <svg {...props}><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>,
+    repeat: <svg {...props}><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>,
   };
   return icons[name] || null;
 }

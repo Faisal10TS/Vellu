@@ -775,15 +775,53 @@ function rememberLocally(salonId, cl) {
 // "synced" onthoudt voor welk adres de cookie al gezet is (verdwijnt samen met
 // de rest van localStorage, en dan zetten we hem gewoon opnieuw).
 const returnSyncKeyOf = (salonId) => `vellu_return_synced_${salonId}`;
+// "Opnieuw boeken" (28-11-2026): de laatste boeking per salon op dit toestel,
+// zodat de klant over een maand met één tik dezelfde dienst, optie, extra's en
+// stylist kiest. Alleen id's (geen persoonsgegevens); bij het tonen wordt alles
+// opnieuw tegen de huidige diensten van de salon getoetst (zie againItemsOf).
+// Zelfde vorm als de ?again=-link in de herinneringsmail (send-rebook-nudge):
+//   dienst~optie*aantal~extra*aantal.extra~stylist   (diensten met komma)
+const againKeyOf = (salonId) => `vellu_again_${salonId}`;
+const AGAIN_RE = /^[0-9A-Za-z~*.,_-]{1,1500}$/;
+function encodeAgain(parts) {
+  return parts.map(p => [
+    p.s,
+    p.v ? `${p.v}${p.vq > 1 ? `*${p.vq}` : ""}` : "",
+    (p.x || []).map(([id, q]) => (q > 1 ? `${id}*${q}` : id)).join("."),
+    p.m || "",
+  ].join("~").replace(/~+$/, "")).join(",");
+}
+function decodeAgain(str) {
+  if (!str || !AGAIN_RE.test(str)) return [];
+  return str.split(",").slice(0, 10).map(tok => {
+    const [s, v = "", x = "", m = ""] = tok.split("~");
+    const [vid, vq] = v.split("*");
+    const extras = x ? x.split(".").map(e => { const [id, q] = e.split("*"); return [id, parseInt(q, 10) || 1]; }).filter(([id]) => id) : [];
+    return { s, v: vid || null, vq: parseInt(vq, 10) || 1, x: extras, m: m || null };
+  }).filter(p => p.s);
+}
+// { a: "<encodeAgain>", l: locatie-id | null }
+function savedAgainOf(salonId) {
+  try {
+    const r = JSON.parse(localStorage.getItem(againKeyOf(salonId)) || "null");
+    return r && typeof r.a === "string" && AGAIN_RE.test(r.a) ? { a: r.a, l: r.l || null } : null;
+  } catch { return null; }
+}
+function saveAgainLocally(salonId, rec) {
+  try { localStorage.setItem(againKeyOf(salonId), JSON.stringify(rec)); } catch { /* private mode — skip */ }
+}
 // Volgorde bewaken: een "vergeet" mag nooit vóór een nog lopende "onthoud"
 // bij de server aankomen (anders staat de cookie er daarna gewoon weer).
 let serverMemoryChain = Promise.resolve();
 function rememberOnServer(salonId, cl) {
   const email = cl.email.trim().toLowerCase();
+  // De laatste boeking gaat mee in dezelfde cookie (vangnet als iOS
+  // localStorage wist); elke POST overschrijft de cookie, dus altijd meesturen.
+  const again = savedAgainOf(salonId);
   serverMemoryChain = serverMemoryChain.then(() => fetch("/api/rc", {
     method: "POST", keepalive: true, credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ s: salonId, firstName: cl.firstName, lastName: cl.lastName || "", email, phone: cl.phone || "" }),
+    body: JSON.stringify({ s: salonId, firstName: cl.firstName, lastName: cl.lastName || "", email, phone: cl.phone || "", ...(again ? { again: again.a, againLoc: again.l } : {}) }),
   }).then(r => {
     // Alleen als deze persoon nog steeds de onthouden persoon is (niet net
     // via "Niet jij?" gewist).
@@ -1026,6 +1064,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // Stylist van wie de klant op "Boek" tikte (teamkaart): diensten die zij doet
   // krijgen haar meteen als medewerker. null = geen voorkeur meegegeven.
   const [preferredStaff, setPreferredStaff] = useState(null);
+  // Laatste boeking op dit toestel (kaart "Opnieuw boeken"), zie savedAgainOf.
+  const [againRec, setAgainRec] = useState(() => (reviewMode ? null : savedAgainOf(initialSalon.id)));
   const [activeCategory, setActiveCategory] = useState("all");
   
   // Business hours: ALWAYS the salon's own (profile) hours. Locations are
@@ -1542,7 +1582,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     try {
       localStorage.removeItem(returnKeyOf(initialSalon.id));
       localStorage.removeItem(returnLastKeyOf(initialSalon.id));
+      localStorage.removeItem(againKeyOf(initialSalon.id));
     } catch { /* private mode — skip silently */ }
+    setAgainRec(null);
     forgetOnServer(initialSalon.id);
     setClientFound(false);
     setKnownDevice(false);
@@ -1577,6 +1619,13 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     fetch(`/api/rc?s=${encodeURIComponent(salonId)}`, { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
+        // Laatste boeking uit de cookie terug (iOS wiste localStorage).
+        const ag = j && j.again;
+        if (ag && typeof ag.a === "string" && AGAIN_RE.test(ag.a) && !savedAgainOf(salonId)) {
+          const rec = { a: ag.a, l: ag.l || null };
+          saveAgainLocally(salonId, rec);
+          setAgainRec(rec);
+        }
         const cl = j && j.client;
         if (!cl || !cl.firstName || !cl.email) return;
         rememberLocally(salonId, cl);
@@ -2477,6 +2526,99 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     setMode("booking");
   };
 
+  // ─── Opnieuw boeken (28-11-2026) ──────────────────────────────
+  // Zet een opgeslagen keuze (toestel of ?again=-link) om naar items zoals
+  // selectedServices ze kent, getoetst tegen de diensten van NU: is een dienst
+  // of de gekozen optie weg, dan geen kaart (null). Een verdwenen extra valt
+  // stil weg; een stylist die er niet meer is, de dienst niet meer doet of een
+  // gekozen extra niet uitvoert, ook (dan kiest de klant opnieuw).
+  // ready = alles gekozen wat stap 1 eist, dus meteen door naar datum en tijd.
+  // lenient (de link uit de mail): een verdwenen dienst valt weg en een
+  // ontbrekende optie mag (afspraken van vóór 28-11 bewaarden die niet); de
+  // klant kiest dat dan in stap 1. Niets bruikbaars over = null.
+  const againItemsOf = (rec, lenient = false) => {
+    if (!rec) return null;
+    const parts = decodeAgain(rec.a);
+    if (!parts.length) return null;
+    const items = [];
+    for (const p of parts) {
+      const svc = (initialSalon.services || []).find(s => s.id === p.s);
+      if (!svc || items.some(it => it.service.id === svc.id)) { if (lenient) continue; return null; }
+      const variants = svc.variants || [];
+      const variant = p.v ? (variants.find(v => v.id === p.v) || null) : null;
+      if (!lenient && ((p.v && !variant) || (variants.length > 0 && !variant))) return null;
+      const variantQty = variant?.per_unit ? Math.max(1, Math.min(p.vq || 1, variant.max_quantity || 10)) : undefined;
+      const svcStaff = staffEligibleForService(svc.id);
+      const extras = [];
+      p.x.forEach(([id, q]) => {
+        const e = (svc.extras || []).find(x => x.id === id);
+        if (!e || extras.some(x => x.id === e.id)) return;
+        if (svcStaff.length > 0 && !svcStaff.some(m => extraAllowedFor(e, m.id))) return;
+        extras.push({ ...e, qty: e.per_unit ? Math.max(1, Math.min(q || 1, e.max_quantity || 10)) : 1 });
+      });
+      const m = p.m ? svcStaff.find(s => s.id === p.m) : null;
+      const staff = m && extras.every(e => extraAllowedFor(e, m.id)) ? m : null;
+      items.push({ service: svc, variant, ...(variantQty ? { variantQty } : {}), extras, staff });
+    }
+    const locs = initialSalon.locations || [];
+    const loc = hasLocations ? (locs.find(l => l.id === rec.l) || null) : null;
+    // Zelfde eis als canProceedStep1: bij een team met 2+ stylisten moet elke
+    // dienst een stylist hebben.
+    if (!items.length) return null;
+    const ready = (!requireStaffPick || items.every(it => it.staff))
+      && items.every(it => !(it.service.variants || []).length || it.variant);
+    return { items, loc, ready, complete: items.length === parts.length && ready };
+  };
+  // Tik op "Boek opnieuw": alles invullen en door naar datum en tijd (of naar
+  // de vestiging / de stylistkeuze als daar iets ontbreekt).
+  const startAgain = (r) => {
+    if (!r) return;
+    enterBooking();
+    setSelectedServices(r.items);
+    if (r.loc) setSelectedLocation(r.loc);
+    setStep(hasLocations && !r.loc ? 0 : r.ready ? 2 : 1);
+    try { window.scrollTo({ top: 0 }); } catch { /* skip */ }
+  };
+  const againView = againItemsOf(againRec);
+  const renderAgainCard = (where) => {
+    const r = againView;
+    if (!r || reviewMode) return null;
+    const vLabel = (v) => lang === "nl" ? (v.name_nl || v.name_en) : lang === "es" ? (v.name_es || v.name_en || v.name_nl) : (v.name_en || v.name_nl);
+    const total = r.items.reduce((s, it) => s + itemBasePrice(it) + (it.extras || []).reduce((a, e) => a + parseFloat(e.price || 0) * (e.per_unit ? (e.qty || 1) : 1), 0), 0);
+    const mins = r.items.reduce((s, it) => s + (parseInt(itemBaseDuration(it)) || 0) + itemExtrasDuration(it), 0);
+    const staffNames = [...new Set(r.items.map(it => it.staff?.name).filter(Boolean))];
+    const title = lang === "nl" ? "Opnieuw boeken" : lang === "es" ? "Reservar de nuevo" : "Book again";
+    const sub = lang === "nl" ? "Zelfde als je vorige afspraak" : lang === "es" ? "Igual que tu última cita" : "Same as your last appointment";
+    const btn = lang === "nl" ? "Boek opnieuw" : lang === "es" ? "Reservar" : "Book again";
+    const withWord = lang === "nl" ? "met" : lang === "es" ? "con" : "with";
+    return (
+      <div data-book-again={where} style={{ border: `1px solid ${accent}55`, background: `${accent}0d`, borderRadius: 8, padding: "14px 16px", margin: where === "profile" ? "0 0 18px" : "0 0 16px", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+        <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: "50%", background: `${accent}1f`, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <NavIcon name="repeat" size={17} color={accentText} />
+        </span>
+        <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+          <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>{title}</div>
+          <div style={{ fontSize: 14, fontWeight: 500, color: c.text, marginTop: 3, lineHeight: 1.35 }}>
+            {r.items.map((it) => (
+              <div key={it.service.id}>
+                {svcName(it.service)}
+                {it.variant && <span style={{ fontWeight: 400, color: c.textSub }}> — {vLabel(it.variant)}{it.variant.per_unit && (it.variantQty || 1) > 1 ? ` ×${it.variantQty}` : ""}</span>}
+                {it.extras.length > 0 && <span style={{ fontWeight: 400, color: c.textSub }}>{it.extras.map(e => ` + ${vLabel(e)}${e.per_unit && (e.qty || 1) > 1 ? ` ×${e.qty}` : ""}`).join("")}</span>}
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: c.textSub, marginTop: 3 }}>
+            {staffNames.length > 0 ? `${withWord} ${staffNames.join(", ")} · ` : `${sub} · `}{mins} {t.min} · <span style={{ color: accentText }}>{fmtPrice(cur, total)}</span>
+          </div>
+        </div>
+        <button type="button" className="btn-primary" data-book-again-btn onClick={() => startAgain(r)}
+          style={{ width: "auto", flexShrink: 0, padding: "10px 18px", borderRadius: 8, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 8 }}>
+          {btn}
+        </button>
+      </div>
+    );
+  };
+
   // Diepe link vanaf de eigen site van een salon (een "Boek deze set"-knop in een
   // prijsbouwer, een prijsregel):
   //   /<slug>?book=<serviceId>&v=<variantId>&x=<extraId>,<extraId>*<aantal>
@@ -2492,6 +2634,26 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     deepLinkDone.current = true;
     let q;
     try { q = new URLSearchParams(window.location.search); } catch { return; }
+    // ?again=<keuze>&al=<vestiging>: de knop in de herinneringsmail
+    // (send-rebook-nudge) — dezelfde keuze als de vorige afspraak, meteen naar
+    // datum en tijd. Ongeldig (dienst of optie weg) = gewoon de salonpagina.
+    const againParam = q.get("again");
+    if (againParam && !reviewMode) {
+      const rec = { a: againParam, l: q.get("al") || null };
+      const r = againItemsOf(rec, true);
+      if (r) {
+        startAgain(r);
+        // Ook als kaart voor een volgende keer op dit toestel, maar alleen als
+        // de keuze helemaal klopt (anders bewaart de boeking straks de goede).
+        if (r.complete) { saveAgainLocally(initialSalon.id, rec); setAgainRec(rec); }
+      }
+      try {
+        ["again", "al"].forEach(k => q.delete(k));
+        const rest = q.toString();
+        window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+      } catch { /* geen history-API */ }
+      return;
+    }
     const sid = q.get("book");
     if (!sid) return;
     const svc = (initialSalon.services || []).find(s => s.id === sid);
@@ -3201,6 +3363,20 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       // als book-appointment gebruikt, dus de volgende boeking landt op
       // dezelfde klantkaart (geen dubbele klanten).
       const remembered = { firstName: form.firstName, lastName: form.lastName, email: form.email.trim().toLowerCase(), phone: form.phone || "" };
+      // Opnieuw boeken: deze keuze als "laatste boeking" (vóór rememberOnServer,
+      // die hem meestuurt in de cookie). Stylist alleen als de klant er zelf
+      // een koos (bij "Geen voorkeur" blijft hij leeg).
+      const againRec = {
+        a: encodeAgain(selectedServices.map(item => ({
+          s: item.service.id,
+          v: item.variant?.id || null,
+          vq: item.variant?.per_unit ? (item.variantQty || 1) : 1,
+          x: (item.extras || []).map(e => [e.id, e.per_unit ? (e.qty || 1) : 1]),
+          m: item.staff?.id || null,
+        }))),
+        l: selectedLocation?.id || null,
+      };
+      if (AGAIN_RE.test(againRec.a)) { saveAgainLocally(initialSalon.id, againRec); setAgainRec(againRec); }
       rememberLocally(initialSalon.id, remembered);
       rememberOnServer(initialSalon.id, remembered);
       setKnownDevice(true);
@@ -4041,6 +4217,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
             {/* SERVICES */}
             <section ref={el => profileSectionRefs.current.services = el} className="profile-section">
               <h2 className="profile-section-title">{t.profileServices}</h2>
+              {renderAgainCard("profile")}
               
               {(() => {
                 const usedCats = categories.filter(cat => initialSalon.services.some(s => s.category_id === cat.id));
@@ -5111,6 +5288,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
               {step === 1 && <>
                 {!hasLocations && renderKsNotice("flow")}
                 <PTitle sub={t.selectServiceSub}>{t.selectService}</PTitle>
+                {selectedServices.length === 0 && renderAgainCard("flow")}
                 
                 {/* Category tabs — scrollable with arrows for long lists */}
                 {(() => {
@@ -5924,6 +6102,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   {step === 1 && <>
                     {!hasLocations && renderKsNotice("flow")}
                     <PTitle sub={t.selectServiceSub}>{t.selectService}</PTitle>
+                    {selectedServices.length === 0 && renderAgainCard("flow")}
                     
                     {/* Category tabs — scrollable with arrows for long lists */}
                     {(() => {

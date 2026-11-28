@@ -22,6 +22,31 @@ const CRON_SECRET = Deno.env.get("CRON_SECRET") || "";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
+// "Opnieuw boeken" (28-11-2026): de knop opent de boekingspagina meteen met
+// dezelfde dienst(en), optie, extra's en stylist als deze afspraak:
+//   ?again=dienst~optie*aantal~extra*aantal.extra~stylist  (diensten met komma)
+// De pagina (ClientApp) toetst alles opnieuw tegen de huidige diensten; wat
+// niet meer bestaat valt weg. Zonder bruikbare id's: gewoon de salonpagina.
+// Optie en extra's staan sinds 28-11 in service_breakdown (book-appointment);
+// oudere afspraken geven alleen dienst + stylist mee.
+const ID_RE = /^[0-9A-Za-z-]{1,64}$/;
+const isId = (v: unknown) => typeof v === "string" && ID_RE.test(v);
+const qtyOf = (n: unknown) => Math.max(1, Math.min(parseInt(String(n)) || 1, 99));
+// deno-lint-ignore no-explicit-any
+function againParamOf(a: any): string {
+  // deno-lint-ignore no-explicit-any
+  const bd = Array.isArray(a?.service_breakdown) ? a.service_breakdown.filter((p: any) => p && isId(p.service_id)) : [];
+  const parts = bd.length > 0 ? bd : (isId(a?.service_id) ? [{ service_id: a.service_id, staff_id: a.staff_id }] : []);
+  // deno-lint-ignore no-explicit-any
+  return parts.slice(0, 10).map((p: any) => {
+    const v = isId(p.variant_id) ? `${p.variant_id}${qtyOf(p.variant_qty) > 1 ? `*${qtyOf(p.variant_qty)}` : ""}` : "";
+    // deno-lint-ignore no-explicit-any
+    const x = Array.isArray(p.extras) ? p.extras.filter((e: any) => e && isId(e.id)).map((e: any) => (qtyOf(e.qty) > 1 ? `${e.id}*${qtyOf(e.qty)}` : e.id)).join(".") : "";
+    const m = isId(p.staff_id) ? p.staff_id : "";
+    return [p.service_id, v, x, m].join("~").replace(/~+$/, "");
+  }).join(",");
+}
+
 async function recordHealth(status: string, ms: number, processed: number, err: unknown) {
   try {
     await supabase.from("cron_health").insert({
@@ -103,12 +128,15 @@ serve(async (req) => {
       // Find completed appointments from exactly nudgeDays ago for this salon
       const { data: appointments, error } = await supabase
         .from("appointments")
-        .select("client_email, client_name, lang")
+        .select("client_email, client_name, lang, service_id, staff_id, service_breakdown, location_id, time")
         .eq("owner_id", salon.id)
         .eq("status", "completed")
         .eq("date", targetDateStr)
         // IS NOT TRUE: de kolom mag NULL zijn (default false).
-        .not("rebook_nudge_sent", "is", true);
+        .not("rebook_nudge_sent", "is", true)
+        // Twee afspraken van dezelfde klant op die dag: de laatste telt voor
+        // de "Opnieuw boeken"-link (de dedupe hieronder houdt de eerste).
+        .order("time", { ascending: false });
 
       if (error || !appointments?.length) continue;
 
@@ -152,7 +180,10 @@ serve(async (req) => {
 
         const salonName = salon.business_name || "de salon";
         const slug = salon.slug || "";
-        const rebookUrl = `https://vellu.cc/${slug}`;
+        const again = againParamOf(appt);
+        const rebookUrl = `https://vellu.cc/${slug}` + (again
+          ? `?again=${encodeURIComponent(again)}${isId(appt.location_id) ? `&al=${encodeURIComponent(appt.location_id)}` : ""}`
+          : "");
         const firstName = appt.client_name?.split(" ")[0] || "";
         const weeksAgo = Math.round(nudgeDays / 7);
         const lang = langFor(appt.lang, salon);
