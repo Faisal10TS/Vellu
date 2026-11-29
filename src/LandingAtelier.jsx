@@ -20,7 +20,7 @@
 // als props (`c` + `accent`), dus dit bestand geeft zijn eigen palet mee. De
 // globale .btn-*/.input-field-stijlen volgen het app-thema en worden hier
 // binnen .atelier overschreven, anders lekt een donker thema de bone-pagina in.
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, memo } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import SupportChat from "./SupportChat.jsx";
@@ -133,7 +133,10 @@ function useFitScale(designW, max = 1.1) {
   return [ref, scale];
 }
 
-function AtThemeVisual({ id, lang }) {
+// memo: bij een wissel veranderen alleen de klassen van de omhulsels, niet de
+// kaarten zelf; zonder memo tekende React alle vier opnieuw op het moment dat
+// de animatie begint (29-11, "wissel hapert").
+const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const sub = "#7A6A55";
   const card = { position: "absolute", inset: 0, boxSizing: "border-box", background: "#FBF8F3", border: `1px solid ${PUTTY}`, borderRadius: 16, boxShadow: "0 34px 60px -34px rgba(69,58,43,0.55), 0 2px 5px rgba(69,58,43,0.06)", fontFamily: "'Jost',sans-serif", color: INK, overflow: "hidden" };
@@ -316,7 +319,7 @@ function AtThemeVisual({ id, lang }) {
       </div>
     </div>
   );
-}
+});
 
 // Klein beeld per stap van "In 3 stappen live" (11-11-2026, optie 3): de
 // prijslijst die Vellu inleest, het overzetten uit je oude systeem, en je
@@ -1227,6 +1230,11 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-th-visual { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
           .at-th-visual.on { opacity: 1; visibility: visible; animation: atThIn 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both; }
           .at-th-visual.out { visibility: visible; animation: atThOut 0.55s cubic-bezier(0.2, 0, 0, 1) both; }
+          /* Eigen GPU-laag voor het beeld dat in- of uitgaat (29-11, "wissel hapert"):
+             zonder deze regel tekende de browser de hele kaart (schaduw, tekst,
+             waas) elke frame opnieuw, ~5x zoveel rasterwerk per wissel. Alleen
+             op .on/.out, zodat de twee verborgen kaarten geen geheugen houden. */
+          .at-th-visual.on, .at-th-visual.out { will-change: transform, opacity, filter; backface-visibility: hidden; }
           @keyframes atThIn { 0% { opacity: 0; transform: translateY(26px) scale(0.985); filter: blur(7px); } 45% { opacity: 1; } 100% { opacity: 1; transform: none; filter: blur(0); } }
           @keyframes atThOut { 0% { opacity: 1; transform: none; filter: blur(0); } 100% { opacity: 0; transform: translateY(-16px) scale(0.965); filter: blur(6px); } }
           /* De regels van de nieuwe kaart: zonder eindframe, zodat elk element
