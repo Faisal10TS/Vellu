@@ -3919,12 +3919,19 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
             <div onClick={e => e.stopPropagation()}
                  style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", maxHeight: "88dvh", overflowY: "auto", color: c.text }}>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
-                {blockEditId
-                  ? (lang === "nl" ? "Blokkade bewerken" : lang === "es" ? "Editar bloqueo" : "Edit block")
-                  : blockForm.variant === "service"
-                  ? (lang === "nl" ? "Blokkeer behandeling" : lang === "es" ? "Bloquear tratamiento" : "Block treatment")
-                  : (lang === "nl" ? "Blokkeer tijd of dag" : lang === "es" ? "Bloquear horario o día" : "Block time or day")}
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
+                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>
+                  {blockEditId
+                    ? (lang === "nl" ? "Blokkade bewerken" : lang === "es" ? "Editar bloqueo" : "Edit block")
+                    : blockForm.variant === "service"
+                    ? (lang === "nl" ? "Blokkeer behandeling" : lang === "es" ? "Bloquear tratamiento" : "Block treatment")
+                    : (lang === "nl" ? "Blokkeer tijd of dag" : lang === "es" ? "Bloquear horario o día" : "Block time or day")}
+                </div>
+                <button type="button" data-block-close disabled={blockSaving} onClick={() => { setBlockModalOpen(false); setBlockEditId(null); }}
+                  aria-label={lang === "nl" ? "Sluiten" : lang === "es" ? "Cerrar" : "Close"}
+                  style={{ background: "transparent", border: `1px solid ${c.border}`, borderRadius: 8, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: c.textSub, flexShrink: 0, padding: 0 }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                </button>
               </div>
               <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18 }}>
                 {blockForm.variant === "service"
@@ -4036,7 +4043,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               </div>
               ); })()}
               <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn-primary" disabled={blockSaving} onClick={saveStaffBlock} style={{ flex: 1, background: c.danger, color: "#fff" }}>
+                <button className="btn-primary" disabled={blockSaving} onClick={saveStaffBlock} style={{ flex: 1 }}>
                   {blockSaving ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Guardando…" : "Saving…") : (blockEditId ? (lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save") : (lang === "nl" ? "Blokkeer" : lang === "es" ? "Bloquear" : "Block"))}
                 </button>
                 <button className="btn-ghost" disabled={blockSaving} onClick={() => { setBlockModalOpen(false); setBlockEditId(null); }} style={{ padding: "0 18px" }}>
