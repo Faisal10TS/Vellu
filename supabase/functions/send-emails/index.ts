@@ -529,7 +529,8 @@ if(UUID_RE.test(apId)){
 const a=(await rest(`appointments?id=eq.${encodeURIComponent(apId)}&select=owner_id,service_duration,location_id&limit=1`))?.[0];
 if(a&&UUID_RE.test(String(a.owner_id||""))){
 const o=encodeURIComponent(a.owner_id);
-const pr2=(await rest(`profiles?id=eq.${o}&select=address,city,country_code&limit=1`))?.[0]||{};
+const pr2=(await rest(`profiles?id=eq.${o}&select=address,city,country_code,booking_policy,booking_policy_en,booking_policy_es&limit=1`))?.[0]||{};
+const polOf=(k)=>String(pr2[k]||"").trim();
 // Welke vestiging: die van de afspraak. Afspraken uit de eigenaar- en
 // medewerkers-app hebben (nog) geen location_id; dan alleen een adres als er
 // geen twijfel is (geen vestigingen = profieladres, precies één = die). Bij
@@ -541,7 +542,7 @@ let addrOk=true;
 if(!loc){const all=(await rest(`locations?owner_id=eq.${o}&active=eq.true&select=name,address,city&limit=2`))||[];if(all.length===1)loc=all[0];else if(all.length>1)addrOk=false;}
 const src=loc&&(String(loc.address||"").trim()||String(loc.city||"").trim())?loc:pr2;
 const st=await rest(`staff_members?owner_id=eq.${o}&select=name`);
-vi={dur:parseInt(String(a.service_duration??""))||0,addr:addrOk?String(src.address||"").trim():"",city:addrOk?String(src.city||"").trim():"",place:String(loc?.name||"").trim(),cc:pr2.country_code||b.country_code||"",staff:(st||[]).map((r)=>String(r?.name||"").trim()).filter(Boolean)};
+vi={dur:parseInt(String(a.service_duration??""))||0,addr:addrOk?String(src.address||"").trim():"",city:addrOk?String(src.city||"").trim():"",place:String(loc?.name||"").trim(),cc:pr2.country_code||b.country_code||"",staff:(st||[]).map((r)=>String(r?.name||"").trim()).filter(Boolean),pol:(lang==="nl"?polOf("booking_policy"):lang==="es"?(polOf("booking_policy_es")||polOf("booking_policy_en")||polOf("booking_policy")):(polOf("booking_policy_en")||polOf("booking_policy"))).slice(0,3000)};
 // "Nederland" als plaats bij een salon buiten NL (standaard bij aanmelden) niet tonen.
 if(String(vi.cc||"").toUpperCase()!=="NL"&&["nederland","netherlands","the netherlands","holland"].includes(vi.city.toLowerCase()))vi.city="";
 }}
@@ -570,7 +571,11 @@ const whereRow=where?cRow("mappin",lab(esc(vi.place||b.salon_name||""))+val(esc(
 const totalRow=cRow("tag",lab(txt(lang,"Totaal","Total","Total"))+sub(payTxt),fP(b.price),true);
 const intro=b.payment==="prepaid"?txt(lang,`We hebben je betaling ontvangen, bedankt! Je afspraak bij <strong>${eS}</strong> is nu definitief.`,`We have received your payment, thank you! Your appointment at <strong>${eS}</strong> is now final.`,`Hemos recibido tu pago, ¡gracias! Tu cita en <strong>${eS}</strong> ya es definitiva.`):txt(lang,`Bedankt voor je boeking bij <strong>${eS}</strong>`,`Thank you for booking at <strong>${eS}</strong>`,`Gracias por tu reserva en <strong>${eS}</strong>`);
 const cs=cancelBlock();
-const html=mailDoc(AC,`<div class="vl-bg" style="font-family:${SANS};max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;"><div style="font-family:${SERIF};">${lH(b)}</div><div style="text-align:center;">${dualImg("check",AC,56,56,"display:block;margin:0 auto 16px;")}</div><h2 class="vl-t" style="font-family:${SERIF};font-weight:300;font-size:30px;line-height:1.2;margin:0 0 8px;text-align:center;color:#1a1a1a;">${txt(lang,"Je afspraak is bevestigd","Your appointment is confirmed","Tu cita está confirmada")}</h2><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-card" style="border-collapse:separate;background:#f9f7f4;border:1px solid #ebe5dc;border-radius:16px;margin:0 0 28px;"><tr><td style="padding:2px 20px;">${whenRow}${svcRow}${whereRow}${totalRow}</td></tr></table>${calBlock()}${cs}<p class="vl-m" style="font-family:${SANS};color:#8a837a;font-size:13px;text-align:center;margin:0;">${txt(lang,`Tot dan, ${eC}!`,`See you then, ${eC}!`,`¡Hasta entonces, ${eC}!`)}</p></div>`);
+// Beleid van de salon onder de groet (29-11-2026): dezelfde tekst die de klant bij het boeken accepteerde,
+// in de taal van de mail met de terugval van de boekingspagina (es -> en -> nl, en -> nl).
+const polTxt=String(vi?.pol||"").trim();
+const polBlock=polTxt?`<div class="vl-sep" style="border-top:1px solid #e9e3d9;margin:28px 0 0;padding-top:20px;">${nLab(txt(lang,"Beleid van de salon","Salon policy","Política del salón"))}<p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:12px;line-height:1.6;margin:6px 0 0;">${esc(polTxt).replace(/\r?\n/g,"<br>")}</p></div>`:"";
+const html=mailDoc(AC,`<div class="vl-bg" style="font-family:${SANS};max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;"><div style="font-family:${SERIF};">${lH(b)}</div><div style="text-align:center;">${dualImg("check",AC,56,56,"display:block;margin:0 auto 16px;")}</div><h2 class="vl-t" style="font-family:${SERIF};font-weight:300;font-size:30px;line-height:1.2;margin:0 0 8px;text-align:center;color:#1a1a1a;">${txt(lang,"Je afspraak is bevestigd","Your appointment is confirmed","Tu cita está confirmada")}</h2><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-card" style="border-collapse:separate;background:#f9f7f4;border:1px solid #ebe5dc;border-radius:16px;margin:0 0 28px;"><tr><td style="padding:2px 20px;">${whenRow}${svcRow}${whereRow}${totalRow}</td></tr></table>${calBlock()}${cs}<p class="vl-m" style="font-family:${SANS};color:#8a837a;font-size:13px;text-align:center;margin:0;">${txt(lang,`Tot dan, ${eC}!`,`See you then, ${eC}!`,`¡Hasta entonces, ${eC}!`)}</p>${polBlock}</div>`);
 await send(plainText(b.client_email),plainText(txt(lang,`Bevestiging afspraak bij ${b.salon_name}`,`Appointment confirmed at ${b.salon_name}`,`Cita confirmada en ${b.salon_name}`)),html);}
 // Staff copies respect the owner's visibility toggles (Instellingen → Team):
 // phone/e-mail weg als klantgegevens uit staat, prijsregel weg als omzet uit

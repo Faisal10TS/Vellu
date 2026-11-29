@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-11-2026 (avond, nog later): het beleid van de salon onder de
+    // bevestigingsmail.
+    id: "2026-11-29e",
+    date: "2026-11-29",
+    title: { nl: "Je beleid in de bevestigingsmail", en: "Your policy in the confirmation email", es: "Tu política en el correo de confirmación" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Heb je een boekingsbeleid ingesteld, dan staat dat nu ook onderaan de bevestigingsmail aan je klant, in de taal van de mail. Zo heeft je klant je afspraken over annuleren en te laat komen altijd bij de hand.",
+          en: "If you've set a booking policy, it now also appears at the bottom of the confirmation email to your client, in the email's language. That way your client always has your rules on cancelling and arriving late at hand.",
+          es: "Si has configurado una política de reservas, ahora también aparece al final del correo de confirmación a tu cliente, en el idioma del correo. Así tu cliente siempre tiene a mano tus normas sobre cancelaciones y retrasos.",
+        },
+      },
+    ],
+  },
+  {
     // 29-11-2026 (avond, later): blokkade aanpassen én opheffen in één venster.
     id: "2026-11-29d",
     date: "2026-11-29",
