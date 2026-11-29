@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-11-2026 (later die dag): de bevestigingsmail kreeg de opmaak van het
+    // scherm na het boeken.
+    id: "2026-11-29b",
+    date: "2026-11-29",
+    title: { nl: "Nieuwe opmaak bevestigingsmail", en: "New look for the confirmation email", es: "Nuevo diseño del correo de confirmación" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De bevestigingsmail aan je klant ziet er nu uit als het scherm na het boeken: wanneer, de behandeling met medewerker, je adres met een routelink en het totaal, elk met een eigen icoontje in jouw salonkleur. Ook de duur van de afspraak staat erbij. Staat de telefoon van je klant in donkere modus, dan past de mail zich in de meeste mailapps aan.",
+          en: "The confirmation email to your client now looks like the screen after booking: when, the treatment with the team member, your address with a directions link and the total, each with its own icon in your salon colour. The length of the appointment is shown too. When your client's phone is in dark mode, the email adapts in most mail apps.",
+          es: "El correo de confirmación a tu cliente ahora se ve como la pantalla después de reservar: cuándo, el tratamiento con la persona del equipo, tu dirección con un enlace para llegar y el total, cada uno con su icono en el color de tu salón. También aparece la duración de la cita. Si el teléfono de tu cliente está en modo oscuro, el correo se adapta en la mayoría de las apps de correo.",
+        },
+      },
+    ],
+  },
+  {
     // 29-11-2026: verzoek van een salon — de agendaknoppen van het scherm na
     // het boeken ook in de bevestigingsmail (en de mail bij verzetten).
     id: "2026-11-29a",

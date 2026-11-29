@@ -1,0 +1,169 @@
+// api/email-icon.js — icoontjes voor de klantmails in de kleur van de salon
+// (29-11-2026).
+//
+// WAAROM
+// Gmail en Outlook tonen geen SVG in mails, en een vaste PNG heeft één kleur.
+// Deze route tekent de NavIcon-lijnen (src/shared.jsx) zelf als PNG, in het
+// accent van de salon, met de tegel erin gebakken: Gmail in donkere modus
+// kleurt achtergronden om maar plaatjes niet, dus een tegel als CSS-achtergrond
+// werd daar donker met een donker icoon erop.
+//
+// GEBRUIK   /api/email-icon?n=<icoon>&c=<rrggbb>&m=light|dark
+//   n: calendar | scissors | mappin | tag | check | calbtn
+//      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen)
+//   c: accentkleur zonder #, precies 6 hex
+//   m: light = lichte tegel + donker accent, dark = donkere tegel + licht accent
+// Alles is deterministisch per URL: een jaar cachen op de CDN van Vercel, dus
+// elk icoon per kleur wordt maar één keer getekend.
+//
+// HOE
+// Geen afbeeldingsbibliotheek: elke lijn is een reeks punten (bochten en bogen
+// vooraf in stukjes), een pixel krijgt dekking op basis van de afstand tot de
+// dichtstbijzijnde lijn (ronde uiteinden en hoeken vanzelf, zoals
+// stroke-linecap/linejoin round), randen zacht. PNG via zlib uit Node zelf.
+
+import { deflateSync } from "node:zlib";
+
+// ---------- geometrie (viewBox 0 0 24 24, gelijk aan NavIcon) ----------
+const rrect = (x, y, w, h, r) => {
+  const pts = [];
+  const arc = (cx, cy, a0) => { for (let i = 0; i <= 8; i++) { const a = a0 + (Math.PI / 2) * (i / 8); pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } };
+  arc(x + w - r, y + r, -Math.PI / 2); arc(x + w - r, y + h - r, 0); arc(x + r, y + h - r, Math.PI / 2); arc(x + r, y + r, Math.PI);
+  pts.push(pts[0]);
+  return pts;
+};
+const circle = (cx, cy, r, n = 48) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos((2 * Math.PI * i) / n), cy + r * Math.sin((2 * Math.PI * i) / n)]);
+const cubic = (p0, p1, p2, p3, n = 24) => Array.from({ length: n + 1 }, (_, i) => {
+  const t = i / n, u = 1 - t;
+  return [u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]];
+});
+// SVG-boog (endpoint-notatie) -> punten; rx = ry, geen rotatie (genoeg hier).
+const arcTo = (p0, r, large, sweep, p1, n = 24) => {
+  const [x1, y1] = p0, [x2, y2] = p1;
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  let rr = r; const d2 = dx * dx + dy * dy; if (d2 > rr * rr) rr = Math.sqrt(d2);
+  const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, (rr * rr - d2) / d2));
+  const cx = k * dy + (x1 + x2) / 2, cy = -k * dx + (y1 + y2) / 2;
+  let a0 = Math.atan2(y1 - cy, x1 - cx), a1 = Math.atan2(y2 - cy, x2 - cx);
+  let da = a1 - a0;
+  if (sweep && da < 0) da += 2 * Math.PI;
+  if (!sweep && da > 0) da -= 2 * Math.PI;
+  return Array.from({ length: n + 1 }, (_, i) => [cx + rr * Math.cos(a0 + (da * i) / n), cy + rr * Math.sin(a0 + (da * i) / n)]);
+};
+const ICONS = {
+  calendar: [rrect(3, 4, 18, 18, 2), [[16, 2], [16, 6]], [[8, 2], [8, 6]], [[3, 10], [21, 10]]],
+  scissors: [circle(6, 6, 3), circle(6, 18, 3), [[20, 4], [8.12, 15.88]], [[14.47, 14.48], [20, 20]], [[8.12, 8.12], [12, 12]]],
+  // M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z + cirkel
+  mappin: [[...cubic([21, 10], [21, 17], [12, 23], [12, 23]), ...cubic([12, 23], [12, 23], [3, 17], [3, 10]).slice(1), ...arcTo([3, 10], 9, 0, 1, [21, 10], 36).slice(1)], circle(12, 10, 3)],
+  // M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z + punt
+  tag: [[[20.59, 13.41], [13.42, 20.58], ...arcTo([13.42, 20.58], 2, 0, 1, [10.59, 20.58], 10).slice(1), [2, 12], [2, 2], [12, 2], [20.59, 10.59], ...arcTo([20.59, 10.59], 2, 0, 1, [20.59, 13.41], 10).slice(1)], [[7, 7], [7.01, 7]]],
+  check: [[[20, 6], [9, 17], [4, 12]]],
+};
+const SEGS = {};
+for (const [k, lines] of Object.entries(ICONS)) {
+  const s = [];
+  for (const pl of lines) for (let i = 0; i + 1 < pl.length; i++) s.push([pl[i][0], pl[i][1], pl[i + 1][0], pl[i + 1][1]]);
+  SEGS[k] = s;
+}
+const segDist = (px, py, s) => {
+  const [ax, ay, bx, by] = s, vx = bx - ax, vy = by - ay;
+  const L = vx * vx + vy * vy;
+  const t = L ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / L)) : 0;
+  const qx = ax + t * vx - px, qy = ay + t * vy - py;
+  return Math.sqrt(qx * qx + qy * qy);
+};
+
+// ---------- kleur ----------
+const hex = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, f) => a.map((v, i) => Math.round(v * f + b[i] * (1 - f)));
+const lum = (c) => { const l = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// Schuif de icoonkleur richting zwart (licht) of wit (donker) tot ze genoeg
+// afsteekt tegen de tegel: een pastelaccent blijft zo zichtbaar.
+const readable = (ink, bg, toward, min) => { let c = ink; for (let i = 0; i < 20 && contrast(c, bg) < min; i++) c = mix(toward, c, 0.12); return c; };
+const WHITE = [255, 255, 255], BLACK = [26, 24, 22], DARK_BG = [31, 28, 25];
+function palette(accent, mode) {
+  if (mode === "dark") {
+    const tile = mix(accent, DARK_BG, 0.24);
+    let ink = mix(accent, WHITE, 0.75);
+    ink = readable(ink, tile, WHITE, 4);
+    return { tile, ink, ring: mix(accent, DARK_BG, 0.45) };
+  }
+  const tile = mix(accent, WHITE, 0.12);
+  const ink = readable(accent, tile, BLACK, 4);
+  return { tile, ink, ring: mix(accent, WHITE, 0.32) };
+}
+
+// ---------- PNG ----------
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, crc]); };
+function png(w, h, rgba) {
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+// ---------- tekenen ----------
+// Maten = 4x de getoonde maat (scherp op retina): tegel 30px -> 120, vinkje 56 -> 224, knopicoon 13 -> 52.
+const SPEC = {
+  calendar: { size: 120, icon: "calendar", iconPx: 56, tile: "rrect" },
+  scissors: { size: 120, icon: "scissors", iconPx: 56, tile: "rrect" },
+  mappin: { size: 120, icon: "mappin", iconPx: 56, tile: "rrect" },
+  tag: { size: 120, icon: "tag", iconPx: 56, tile: "rrect" },
+  check: { size: 224, icon: "check", iconPx: 104, tile: "circle" },
+  calbtn: { size: 52, icon: "calendar", iconPx: 52, tile: null },
+};
+export function render(name, accentHex, mode) {
+  const sp = SPEC[name];
+  const accent = hex(accentHex);
+  const pal = palette(accent, mode);
+  const N = sp.size, out = Buffer.alloc(N * N * 4);
+  const scale = sp.iconPx / 24, off = (N - sp.iconPx) / 2;
+  const half = (1.8 * scale) / 2;
+  const segs = SEGS[sp.icon];
+  // Knopicoon (geen tegel): in de kleur van de knoptekst.
+  const ink = sp.tile ? pal.ink : (mode === "dark" ? readable(mix(accent, WHITE, 0.75), DARK_BG, WHITE, 4) : readable(accent, WHITE, BLACK, 4));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const px = x + 0.5, py = y + 0.5;
+    // tegel
+    let ta = 0, ringA = 0;
+    if (sp.tile === "rrect") {
+      const r = 32, qx = Math.abs(px - N / 2) - (N / 2 - r), qy = Math.abs(py - N / 2) - (N / 2 - r);
+      const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+      ta = Math.max(0, Math.min(1, 0.5 - d));
+    } else if (sp.tile === "circle") {
+      const d = Math.hypot(px - N / 2, py - N / 2) - (N / 2 - 1);
+      ta = Math.max(0, Math.min(1, 0.5 - d));
+      ringA = Math.max(0, Math.min(1, 2.5 - Math.abs(d + 2))) * ta;
+    }
+    // lijn
+    const ix = (px - off) / scale, iy = (py - off) / scale;
+    let dmin = Infinity;
+    for (const s of segs) { const d = segDist(ix, iy, s); if (d < dmin) dmin = d; }
+    const la = Math.max(0, Math.min(1, half - dmin * scale + 0.5));
+    // samenstellen: tegel (met rand) onder, lijn erover
+    let c = pal.tile.slice(), a = ta;
+    if (ringA > 0) c = mix(pal.ring, c, ringA);
+    if (!sp.tile) { c = ink; a = la; }
+    else if (la > 0) { c = mix(ink, c, la); a = Math.max(a, la); }
+    const o = (y * N + x) * 4;
+    out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = Math.round(a * 255);
+  }
+  return png(N, N, out);
+}
+
+export default function handler(req, res) {
+  const q = req.query || {};
+  const n = String(q.n || ""), c = String(q.c || "").toLowerCase(), m = String(q.m || "light");
+  if (!SPEC[n] || !/^[0-9a-f]{6}$/.test(c) || (m !== "light" && m !== "dark")) {
+    res.status(400).setHeader("Cache-Control", "no-store").send("bad request");
+    return;
+  }
+  const body = render(n, c, m);
+  res.setHeader("Content-Type", "image/png");
+  res.setHeader("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.status(200).send(body);
+}

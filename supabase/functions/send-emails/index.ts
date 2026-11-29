@@ -100,6 +100,49 @@ let CURSYM="€";
 const fN=(p)=>{const v=parseFloat(p)||0;const [i,d]=Math.abs(v).toFixed(2).split(".");const neg=v<0&&+Math.abs(v).toFixed(2)!==0?"-":"";if(US)return neg+i.replace(/\B(?=(\d{3})+(?!\d))/g,",")+"."+d;return neg+i.replace(/\B(?=(\d{3})+(?!\d))/g,".")+","+d;};
 // VS: "-$12.50" (min vóór het symbool); elders ongewijzigd "€-12,50".
 const fP=(p)=>{const n=fN(p);return US&&n.startsWith("-")?`-${CURSYM}${n.slice(1)}`:`${CURSYM}${n}`;};
+// BOUWSTENEN VAN DE NIEUWE BEVESTIGINGSMAIL (29-11-2026): zelfde opbouw als het
+// scherm na het boeken (ClientApp DoneScreen): vinkje, kaart met Wanneer /
+// Behandeling / Salon / Totaal met een icoontegel per regel, agendaknoppen.
+// Iconen = de NavIcon-lijnen als PNG van vellu.cc/api/email-icon (Gmail en
+// Outlook tonen geen SVG). Lettertypen Jost + Cormorant van vellu.cc; waar een mailprogramma
+// geen webfonts laadt (Gmail) Helvetica/Arial en Georgia.
+const SANS="'Jost',Helvetica,Arial,sans-serif",SERIF="'Cormorant Garamond',Georgia,'Times New Roman',serif";
+// @font-face binnen @media screen: klassiek Outlook (Word) negeert dat blok;
+// zag het de regel wel, dan viel het voor álle tekst terug op Times New Roman.
+const FONTS=`<style>@media screen{@font-face{font-family:'Jost';font-style:normal;font-weight:400 600;src:url(https://www.vellu.cc/fonts/Jost-normal-latin.woff2) format('woff2');}@font-face{font-family:'Cormorant Garamond';font-style:normal;font-weight:300 500;src:url(https://www.vellu.cc/fonts/CormorantGaramond-normal-latin.woff2) format('woff2');}}</style>`;
+// Icoontjes in de accentkleur van de salon, getekend door vellu.cc/api/email-icon
+// (een jaar gecachet per kleur). Elk icoon staat er twee keer in: de lichte
+// versie zichtbaar, de donkere verborgen. Mailprogramma's die donkere modus aan
+// de mail doorgeven (Apple Mail, iOS Mail, Outlook.com en de Outlook-apps)
+// wisselen ze via de <style> van mailDoc; Gmail doet dat niet en laat
+// plaatjes in donkere modus ongemoeid, daarom zit de lichte tegel in het
+// plaatje zelf en blijft het icoon daar leesbaar. Klassiek Outlook (Word) kent
+// display:none niet altijd, daarom staat de donkere versie ook in een
+// [if !mso]-blok.
+const ICON_API="https://www.vellu.cc/api/email-icon";
+const icoUrl=(n,ac,m)=>`${ICON_API}?n=${n}&c=${String(ac||"#c9a96e").replace("#","").toLowerCase()}&m=${m}`;
+const dualImg=(n,ac,w,h,style,inline)=>`<img class="vl-l" src="${icoUrl(n,ac,"light")}" width="${w}" height="${h}" alt="" style="${style}border:0;" /><!--[if !mso]><!--><img class="${inline?"vl-di":"vl-d"}" src="${icoUrl(n,ac,"dark")}" width="${w}" height="${h}" alt="" style="display:none;${style.replace(/display:[a-z-]+;/,"")}border:0;max-height:0;overflow:hidden;mso-hide:all;" /><!--<![endif]-->`;
+// Accentkleur voor tekst in donkere modus: het accent lichter tot het
+// (WCAG) 4,5:1 afsteekt tegen de donkere kaart, net als de iconen in de route.
+const acDarkText=(hex)=>{const h=/^#[0-9a-fA-F]{6}$/.test(String(hex||""))?String(hex).slice(1):"c9a96e";const rgb=[0,2,4].map((i)=>parseInt(h.slice(i,i+2),16));const L=(c)=>{const l=c.map((v)=>{v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4;});return 0.2126*l[0]+0.7152*l[1]+0.0722*l[2];};const bg=L([36,33,30]);let c=rgb.map((v)=>v*0.75+255*0.25);for(let i=0;i<20&&(L(c)+0.05)/(bg+0.05)<4.5;i++)c=c.map((v)=>v*0.88+255*0.12);return"#"+c.map((v)=>Math.round(v).toString(16).padStart(2,"0")).join("");};
+// Hele document om de nieuwe klantmails: color-scheme zegt "ik heb een eigen
+// donkere versie" (dan kleurt Apple Mail niet zelf om), de @media-regels geven
+// die versie. Aparte <style>-blokken: een mailprogramma dat een regel niet
+// snapt gooit soms het hele blok weg, dan blijven de lettertypen wel staan.
+const mailDoc=(ac,body)=>{const dk=acDarkText(ac);const dRing=(()=>{const h=String(ac||"#c9a96e").replace("#","");const c=[0,2,4].map((i)=>Math.round(parseInt(h.slice(i,i+2),16)*0.45+[31,28,25][i/2]*0.55).toString(16).padStart(2,"0"));return"#"+c.join("");})();
+const rules=`.vl-l{display:none!important}.vl-d{display:block!important;max-height:none!important}.vl-di{display:inline-block!important;max-height:none!important}.vl-body,.vl-bg{background:#171513!important;color:#ece6de!important}.vl-t{color:#f3eee7!important}.vl-m{color:#a9a196!important}.vl-card{background:#24211e!important;border-color:#37322c!important}.vl-sep{border-color:#37322c!important}.vl-ac{color:${dk}!important}.vl-btn{background:#24211e!important;border-color:${dRing}!important;color:${dk}!important}.vl-cx{background:#2a201e!important;border-color:#4a302b!important}.vl-cxb{background:#24211e!important;border-color:#6a3a33!important;color:#ec9d92!important}`;
+// Outlook.com en de Outlook-apps kleuren zelf om en zetten dan data-ogsc op de
+// elementen; daar alleen de donkere iconen tonen, de kleuren doet Outlook.
+const og=`[data-ogsc] .vl-l{display:none!important}[data-ogsc] .vl-d{display:block!important;max-height:none!important}[data-ogsc] .vl-di{display:inline-block!important;max-height:none!important}`;
+return`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">${FONTS}<style>:root{color-scheme:light dark;supported-color-schemes:light dark;}@media (prefers-color-scheme:dark){${rules}}</style><style>${og}</style></head><body class="vl-body" style="margin:0;padding:0;">${body}</body></html>`;};
+// Accent gemengd met wit (f = aandeel accent) als gewone #rrggbb: klassiek
+// Outlook (Word) kent geen #rrggbbaa.
+const acMix=(hex,f)=>{const h=/^#[0-9a-fA-F]{6}$/.test(String(hex||""))?String(hex).slice(1):"c9a96e";const c=(i)=>Math.round(parseInt(h.slice(i,i+2),16)*f+255*(1-f)).toString(16).padStart(2,"0");return`#${c(0)}${c(2)}${c(4)}`;};
+// Zoekterm voor "Route", gelijk aan mapsQueryOf in ClientApp: plaats niet
+// dubbel, "Nederland" als plaats buiten NL weg, land erachter als het er nog
+// niet in staat (Willemstad = Curaçao, niet Noord-Brabant).
+const MAPS_C={NL:["Netherlands",["nederland","netherlands"]],BQ:["Caribbean Netherlands",["bonaire","saba","sint eustatius","statia","caribbean netherlands","caribisch nederland"]],CW:["Curaçao",["curacao","korsou"]],AW:["Aruba",["aruba"]],SX:["Sint Maarten",["sint maarten","st maarten"]],US:["United States",["united states","usa"]],BE:["Belgium",["belgie","belgium"]],GB:["United Kingdom",["united kingdom","uk"]]};
+const mapsQ=(address,city,cc0)=>{const fold=(x)=>String(x||"").normalize("NFKC").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();const word=(t,w)=>new RegExp(`(^|[^a-z0-9])${w}($|[^a-z0-9])`).test(fold(t));const cc=String(cc0||"").toUpperCase();const addr=String(address||"").normalize("NFKC").replace(/\s+/g," ").trim();let town=String(city||"").normalize("NFKC").replace(/\s+/g," ").trim();if(cc&&cc!=="NL"&&["nederland","netherlands","the netherlands","holland"].includes(fold(town)))town="";let q=addr?(town&&!fold(addr).includes(fold(town))?`${addr}, ${town}`:addr):town;if(!q)return"";const c=MAPS_C[cc];if(c&&!c[1].some((w)=>word(q,w)))q+=`, ${c[0]}`;return q;};
 const W=`<div style="font-family:Georgia,serif;max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;">`;
 const bS=`style="background:#f9f7f4;border-radius:12px;padding:24px;margin-bottom:28px;"`;
 const tS=`style="width:100%;border-collapse:collapse;"`;
@@ -384,14 +427,19 @@ return`<div style="background:#fff5f5;border:1px solid #fecaca;border-radius:12p
 // verzette afspraak. Ze gaan naar appointment-calendar met het annuleertoken
 // uit deze mail; die functie leest de afspraak op het moment van klikken, dus
 // ook na verzetten klopt de tijd. Zonder geldig annuleertoken geen knoppen.
-// Tekstknoppen zonder icoon: Gmail en Outlook tonen geen SVG in mails.
+// Vanaf de nieuwe opmaak (zelfde dag) met kalendericoontje als PNG.
 const calBlock=()=>{const m=/\/cancel\/([0-9a-f]{64})$/.exec(String(sCU||""));if(!m)return"";
 const base=`${SU}/functions/v1/appointment-calendar?t=${m[1]}`;
-// Rand = accent voor 35% gemengd met wit, als gewone #rrggbb: klassiek Outlook
-// (Word) kent geen #rrggbbaa.
-const tint=(()=>{const h=AC.slice(1);const mx=(i)=>Math.round(parseInt(h.slice(i,i+2),16)*0.35+255*0.65).toString(16).padStart(2,"0");return`#${mx(0)}${mx(2)}${mx(4)}`;})();
-const btn=(href,label)=>`<a href="${esc(href)}" style="display:inline-block;background:#ffffff;color:${AC};border:1px solid ${tint};text-decoration:none;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:500;margin:4px;">${label}</a>`;
-return`<div style="text-align:center;margin:0 0 28px;"><p style="color:#888;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 8px;">${txt(lang,"Toevoegen aan agenda","Add to calendar","Agregar al calendario")}</p>${btn(base+"&k=google",txt(lang,"Google Agenda","Google Calendar","Google Calendar"))}${btn(base+"&k=ics","Apple / Outlook")}</div>`;};
+// Zoals de knoppen op het scherm na het boeken: hoofdletters, kalendericoontje,
+// twee even brede cellen (ook op de telefoon naast elkaar). Rand = accent voor
+// 35% gemengd met wit.
+const tint=acMix(AC,0.35);
+// Geen nowrap: op een smalle telefoon (Gmail op 360px) liep de rij anders
+// buiten de mail; dan liever twee regels in de knop.
+// De rand zit op de cel, niet op de link: zo zijn beide knoppen even hoog,
+// ook als er op een smalle telefoon één tekst over twee regels gaat.
+const cell=(href,label,pad)=>`<td class="vl-btn" width="48%" valign="middle" style="width:48%;background:#ffffff;border:1px solid ${tint};border-radius:8px;text-align:center;"><a class="vl-ac" href="${esc(href)}" style="display:block;color:${AC};text-decoration:none;padding:11px 4px;font-family:${SANS};font-size:11px;line-height:1.35;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;text-align:center;">${dualImg("calbtn",AC,13,13,"display:inline-block;vertical-align:-2px;margin-right:6px;",true)}${label}</a></td>`;
+return`<div style="text-align:center;margin:0 0 28px;"><p class="vl-m" style="color:#8a837a;font-family:${SANS};font-size:10px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 10px;">${txt(lang,"Toevoegen aan agenda","Add to calendar","Agregar al calendario")}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>${cell(base+"&k=google",txt(lang,"Google Agenda","Google Calendar","Google Calendar"))}<td width="4%" style="width:4%;font-size:0;line-height:0;">&nbsp;</td>${cell(base+"&k=ics","Apple / Outlook")}</tr></table></div>`;};
 // Vooruitbetalen: de reservering (pending_payment) staat vast tot due_text;
 // pas na "Betaling ontvangen" in de app volgt de gewone booking_confirmation
 // (met payment "prepaid"). Verstuurd door book-appointment.
@@ -434,8 +482,66 @@ const cdh=parseInt(String(b.cancel_deadline_hours??""));
 const cTxt=Number.isFinite(cdh)&&cdh>0
 ?txt(lang,`Kun je niet komen? Annuleer tot ${cdh} uur van tevoren:`,`Can't make it? Cancel up to ${cdh} hours in advance:`,`¿No puedes venir? Cancela hasta ${cdh} horas antes:`)
 :txt(lang,"Kun je niet komen? Annuleer je afspraak hier:","Can't make it? Cancel your appointment here:","¿No puedes venir? Cancela tu cita aquí:");
-const cs=sCU?`<div style="background:#fff5f5;border:1px solid #fecaca;border-radius:12px;padding:20px;margin-bottom:28px;text-align:center;"><p style="color:#666;font-size:13px;margin:0 0 12px;">${cTxt}</p><a href="${esc(sCU)}" style="display:inline-block;background:#fee2e2;color:#dc2626;text-decoration:none;padding:10px 24px;border-radius:8px;font-size:13px;font-weight:500;">${txt(lang,"Afspraak annuleren","Cancel appointment","Cancelar cita")}</a></div>`:"";
-await send(plainText(b.client_email),plainText(txt(lang,`Bevestiging afspraak bij ${b.salon_name}`,`Appointment confirmed at ${b.salon_name}`,`Cita confirmada en ${b.salon_name}`)),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(lang,"Je afspraak is bevestigd","Your appointment is confirmed","Tu cita está confirmada")}</h2><p style="color:#666;margin-bottom:28px;">${b.payment==="prepaid"?txt(lang,`We hebben je betaling ontvangen, bedankt! Je afspraak bij <strong>${eS}</strong> is nu definitief.`,`We have received your payment, thank you! Your appointment at <strong>${eS}</strong> is now final.`,`Hemos recibido tu pago, ¡gracias! Tu cita en <strong>${eS}</strong> ya es definitiva.`):txt(lang,`Bedankt voor je boeking bij <strong>${eS}</strong>`,`Thank you for booking at <strong>${eS}</strong>`,`Gracias por tu reserva en <strong>${eS}</strong>`)}</p><div ${bS}><table ${tS}>${row(txt(lang,"Behandeling","Treatment","Servicio"),eSv)}${row(txt(lang,"Datum","Date","Fecha"),eD)}${row(txt(lang,"Tijd","Time","Hora"),eT)}${row(txt(lang,"Betaling","Payment","Pago"),b.payment==="prepaid"?txt(lang,"Vooruitbetaald","Paid in advance","Pagado por adelantado"):b.payment==="online"?txt(lang,"Betaalverzoek na afloop","Payment request afterwards","Solicitud de pago después"):txt(lang,"Betalen bij afspraak","Pay at appointment","Pago en la cita"))}${totRow(txt(lang,"Totaal","Total","Total"),fP(b.price))}</table></div>${calBlock()}${cs}<p style="color:#888;font-size:13px;text-align:center;">${txt(lang,`Tot dan, ${eC}!`,`See you then, ${eC}!`,`¡Hasta entonces, ${eC}!`)}</p></div>`);}
+// NIEUWE OPMAAK (29-11-2026, op verzoek: "meer zoals het scherm na het
+// boeken"). Extra gegevens voor de kaart (duur, adres, vestiging, namen van het
+// team) uit de database: de afspraak van het gecontroleerde appointment_id
+// (login) of van het annuleertoken in deze mail (server). Lukt dat niet, dan
+// gaat de mail gewoon uit zonder die regels.
+let vi=null;
+try{
+let apId=UUID_RE.test(String(b.appointment_id||""))?String(b.appointment_id):"";
+const tm=/\/cancel\/([0-9a-f]{64})$/.exec(String(sCU||""));
+if(!apId&&tm&&!callerId){const t=await rest(`cancellation_tokens?token=eq.${tm[1]}&select=appointment_id&limit=1`);apId=String(t?.[0]?.appointment_id||"");}
+if(UUID_RE.test(apId)){
+const a=(await rest(`appointments?id=eq.${encodeURIComponent(apId)}&select=owner_id,service_duration,location_id&limit=1`))?.[0];
+if(a&&UUID_RE.test(String(a.owner_id||""))){
+const o=encodeURIComponent(a.owner_id);
+const pr2=(await rest(`profiles?id=eq.${o}&select=address,city,country_code&limit=1`))?.[0]||{};
+// Welke vestiging: die van de afspraak. Afspraken uit de eigenaar- en
+// medewerkers-app hebben (nog) geen location_id; dan alleen een adres als er
+// geen twijfel is (geen vestigingen = profieladres, precies één = die). Bij
+// meerdere vestigingen zonder keuze GEEN adres, liever niets dan de verkeerde
+// vestiging met een routelink erbij. Adres en plaats komen altijd samen van
+// één bron, nooit half vestiging en half profiel.
+let loc=UUID_RE.test(String(a.location_id||""))?((await rest(`locations?id=eq.${encodeURIComponent(a.location_id)}&owner_id=eq.${o}&select=name,address,city&limit=1`))?.[0]||null):null;
+let addrOk=true;
+if(!loc){const all=(await rest(`locations?owner_id=eq.${o}&active=eq.true&select=name,address,city&limit=2`))||[];if(all.length===1)loc=all[0];else if(all.length>1)addrOk=false;}
+const src=loc&&(String(loc.address||"").trim()||String(loc.city||"").trim())?loc:pr2;
+const st=await rest(`staff_members?owner_id=eq.${o}&select=name`);
+vi={dur:parseInt(String(a.service_duration??""))||0,addr:addrOk?String(src.address||"").trim():"",city:addrOk?String(src.city||"").trim():"",place:String(loc?.name||"").trim(),cc:pr2.country_code||b.country_code||"",staff:(st||[]).map((r)=>String(r?.name||"").trim()).filter(Boolean)};
+// "Nederland" als plaats bij een salon buiten NL (standaard bij aanmelden) niet tonen.
+if(String(vi.cc||"").toUpperCase()!=="NL"&&["nederland","netherlands","the netherlands","holland"].includes(vi.city.toLowerCase()))vi.city="";
+}}
+}catch(e){console.error("booking_confirmation extra info:",e);vi=null;}
+// Behandeling zoals op het succes-scherm: naam, " · medewerker" grijs, extra's
+// op een eigen regel. service_name = "Dienst — optie (Medewerker) + extra, extra"
+// per dienst, samen " · ", kortingscode als " [CODE]" aan het eind. Alleen
+// splitsen op een naam die echt in het team van de salon staat; anders de
+// hele tekst als één regel (liever ongesplitst dan verkeerd).
+let svcTxt=String(b.service_name||"");let dCode="";
+// Alleen book-appointment (server, geen callerId) plakt " [CODE]" erachter, in
+// hoofdletters zonder spaties; "Nagelolie [10ml]" uit de app blijft heel.
+if(!callerId){const dm=/\s\[([^\]\s]{2,40})\]\s*$/.exec(svcTxt);if(dm&&dm[1]===dm[1].toUpperCase()){dCode=dm[1];svcTxt=svcTxt.slice(0,dm.index);}}
+// Boeking: "Dienst (Medewerker) + extra". Eigenaar-app: "Dienst + extra (Medewerker)".
+const svcParts=svcTxt.split(" · ").map((pt)=>{let hit=null;for(const nm of (vi?.staff||[])){const k=pt.lastIndexOf(` (${nm})`);if(k>0&&(!hit||k>hit.k))hit={k,nm};}
+if(!hit)return{main:pt,who:"",ex:""};const rest2=pt.slice(hit.k+hit.nm.length+3);let main=pt.slice(0,hit.k);let ex=rest2.startsWith(" + ")?rest2.slice(3):rest2.trim();
+if(!ex&&callerId){const p=main.indexOf(" + ");if(p>0){ex=main.slice(p+3);main=main.slice(0,p);}}
+return{main,who:hit.nm,ex};});
+const lab=(t)=>`<div class="vl-m" style="font-family:${SANS};font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#8a837a;line-height:1.4;">${t}</div>`;
+const val=(t)=>`<div class="vl-t" style="font-family:${SANS};font-size:15px;font-weight:500;color:#1a1a1a;line-height:1.4;margin-top:2px;">${t}</div>`;
+const sub=(t)=>`<div class="vl-m" style="font-family:${SANS};font-size:13px;color:#6b655e;line-height:1.45;margin-top:2px;">${t}</div>`;
+const cRow=(icon,body,right,last)=>`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="${last?"":"vl-sep"}" style="border-collapse:collapse;${last?"":"border-bottom:1px solid #e9e3d9;"}"><tr><td width="42" valign="top" style="width:42px;padding:14px 0;">${dualImg(icon,AC,30,30,"display:block;")}</td><td valign="${right?"middle":"top"}" style="padding:14px 0;">${body}</td>${right?`<td class="vl-ac" valign="middle" align="right" style="padding:14px 0 14px 12px;white-space:nowrap;font-family:${SERIF};font-size:26px;line-height:1;color:${AC};">${right}</td>`:""}</tr></table>`;
+const payTxt=b.payment==="prepaid"?txt(lang,"Vooruitbetaald","Paid in advance","Pagado por adelantado"):b.payment==="online"?txt(lang,"Betaalverzoek na afloop","Payment request afterwards","Solicitud de pago después"):txt(lang,"Betalen bij afspraak","Pay at appointment","Pago en la cita");
+const whenRow=cRow("calendar",lab(txt(lang,"Wanneer","When","Cuándo"))+val(eD)+sub(`${eT}${vi&&vi.dur>0?` · ${vi.dur} min`:""}`),"",false);
+const svcRow=cRow("scissors",lab(txt(lang,"Behandeling","Treatment","Servicio"))+svcParts.map((x)=>val(`${esc(x.main)}${x.who?`<span class="vl-m" style="color:#6b655e;font-weight:400;"> · ${esc(x.who)}</span>`:""}`)+(x.ex?sub(`+ ${esc(x.ex)}`):"")).join("")+(dCode?sub(`${txt(lang,"Kortingscode","Discount code","Código de descuento")}: ${esc(dCode)}`):""),"",false);
+const where=vi?[vi.addr,vi.city].filter(Boolean).join(", "):"";
+const mq=vi?mapsQ(vi.addr,vi.city,vi.cc):"";
+const whereRow=where?cRow("mappin",lab(esc(vi.place||b.salon_name||""))+val(esc(where))+(mq?`<a href="${esc(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mq)}`)}" class="vl-ac" style="display:inline-block;margin-top:6px;font-family:${SANS};font-size:12px;font-weight:600;color:${AC};text-decoration:underline;">${txt(lang,"Route","Directions","Cómo llegar")}</a>`:""),"",false):"";
+const totalRow=cRow("tag",lab(txt(lang,"Totaal","Total","Total"))+sub(payTxt),fP(b.price),true);
+const intro=b.payment==="prepaid"?txt(lang,`We hebben je betaling ontvangen, bedankt! Je afspraak bij <strong>${eS}</strong> is nu definitief.`,`We have received your payment, thank you! Your appointment at <strong>${eS}</strong> is now final.`,`Hemos recibido tu pago, ¡gracias! Tu cita en <strong>${eS}</strong> ya es definitiva.`):txt(lang,`Bedankt voor je boeking bij <strong>${eS}</strong>`,`Thank you for booking at <strong>${eS}</strong>`,`Gracias por tu reserva en <strong>${eS}</strong>`);
+const cs=sCU?`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-cx" style="border-collapse:separate;background:#fdf7f6;border:1px solid #f0dcd8;border-radius:16px;margin:0 0 28px;"><tr><td style="padding:18px 20px;text-align:center;"><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:13px;line-height:1.5;margin:0 0 12px;">${cTxt}</p><a class="vl-cxb" href="${esc(sCU)}" style="display:inline-block;background:#ffffff;color:#b4443a;border:1px solid #ecc4be;text-decoration:none;padding:10px 22px;border-radius:8px;font-family:${SANS};font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;">${txt(lang,"Afspraak annuleren","Cancel appointment","Cancelar cita")}</a></td></tr></table>`:"";
+const html=mailDoc(AC,`<div class="vl-bg" style="font-family:${SANS};max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;"><div style="font-family:${SERIF};">${lH(b)}</div>${dualImg("check",AC,56,56,"display:block;margin:0 auto 16px;")}<h2 class="vl-t" style="font-family:${SERIF};font-weight:300;font-size:30px;line-height:1.2;margin:0 0 8px;text-align:center;color:#1a1a1a;">${txt(lang,"Je afspraak is bevestigd","Your appointment is confirmed","Tu cita está confirmada")}</h2><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-card" style="border-collapse:separate;background:#f9f7f4;border:1px solid #ebe5dc;border-radius:16px;margin:0 0 28px;"><tr><td style="padding:2px 20px;">${whenRow}${svcRow}${whereRow}${totalRow}</td></tr></table>${calBlock()}${cs}<p class="vl-m" style="font-family:${SANS};color:#8a837a;font-size:13px;text-align:center;margin:0;">${txt(lang,`Tot dan, ${eC}!`,`See you then, ${eC}!`,`¡Hasta entonces, ${eC}!`)}</p></div>`);
+await send(plainText(b.client_email),plainText(txt(lang,`Bevestiging afspraak bij ${b.salon_name}`,`Appointment confirmed at ${b.salon_name}`,`Cita confirmada en ${b.salon_name}`)),html);}
 // Staff copies respect the owner's visibility toggles (Instellingen → Team):
 // phone/e-mail weg als klantgegevens uit staat, prijsregel weg als omzet uit
 // staat. De EIGENAAR krijgt altijd de volledige mail. Vlaggen afwezig
