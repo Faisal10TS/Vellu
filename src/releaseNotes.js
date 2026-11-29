@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-11-2026: verzoek van een salon — de agendaknoppen van het scherm na
+    // het boeken ook in de bevestigingsmail (en de mail bij verzetten).
+    id: "2026-11-29a",
+    date: "2026-11-29",
+    title: { nl: "Agendaknoppen in de bevestigingsmail", en: "Calendar buttons in the confirmation email", es: "Botones de calendario en el correo de confirmación" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "De bevestigingsmail aan je klant heeft nu ook de knoppen Google Agenda en Apple / Outlook, net als het scherm na het boeken. Zo kan je klant de afspraak ook later nog in de eigen agenda zetten. Verzet je een afspraak, dan staan de knoppen ook in die mail, met de nieuwe tijd.",
+          en: "The confirmation email to your client now has the Google Calendar and Apple / Outlook buttons too, just like the screen after booking. That way your client can still add the appointment to their calendar later. If you move an appointment, that email has the buttons as well, with the new time.",
+          es: "El correo de confirmación a tu cliente ahora también tiene los botones Google Calendar y Apple / Outlook, igual que la pantalla después de reservar. Así tu cliente puede añadir la cita a su calendario más tarde. Si cambias una cita, ese correo también tiene los botones, con la nueva hora.",
+        },
+      },
+    ],
+  },
+  {
     // 28-11-2026: verzoek van een salon — klant boekt na een maand dezelfde
     // behandeling met één tik (kaart op de boekingspagina + link in de mail).
     id: "2026-11-28a",

@@ -118,6 +118,14 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/calendar-feed/index.ts"
 
+[functions.appointment-calendar]
+enabled = true
+# "Zet in je agenda"-knoppen in de klantmails: de klant klikt vanuit haar mail,
+# zonder login of Authorization-header. Het annuleertoken in de URL is de
+# sleutel (alleen lezen: behandeling, tijd en salon).
+verify_jwt = false
+entrypoint = "./functions/appointment-calendar/index.ts"
+
 [functions.waitlist-notify]
 enabled = true
 # Aangeroepen door de PUBLIEKE boekingspagina zodra een anonieme bezoeker zich
