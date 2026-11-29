@@ -14,6 +14,30 @@
 
 export const RELEASES = [
   {
+    // 29-11-2026 (avond, later): blokkade aanpassen én opheffen in één venster.
+    id: "2026-11-29d",
+    date: "2026-11-29",
+    title: { nl: "Blokkade aanpassen of opheffen in één keer", en: "Edit or remove a block in one place", es: "Editar o quitar un bloqueo en un solo lugar" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Tik in de dagweergave van je agenda op een geblokkeerde tijd: je kunt hem meteen aanpassen of met Deblokkeer weghalen. Je hoeft niet meer naar beneden te scrollen naar de lijst onder de agenda.",
+          en: "Tap a blocked time in your calendar's day view: you can edit it right away or remove it with Unblock. No more scrolling down to the list under the calendar.",
+          es: "Toca un horario bloqueado en la vista diaria de tu agenda: puedes editarlo al instante o quitarlo con Desbloquear. Ya no hace falta bajar hasta la lista debajo de la agenda.",
+        },
+      },
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "In het venster van een blokkade staat nu ook de knop Deblokkeer, zodat je hem daar direct kunt weghalen.",
+          en: "A block's window now also has an Unblock button, so you can remove it right there.",
+          es: "La ventana de un bloqueo ahora también tiene el botón Desbloquear, para quitarlo ahí mismo.",
+        },
+      },
+    ],
+  },
+  {
     // 29-11-2026 (avond): de andere klantmails kregen dezelfde opmaak als de
     // bevestigingsmail.
     id: "2026-11-29c",

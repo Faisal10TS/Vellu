@@ -1372,11 +1372,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     const weekly = rij && rij.weekday != null;
     if (!await showConfirm(weekly
       ? (lang === "nl" ? "Dit is een wekelijkse blokkade — verwijderen stopt hem voor álle komende weken. Doorgaan?" : lang === "es" ? "Este bloqueo es semanal — al quitarlo desaparece para todas las semanas. ¿Continuar?" : "This is a weekly block — removing it stops it for all future weeks. Continue?")
-      : (lang === "nl" ? "Blokkade verwijderen?" : lang === "es" ? "¿Quitar el bloqueo?" : "Remove block?"))) return;
+      : (lang === "nl" ? "Blokkade verwijderen?" : lang === "es" ? "¿Quitar el bloqueo?" : "Remove block?"))) return false;
     const { error } = await supabase.from("staff_day_overrides").delete().eq("id", id);
-    if (error) { toast.show(lang === "nl" ? "Verwijderen mislukt" : lang === "es" ? "Error al eliminar" : "Delete failed", "error"); return; }
+    if (error) { toast.show(lang === "nl" ? "Verwijderen mislukt" : lang === "es" ? "Error al eliminar" : "Delete failed", "error"); return false; }
     setStaffBlocks(prev => prev.filter(b => b.id !== id));
     toast.show(lang === "nl" ? "Blokkade verwijderd" : lang === "es" ? "Bloqueo eliminado" : "Block removed");
+    return true;
   };
 
   // Save an exception day (extra werkdag) for THIS staff member. Immediately
@@ -3917,7 +3918,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           <div onClick={() => { if (!blockSaving) { setBlockModalOpen(false); setBlockEditId(null); } }}
                style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
             <div onClick={e => e.stopPropagation()}
-                 style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", color: c.text }}>
+                 style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", maxHeight: "88dvh", overflowY: "auto", color: c.text }}>
               <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
                 {blockEditId
                   ? (lang === "nl" ? "Blokkade bewerken" : lang === "es" ? "Editar bloqueo" : "Edit block")
@@ -4042,6 +4043,20 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   {lang === "nl" ? "Annuleer" : lang === "es" ? "Cancelar" : "Cancel"}
                 </button>
               </div>
+              {/* Bewerken én weghalen in hetzelfde venster (29-11, zoals de salonapp). */}
+              {blockEditId && (
+                <button type="button" className="btn-ghost" data-block-unblock disabled={blockSaving}
+                  onClick={async () => {
+                    setBlockSaving(true);
+                    const gone = await removeStaffBlock(blockEditId);
+                    setBlockSaving(false);
+                    if (gone) { setBlockModalOpen(false); setBlockEditId(null); }
+                  }}
+                  style={{ width: "100%", marginTop: 10, padding: "11px 14px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.danger, borderColor: `${c.danger}55` }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
+                  {lang === "nl" ? "Deblokkeer" : lang === "es" ? "Desbloquear" : "Unblock"}
+                </button>
+              )}
             </div>
           </div>
         ), document.body)}

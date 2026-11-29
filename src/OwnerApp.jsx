@@ -9336,6 +9336,26 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setBlockModalOpen(true);
   };
 
+  // Een staff_day_overrides-rij weghalen ("Deblokkeer"). Eén plek voor de
+  // knop in het bewerkvenster en de kaart onder de agenda (29-11, TTNB:
+  // "bewerken en weghalen in één keer, niet naar beneden scrollen").
+  // Geeft true terug als de rij weg is.
+  const removeBlockRow = async (b) => {
+    if (!b) return false;
+    const staffName = (salonData.staff || []).find(sm => sm.id === b.staff_id)?.name || "";
+    // "Blokkade", niet "Deblokkade" (= het opheffen); zonder naam
+    // (salonbrede rij) geen "van  " met een gat erin.
+    const vraagNl = b.weekday != null ? "Dit is een wekelijkse blokkade — verwijderen stopt hem voor álle komende weken. Doorgaan?" : staffName ? `Blokkade van ${staffName} verwijderen?` : "Blokkade verwijderen?";
+    const vraagEs = b.weekday != null ? "Este bloqueo es semanal — al quitarlo desaparece para todas las semanas. ¿Continuar?" : staffName ? `¿Quitar el bloqueo de ${staffName}?` : "¿Quitar este bloqueo?";
+    const vraagEn = b.weekday != null ? "This is a weekly block — removing it stops it for all future weeks. Continue?" : staffName ? `Remove ${staffName}'s block?` : "Remove this block?";
+    if (!window.confirm(lang === "nl" ? vraagNl : lang === "es" ? vraagEs : vraagEn)) return false;
+    const { error } = await supabase.from("staff_day_overrides").delete().eq("id", b.id);
+    if (error) { toast.show(lang === "nl" ? "Verwijderen mislukt" : lang === "es" ? "Error al eliminar" : "Delete failed", "error"); return false; }
+    update(d => { d.staff_blocks = (d.staff_blocks || []).filter(x => x.id !== b.id); return d; });
+    toast.show(lang === "nl" ? "Blokkade verwijderd" : lang === "es" ? "Bloqueo eliminado" : "Block removed");
+    return true;
+  };
+
   const saveBlock = async () => {
     if (blockSaving) return;
     const from = blockForm.from;
@@ -12410,6 +12430,28 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 {lang === "nl" ? "Annuleer" : lang === "es" ? "Cancelar" : "Cancel"}
               </button>
             </div>
+            {/* Bewerken én weghalen in hetzelfde venster (29-11): de kaarten
+                onder de dagagenda zijn voor deze blokken weg. */}
+            {blockEditId && (
+              <button type="button" className="btn-ghost" data-block-unblock disabled={blockSaving}
+                onClick={async () => {
+                  const row = (salonData.staff_blocks || []).find(x => x.id === blockEditId);
+                  // Al elders weggehaald (ander toestel, medewerker): venster dicht + melding.
+                  if (!row) {
+                    setBlockModalOpen(false); setBlockEditId(null);
+                    toast.show(lang === "nl" ? "Deze blokkade is al weggehaald" : lang === "es" ? "Este bloqueo ya se quitó" : "This block was already removed");
+                    return;
+                  }
+                  setBlockSaving(true);
+                  const gone = await removeBlockRow(row);
+                  setBlockSaving(false);
+                  if (gone) { setBlockModalOpen(false); setBlockEditId(null); }
+                }}
+                style={{ width: "100%", marginTop: 10, padding: "11px 14px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.danger, borderColor: `${c.danger}55` }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
+                {lang === "nl" ? "Deblokkeer" : lang === "es" ? "Desbloquear" : "Unblock"}
+              </button>
+            )}
           </div>
         </div>
       ), document.body)}
@@ -15247,7 +15289,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 backgroundColor: `${c.text}24`,
                                 backgroundImage: `repeating-linear-gradient(45deg, transparent 0 8px, ${c.text}1f 8px 12px)`,
                                 border: `1px dashed ${c.text}66`,
-                                borderRadius: 6, padding: `${PAD_V}px ${compact ? 7 : 9}px`, overflow: "hidden", zIndex: 1,
+                                // Aantikbare tijdblokken boven een hele-dagblok (dat later in
+                                // de lijst kan staan en anders de tik opvangt); zelfde laag
+                                // als afspraken, die delen de banen.
+                                borderRadius: 6, padding: `${PAD_V}px ${compact ? 7 : 9}px`, overflow: "hidden", zIndex: editable ? 2 : 1,
                                 cursor: editable ? "pointer" : "default",
                                 // De vrije dag van één collega (zonder filter) sluit de
                                 // salon niet: de vrije gaten blijven dan bestaan en
@@ -15893,24 +15938,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 // Salonbrede rijen (staff_id NULL) blijven ook met een
                 // medewerker-chip zichtbaar (O5-05).
                 .filter(b => blockAppliesOn(b, calDate) && (!agendaStaff || !b.staff_id || b.staff_id === agendaStaff))
+                // Dagweergave: een tijdblok staat al gearceerd in de tijdlijn en
+                // opent daar bij een tik "Blokkade bewerken" mét Deblokkeer
+                // (29-11, TTNB). De kaart hier was dan dubbel. Hele-dag- en
+                // dienstblokkades kun je in de tijdlijn niet aantikken: die
+                // kaarten blijven, net als alles in week en maand.
+                .filter(b => !(calViewMode === "day" && b.block_time_start && b.block_time_end && !b.service_id))
                 .map(b => {
                   const isTimeBlock = !!b.block_time_start;
                   const staffName = (salonData.staff || []).find(sm => sm.id === b.staff_id)?.name || "";
                   // Dienst-specifieke blokkade: benoem de dienst in de banner.
                   const svcRow = b.service_id ? (salonData.services || []).find(sv => sv.id === b.service_id) : null;
                   const svcLabel = svcRow ? (lang === "nl" ? (svcRow.name_nl || svcRow.name) : lang === "es" ? (svcRow.name_es || svcRow.name_en || svcRow.name_nl || svcRow.name) : (svcRow.name_en || svcRow.name_nl || svcRow.name)) : null;
-                  const removeBlock = async () => {
-                    // "Blokkade", niet "Deblokkade" (= het opheffen); zonder naam
-                    // (salonbrede rij) geen "van  " met een gat erin.
-                    const vraagNl = b.weekday != null ? "Dit is een wekelijkse blokkade — verwijderen stopt hem voor álle komende weken. Doorgaan?" : staffName ? `Blokkade van ${staffName} verwijderen?` : "Blokkade verwijderen?";
-                    const vraagEs = b.weekday != null ? "Este bloqueo es semanal — al quitarlo desaparece para todas las semanas. ¿Continuar?" : staffName ? `¿Quitar el bloqueo de ${staffName}?` : "¿Quitar este bloqueo?";
-                    const vraagEn = b.weekday != null ? "This is a weekly block — removing it stops it for all future weeks. Continue?" : staffName ? `Remove ${staffName}'s block?` : "Remove this block?";
-                    if (!window.confirm(lang === "nl" ? vraagNl : lang === "es" ? vraagEs : vraagEn)) return;
-                    const { error } = await supabase.from("staff_day_overrides").delete().eq("id", b.id);
-                    if (error) { toast.show(lang === "nl" ? "Verwijderen mislukt" : lang === "es" ? "Error al eliminar" : "Delete failed", "error"); return; }
-                    update(d => { d.staff_blocks = (d.staff_blocks || []).filter(x => x.id !== b.id); return d; });
-                    toast.show(lang === "nl" ? "Blokkade verwijderd" : lang === "es" ? "Bloqueo eliminado" : "Block removed");
-                  };
+                  const removeBlock = () => removeBlockRow(b);
                   return (
                     <div key={b.id} style={{ marginBottom: 12, padding: "12px 14px", background: `${c.danger}0f`, border: `1px solid ${c.danger}44`, borderRadius: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, borderRadius: "50%", background: `${c.danger}22`, flexShrink: 0 }}>
