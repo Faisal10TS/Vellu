@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-11-2026 (avond): de andere klantmails kregen dezelfde opmaak als de
+    // bevestigingsmail.
+    id: "2026-11-29c",
+    date: "2026-11-29",
+    title: { nl: "Alle klantmails in dezelfde stijl", en: "All client emails in the same style", es: "Todos los correos a clientes con el mismo estilo" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Ook de andere mails aan je klant hebben nu de nieuwe opmaak met icoontjes in jouw salonkleur: betaalverzoek en herinnering om te betalen, gewijzigde en geannuleerde afspraak, terugbetaling, factuur, afspraakherinnering en de wachtlijstmails. Bij een annulering staat er een knop om opnieuw bij jou te boeken. Ook deze mails passen zich aan als de telefoon van je klant in donkere modus staat.",
+          en: "Your other emails to clients now have the new look too, with icons in your salon colour: payment request and payment reminder, changed and cancelled appointment, refund, invoice, appointment reminder and the waitlist emails. A cancellation email has a button to book with you again. These emails also adapt when your client's phone is in dark mode.",
+          es: "Los demás correos a tus clientes también tienen ahora el nuevo diseño, con iconos en el color de tu salón: solicitud y recordatorio de pago, cita modificada y cancelada, reembolso, factura, recordatorio de cita y los correos de la lista de espera. El correo de cancelación tiene un botón para volver a reservar contigo. Estos correos también se adaptan cuando el teléfono de tu cliente está en modo oscuro.",
+        },
+      },
+    ],
+  },
+  {
     // 29-11-2026 (later die dag): de bevestigingsmail kreeg de opmaak van het
     // scherm na het boeken.
     id: "2026-11-29b",

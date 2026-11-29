@@ -9,8 +9,10 @@
 // werd daar donker met een donker icoon erop.
 //
 // GEBRUIK   /api/email-icon?n=<icoon>&c=<rrggbb>&m=light|dark
-//   n: calendar | scissors | mappin | tag | check | calbtn
-//      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen)
+//   n: calendar | scissors | mappin | tag | clock | check | calbtn
+//      | hclock | hx | hrefresh | hreceipt | hbell
+//      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen;
+//       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
 //   m: light = lichte tegel + donker accent, dark = donkere tegel + licht accent
 // Alles is deterministisch per URL: een jaar cachen op de CDN van Vercel, dus
@@ -58,6 +60,15 @@ const ICONS = {
   // M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z + punt
   tag: [[[20.59, 13.41], [13.42, 20.58], ...arcTo([13.42, 20.58], 2, 0, 1, [10.59, 20.58], 10).slice(1), [2, 12], [2, 2], [12, 2], [20.59, 10.59], ...arcTo([20.59, 10.59], 2, 0, 1, [20.59, 13.41], 10).slice(1)], [[7, 7], [7.01, 7]]],
   check: [[[20, 6], [9, 17], [4, 12]]],
+  // Vanaf 29-11 ook voor de andere klantmails (feather-lijnen, zelfde dikte).
+  clock: [circle(12, 12, 10), [[12, 6], [12, 12], [16, 14]]],
+  x: [[[18, 6], [6, 18]], [[6, 6], [18, 18]]],
+  // rotate-cw: polyline 23 4 23 10 17 10 + M20.49 15a9 9 0 1 1-2.12-9.36L23 10
+  refresh: [[[23, 4], [23, 10], [17, 10]], [...arcTo([20.49, 15], 9, 1, 1, [18.37, 5.64], 48), [23, 10]]],
+  // file-text
+  receipt: [[[14, 2], [6, 2], ...arcTo([6, 2], 2, 0, 0, [4, 4], 10).slice(1), [4, 20], ...arcTo([4, 20], 2, 0, 0, [6, 22], 10).slice(1), [18, 22], ...arcTo([18, 22], 2, 0, 0, [20, 20], 10).slice(1), [20, 8], [14, 2]], [[14, 2], [14, 8], [20, 8]], [[16, 13], [8, 13]], [[16, 17], [8, 17]], [[10, 9], [8, 9]]],
+  // M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 + M13.73 21a2 2 0 0 1-3.46 0
+  bell: [[...arcTo([18, 8], 6, 0, 0, [6, 8], 32), ...cubic([6, 8], [6, 15], [3, 17], [3, 17]).slice(1), [21, 17], ...cubic([21, 17], [21, 17], [18, 15], [18, 8]).slice(1)], arcTo([13.73, 21], 2, 0, 1, [10.27, 21], 12)],
 };
 const SEGS = {};
 for (const [k, lines] of Object.entries(ICONS)) {
@@ -114,6 +125,13 @@ const SPEC = {
   tag: { size: 120, icon: "tag", iconPx: 56, tile: "rrect" },
   check: { size: 224, icon: "check", iconPx: 104, tile: "circle" },
   calbtn: { size: 52, icon: "calendar", iconPx: 52, tile: null },
+  clock: { size: 120, icon: "clock", iconPx: 56, tile: "rrect" },
+  // Grote ronde iconen bovenaan een mail (zoals het vinkje van de bevestiging).
+  hclock: { size: 224, icon: "clock", iconPx: 96, tile: "circle" },
+  hx: { size: 224, icon: "x", iconPx: 96, tile: "circle" },
+  hrefresh: { size: 224, icon: "refresh", iconPx: 96, tile: "circle" },
+  hreceipt: { size: 224, icon: "receipt", iconPx: 96, tile: "circle" },
+  hbell: { size: 224, icon: "bell", iconPx: 96, tile: "circle" },
 };
 export function render(name, accentHex, mode) {
   const sp = SPEC[name];
