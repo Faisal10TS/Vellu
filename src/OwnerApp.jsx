@@ -15025,9 +15025,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               {/* Top toolbar — view toggle (left) + period navigator (right).
                   Dagweergave (16-09, mockup akkoord): alleen het segment; datumregel,
                   weekstrook en knoppen staan in de dagkop eronder. */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", ...(isMobile ? { width: "100%" } : {}) }}>
-                  <div data-cal-segment style={{ display: "flex", gap: 4, padding: 3, background: c.inputBg, borderRadius: 8, border: `1px solid ${c.inputBorder}`, ...(isMobile ? { flex: 1 } : {}) }}>
+              {/* Telefoon (30-11, wens TTNB): drie vaste rijen i.p.v. losse
+                  knoppen die wisselend omsloegen. 1) Dag/Week/Maand/Jaar over de
+                  volle breedte, 2) Blokkeer tijd + Blokkeer behandeling naast
+                  elkaar, 3) de periode met pijlen gecentreerd. Desktop ongewijzigd. */}
+              <div data-cal-toolbar style={{ display: "flex", justifyContent: "space-between", alignItems: isMobile ? "stretch" : "center", gap: isMobile ? 10 : 12, marginBottom: 14, flexWrap: "wrap", ...(isMobile ? { flexDirection: "column" } : {}) }}>
+                <div style={isMobile ? { display: "flex", flexDirection: "column", gap: 8, width: "100%" } : { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <div data-cal-segment style={{ display: "flex", gap: 4, padding: 3, background: c.inputBg, borderRadius: 8, border: `1px solid ${c.inputBorder}`, ...(isMobile ? { width: "100%", boxSizing: "border-box" } : {}) }}>
                     {["day", "week", "month", "year"].map(mode => (
                       <div key={mode} onClick={() => { setCalViewMode(mode); setCalWeekOffset(0); if (mode === "day") setCalDate(todayStr); }} style={{
                         padding: isMobile ? "7px 6px" : "6px 14px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 600, ...(isMobile ? { flex: 1, textAlign: "center" } : {}),
@@ -15037,21 +15041,23 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       }}>{mode === "day" ? (lang === "nl" ? "Dag" : lang === "es" ? "Día" : "Day") : mode === "week" ? t.weekView : mode === "month" ? t.monthView : t.yearView}</div>
                     ))}
                   </div>
-                  {calViewMode !== "day" && (<>
+                  {calViewMode !== "day" && (
+                  <div data-cal-block-actions style={isMobile ? { display: "grid", gridTemplateColumns: (salonData.services || []).length > 0 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 8 } : { display: "contents" }}>
                   {/* Block-time / block-day button. Opens a quick modal that
                       writes to profile.day_overrides straight away — no need
                       to bounce to the Planning settings screen. */}
                   <button
                     onClick={() => openBlockModal()}
                     style={{
-                      padding: "8px 14px", borderRadius: 8, cursor: "pointer",
-                      fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase",
+                      padding: isMobile ? "9px 6px" : "8px 14px", borderRadius: 8, cursor: "pointer",
+                      fontSize: 10, fontWeight: 600, letterSpacing: isMobile ? "0.04em" : "0.06em", textTransform: "uppercase",
                       // Neutraal (restyle 16-09): blokkeren is plannen, niet wissen —
                       // rood hoort bij annuleren/verwijderen.
                       background: c.bgCard, color: c.textSub,
                       border: `1px solid ${c.inputBorder}`,
                       display: "inline-flex", alignItems: "center", gap: 6,
                       fontFamily: "'Jost', sans-serif",
+                      ...(isMobile ? { justifyContent: "center", width: "100%", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : {}),
                     }}
                     title={lang === "nl" ? "Blokkeer een tijd of dag" : lang === "es" ? "Bloquear una hora o un día" : "Block a time or day"}
                   >
@@ -15065,14 +15071,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <button
                     onClick={() => openBlockModal({ mode: "day", variant: "service" })}
                     style={{
-                      padding: "8px 14px", borderRadius: 8, cursor: "pointer",
-                      fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase",
+                      padding: isMobile ? "9px 6px" : "8px 14px", borderRadius: 8, cursor: "pointer",
+                      fontSize: 10, fontWeight: 600, letterSpacing: isMobile ? "0.04em" : "0.06em", textTransform: "uppercase",
                       // Neutraal (restyle 16-09): blokkeren is plannen, niet wissen —
                       // rood hoort bij annuleren/verwijderen.
                       background: c.bgCard, color: c.textSub,
                       border: `1px solid ${c.inputBorder}`,
                       display: "inline-flex", alignItems: "center", gap: 6,
                       fontFamily: "'Jost', sans-serif",
+                      ...(isMobile ? { justifyContent: "center", width: "100%", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : {}),
                     }}
                     title={lang === "nl" ? "Blokkeer één behandeling op een dag (evt. wekelijks) voor een medewerker of de hele salon" : lang === "es" ? "Bloquear un tratamiento en un día (o cada semana) para un miembro o todo el salón" : "Block one treatment on a day (optionally weekly) for a staff member or the whole salon"}
                   >
@@ -15080,10 +15087,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {lang === "nl" ? "Blokkeer behandeling" : lang === "es" ? "Bloquear tratamiento" : "Block treatment"}
                   </button>
                   )}
-                  </>)}
+                  </div>
+                  )}
                 </div>
                 {calViewMode !== "day" && (
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div data-cal-period style={isMobile ? { display: "grid", gridTemplateColumns: "36px minmax(0, 1fr) 36px", gap: 8, alignItems: "center", width: "100%" } : { display: "flex", gap: 8, alignItems: "center" }}>
                   {/* Prev/next either shift calWeekOffset (week/month/year)
                       or hop the day by ±1 for the day view — reduces two
                       state variables into one intuitive navigator. */}
@@ -15099,6 +15107,32 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     };
                     const isTodayInDay = calViewMode === "day" && calDate === todayStr;
                     const showBackToToday = calViewMode === "day" ? !isTodayInDay : calWeekOffset !== 0;
+                    const prevBtn = (
+                      <div onClick={() => shift(-1)} role="button" tabIndex={0} aria-label={lang === "nl" ? "Vorige" : lang === "es" ? "Anterior" : "Previous"} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shift(-1); } }} style={{ width: 36, height: 36, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", border: `1px solid ${c.inputBorder}`, color: c.textSub, background: c.bgCard, transition: "all 0.2s" }}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+                      </div>
+                    );
+                    const nextBtn = (
+                      <div onClick={() => shift(1)} role="button" tabIndex={0} aria-label={lang === "nl" ? "Volgende" : lang === "es" ? "Siguiente" : "Next"} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shift(1); } }} style={{ width: 36, height: 36, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", border: `1px solid ${c.inputBorder}`, color: c.textSub, background: c.bgCard, transition: "all 0.2s" }}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+                      </div>
+                    );
+                    // Telefoon: pijlen aan de randen, periode precies in het midden;
+                    // "Terug naar vandaag" als klein linkje eronder (zoals de dagkop),
+                    // zodat het de periode niet uit het midden duwt.
+                    if (isMobile) return (
+                      <>
+                        {prevBtn}
+                        <div style={{ textAlign: "center", minWidth: 0 }}>
+                          <div data-cal-period-label style={{ fontSize: 13, fontWeight: 500, color: c.text, textTransform: "capitalize", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{periodLabel}</div>
+                          {showBackToToday && (
+                            <span role="button" tabIndex={0} onClick={() => { setCalWeekOffset(0); setCalDate(todayStr); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCalWeekOffset(0); setCalDate(todayStr); } }}
+                              style={{ display: "inline-block", marginTop: 3, cursor: "pointer", color: `color-mix(in srgb, ${accent} 45%, ${c.text})`, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", fontSize: 9 }}>{t.backToToday}</span>
+                          )}
+                        </div>
+                        {nextBtn}
+                      </>
+                    );
                     return (
                       <>
                         {showBackToToday && (

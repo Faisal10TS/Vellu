@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026 (avond, later): agendabalk op de telefoon in drie vaste rijen
+    // (TTNB: weergaven op één rij, blokkeerknoppen naast elkaar, periode centraal).
+    id: "2026-11-30f",
+    date: "2026-11-30",
+    title: { nl: "Een rustigere agendabalk op je telefoon", en: "A tidier calendar bar on your phone", es: "Una barra de agenda más ordenada en tu móvil" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Bovenaan je Agenda staan Dag, Week, Maand en Jaar nu op één rij, Blokkeer tijd en Blokkeer behandeling naast elkaar, en de week of maand netjes in het midden tussen de pijlen.",
+          en: "At the top of your Calendar, Day, Week, Month and Year now sit on one row, Block time and Block treatment side by side, and the week or month neatly centred between the arrows.",
+          es: "Arriba en tu Agenda, Día, Semana, Mes y Año ahora están en una fila, Bloquear hora y Bloquear tratamiento uno al lado del otro, y la semana o el mes bien centrados entre las flechas.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026 (avond): weekweergave als tijdrooster (TTNB, Esther: "Mane un
     // day agenda pero e day agenda pone den week"). Geen gestapelde blokkades
     // en geen "+3" meer; op de telefoon veeg je opzij door de week.
