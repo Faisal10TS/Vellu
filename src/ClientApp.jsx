@@ -4341,13 +4341,17 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         </div>
                       </div>
                       <div className="profile-team-card-foot">
+                        {/* Salon kan de chips uitzetten (Instellingen > Team, 30-11-2026);
+                            de lege rij blijft staan zodat Boek rechts blijft. */}
                         <div className="profile-team-chips">
-                          {chips.map(s => (
-                            <span key={s.id} className="profile-service-duration-pill">{svcLabel(s)}</span>
-                          ))}
-                          {rest > 0 && (
-                            <span className="profile-service-duration-pill more" title={memberServices.slice(3).map(svcLabel).join(" · ")}>+{rest}</span>
-                          )}
+                          {initialSalon.show_staff_services_on_booking !== false && <>
+                            {chips.map(s => (
+                              <span key={s.id} className="profile-service-duration-pill">{svcLabel(s)}</span>
+                            ))}
+                            {rest > 0 && (
+                              <span className="profile-service-duration-pill more" title={memberServices.slice(3).map(svcLabel).join(" · ")}>+{rest}</span>
+                            )}
+                          </>}
                         </div>
                         {/* Boeken vanaf haar kaart: met haar als stylist (enterBooking(service, staff)). */}
                         <button type="button" className="profile-service-book-btn" onClick={() => enterBooking(null, member)}>{t.book}</button>
@@ -4788,7 +4792,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   </div>
                 </div>
                 {m.bio && <div className="profile-team-modal-bio" data-team-modal-bio>{m.bio}</div>}
-                {mServices.length > 0 && (
+                {initialSalon.show_staff_services_on_booking !== false && mServices.length > 0 && (
                   <div className="profile-team-modal-chips">
                     {mServices.map(s => <span key={s.id} className="profile-service-duration-pill">{lbl(s)}</span>)}
                   </div>

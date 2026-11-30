@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026 (avond): diensten per teamlid op de boekingspagina aan/uit
+    // (TTNB: "some people dont find it pretty").
+    id: "2026-11-30g",
+    date: "2026-11-30",
+    title: { nl: "Diensten per teamlid tonen of verbergen", en: "Show or hide each team member's services", es: "Mostrar u ocultar los servicios de cada miembro" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Op je boekingspagina staan onder elk teamlid de behandelingen die zij doet. Liever een rustiger teamoverzicht? Zet het uit bij Instellingen → Team → Toon diensten per teamlid. Boeken werkt hetzelfde.",
+          en: "Your booking page lists the treatments each team member does. Prefer a cleaner team section? Turn it off in Settings → Team → Show each team member's services. Booking works the same.",
+          es: "Tu página de reservas muestra los tratamientos que hace cada miembro del equipo. ¿Prefieres una sección de equipo más limpia? Desactívalo en Ajustes → Equipo → Mostrar los servicios de cada miembro. Reservar funciona igual.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026 (avond, later): agendabalk op de telefoon in drie vaste rijen
     // (TTNB: weergaven op één rij, blokkeerknoppen naast elkaar, periode centraal).
     id: "2026-11-30f",

@@ -7244,6 +7244,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           staff_exceptions: (staffBlocksData || []).filter(r => r.kind === "exception"),
           account_type: data.account_type || "joint",
           show_owner_on_booking: data.show_owner_on_booking || false,
+          show_staff_services_on_booking: data.show_staff_services_on_booking !== false,
           // Opt-out: visible in the landing-page salon finder unless
           // explicitly switched off (DB default is true).
           directory_visible: data.directory_visible !== false,
@@ -20976,6 +20977,39 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       }}
                       style={{ width: 36, height: 20, borderRadius: 10, background: salonData.show_owner_on_booking ? accent : c.inputBorder, cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
                       <div style={{ width: 16, height: 16, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: salonData.show_owner_on_booking ? 18 : 2, transition: "left 0.2s" }} />
+                    </div>
+                  </div>
+                )}
+                {/* Diensten per teamlid op de boekingspagina (30-11-2026, TTNB:
+                    "some people dont find it pretty"). Alleen weergave: de
+                    chips op de teamkaart en in het stylistvenster. Wie welke
+                    dienst doet blijft gelden bij het boeken. */}
+                {(salonData.staff || []).length > 0 && (
+                  <div data-toggle-staff-services style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: 12 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: c.text, marginBottom: 3 }}>
+                        {lang === "nl" ? "Toon diensten per teamlid" : lang === "es" ? "Mostrar los servicios de cada miembro" : "Show each team member's services"}
+                      </div>
+                      <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>
+                        {lang === "nl"
+                          ? "Klanten zien op je boekingspagina onder elk teamlid welke behandelingen zij doet. Zet uit voor een rustiger teamoverzicht; boeken werkt hetzelfde."
+                          : lang === "es"
+                          ? "En tu página de reservas, los clientes ven qué tratamientos hace cada miembro del equipo. Desactívalo para una sección de equipo más limpia; reservar funciona igual."
+                          : "On your booking page, clients see which treatments each team member does. Turn it off for a cleaner team section; booking works the same."}
+                      </div>
+                    </div>
+                    <div
+                      role="switch" aria-checked={salonData.show_staff_services_on_booking !== false} tabIndex={0}
+                      aria-label={lang === "nl" ? "Toon diensten per teamlid" : lang === "es" ? "Mostrar los servicios de cada miembro" : "Show each team member's services"}
+                      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                      onClick={async () => {
+                        const next = salonData.show_staff_services_on_booking === false;
+                        const { error } = await supabase.from("profiles").update({ show_staff_services_on_booking: next }).eq("id", salonData.owner_id);
+                        if (error) { toast.show(t.somethingWrong, "error"); return; }
+                        update(d => { d.show_staff_services_on_booking = next; return d; });
+                      }}
+                      style={{ width: 36, height: 20, borderRadius: 10, background: salonData.show_staff_services_on_booking !== false ? accent : c.inputBorder, cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+                      <div style={{ width: 16, height: 16, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: salonData.show_staff_services_on_booking !== false ? 18 : 2, transition: "left 0.2s" }} />
                     </div>
                   </div>
                 )}

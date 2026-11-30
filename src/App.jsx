@@ -924,6 +924,9 @@ function SalonRoute({ lang, setLang }) {
         cancel_deadline_hours: data.cancel_deadline_hours ?? 0,
         slot_interval_minutes: data.slot_interval_minutes || 30,
         show_owner_on_booking: !!data.show_owner_on_booking,
+        // Diensten-chips per teamlid (teamkaart + venster). Standaard aan;
+        // ontbreekt de kolom nog, dan ook aan (30-11-2026).
+        show_staff_services_on_booking: data.show_staff_services_on_booking !== false,
         booking_policy: data.booking_policy || "",
         booking_policy_en: data.booking_policy_en || "",
         booking_policy_es: data.booking_policy_es || "",
