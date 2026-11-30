@@ -14,6 +14,32 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026 (avond): extra's kopiëren naar andere diensten (TTB: "copy and
+    // paste the time the name and the price so i dont have to do it over and
+    // over") + rustiger dienstkaarten en extra's-rijen.
+    id: "2026-11-30c",
+    date: "2026-11-30",
+    title: { nl: "Extra's in één keer kopiëren", en: "Copy extras in one go", es: "Copia extras de una vez" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Dezelfde extra's bij meerdere diensten? Open een dienst bij Diensten, ga naar Extra's en tik op Kopieer naar andere diensten. Kies welke extra's en naar welke diensten (of een hele categorie): naam, prijs en tijd gaan mee, en wat er al staat wordt overgeslagen.",
+          en: "Same extras on several services? Open a service in Services, go to Extras and tap Copy to other services. Pick which extras and which services (or a whole category): name, price and time come along, and anything already there is skipped.",
+          es: "¿Los mismos extras en varios servicios? Abre un servicio en Servicios, ve a Extras y toca Copiar a otros servicios. Elige qué extras y a qué servicios (o una categoría entera): nombre, precio y tiempo se copian, y lo que ya existe se omite.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Diensten en extra's staan op de telefoon strakker: de naam krijgt de volle breedte, de prijs staat eronder en extra's nemen minder ruimte in.",
+          en: "Services and extras look tidier on your phone: the name gets the full width, the price sits underneath and extras take up less space.",
+          es: "Los servicios y extras se ven más ordenados en el móvil: el nombre ocupa todo el ancho, el precio va debajo y los extras ocupan menos espacio.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026 (later): icoon per dienst (TTB: "every salon can add their
     // own ... or none at all, only text"). services.icon.
     id: "2026-11-30b",

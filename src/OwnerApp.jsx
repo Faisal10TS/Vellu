@@ -2352,6 +2352,169 @@ function ExtraAdder({ serviceId, lang, t, accent, onAdd, nextPosition = 0, cur =
   );
 }
 
+// ─── EXTRA'S KOPIËREN NAAR ANDERE DIENSTEN (30-11) ──────────
+// "Ik wil deze extra's onder elke dienst zonder ze steeds opnieuw in te
+// typen" (TTB). Kies welke extra's en naar welke diensten; per doeldienst
+// slaan we extra's over die daar al met dezelfde naam staan, zodat twee
+// keer kopiëren geen dubbele rijen geeft. Naam (3 talen), prijs, tijd,
+// "aantal kiezen" en de uitgesloten medewerkers gaan mee.
+const extraNaamSleutel = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const extraHeeftNaam = (lijst, ex) => {
+  const keys = [ex.name_nl, ex.name_en, ex.name_es].map(extraNaamSleutel).filter(Boolean);
+  return (lijst || []).some(y => [y.name_nl, y.name_en, y.name_es].map(extraNaamSleutel).some(k => k && keys.includes(k)));
+};
+function CopyExtrasModal({ source, services, categories, lang, accent, cur, onClose, onCopied }) {
+  const { colors: c } = useTheme();
+  const toast = useToast();
+  const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const nm = (o) => (lang === "nl" ? o.name_nl : lang === "es" ? (o.name_es || o.name_en || o.name_nl) : (o.name_en || o.name_nl)) || "";
+  const bronExtras = source.extras || [];
+  const [kies, setKies] = useState(() => bronExtras.map(e => e.id));
+  const [doel, setDoel] = useState([]);
+  const [bezig, setBezig] = useState(false);
+  const gekozen = bronExtras.filter(e => kies.includes(e.id));
+  const anderen = (services || []).filter(sv => sv.id !== source.id);
+  // Zelfde volgorde als de dienstenlijst: per categorie, dan zonder categorie.
+  const groepen = [
+    ...(categories || []).map(cat => ({ key: cat.id, label: nm(cat), items: anderen.filter(sv => sv.category_id === cat.id) })),
+    { key: "_", label: L("Zonder categorie", "Uncategorised", "Sin categoría"), items: anderen.filter(sv => !sv.category_id || !(categories || []).some(cat => cat.id === sv.category_id)) },
+  ].filter(g => g.items.length > 0);
+  const nieuwVoor = (sv) => gekozen.filter(ex => !extraHeeftNaam(sv.extras, ex));
+  const toggle = (lijst, set, id) => set(lijst.includes(id) ? lijst.filter(x => x !== id) : [...lijst, id]);
+  const alles = anderen.length > 0 && anderen.every(sv => doel.includes(sv.id));
+  const totaalNieuw = anderen.filter(sv => doel.includes(sv.id)).reduce((n, sv) => n + nieuwVoor(sv).length, 0);
+
+  const kopieer = async () => {
+    if (bezig || totaalNieuw === 0) return;
+    setBezig(true);
+    try {
+      const plan = anderen.filter(sv => doel.includes(sv.id)).map(sv => {
+        const start = (sv.extras || []).reduce((m, x) => Math.max(m, x.position ?? -1), -1) + 1;
+        return { sv, rows: nieuwVoor(sv).map((ex, i) => ({ ex, row: {
+          service_id: sv.id, name_nl: ex.name_nl, name_en: ex.name_en || null, name_es: ex.name_es || null,
+          price: ex.price, duration: ex.duration ?? null, per_unit: !!ex.per_unit, max_quantity: ex.max_quantity || 10, position: start + i,
+        } })) };
+      }).filter(p => p.rows.length > 0);
+      const alleRijen = plan.flatMap(p => p.rows);
+      const { data, error } = await supabase.from("service_extras").insert(alleRijen.map(r => r.row)).select();
+      if (error || !data || data.length !== alleRijen.length) { toast.show(L("Kopiëren mislukt", "Copy failed", "Error al copiar"), "error"); return; }
+      // Insert geeft de rijen in dezelfde volgorde terug; koppel bron-extra aan nieuwe rij
+      // via (dienst, positie) zodat de uitsluitingen bij de juiste extra komen.
+      const nieuwOf = (sid, pos) => data.find(d => d.service_id === sid && d.position === pos);
+      const excl = alleRijen.flatMap(r => (r.ex.excluded_staff_ids || []).map(staff_id => ({ staff_id, extra_id: nieuwOf(r.row.service_id, r.row.position)?.id }))).filter(x => x.extra_id);
+      let exclOk = true;
+      if (excl.length > 0) {
+        const { error: e2 } = await supabase.from("staff_extra_exclusions").insert(excl);
+        if (e2) exclOk = false;
+      }
+      const perDienst = {};
+      alleRijen.forEach(r => {
+        const d = nieuwOf(r.row.service_id, r.row.position);
+        if (!d) return;
+        (perDienst[r.row.service_id] ||= []).push({ ...d, excluded_staff_ids: exclOk ? (r.ex.excluded_staff_ids || []) : [] });
+      });
+      onCopied(perDienst);
+      const nDiensten = Object.keys(perDienst).length;
+      toast.show(L(`${data.length} extra's toegevoegd aan ${nDiensten} ${nDiensten === 1 ? "dienst" : "diensten"}`, `${data.length} extras added to ${nDiensten} ${nDiensten === 1 ? "service" : "services"}`, `${data.length} extras añadidos a ${nDiensten} ${nDiensten === 1 ? "servicio" : "servicios"}`));
+      if (!exclOk) toast.show(L("Wie de extra's niet doet, is niet overgenomen; zet dat per extra opnieuw.", "Who doesn't do the extras wasn't copied; set it per extra again.", "Quién no hace los extras no se copió; ajústalo por extra."), "error");
+      onClose();
+    } finally { setBezig(false); }
+  };
+
+  const vak = (aan) => (
+    <span aria-hidden="true" style={{ width: 18, height: 18, borderRadius: 6, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: `1.5px solid ${aan ? accent : c.inputBorder}`, background: aan ? accent : "transparent", color: c.btnOnDark }}>
+      {aan && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+    </span>
+  );
+  const rij = { display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 8, cursor: "pointer", width: "100%", background: "transparent", border: "none", textAlign: "left", fontFamily: "'Jost',sans-serif", color: c.text };
+  const kop = { fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, fontWeight: 600 };
+
+  return createPortal((
+    <div onClick={() => { if (!bezig) onClose(); }}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+      <div data-copy-extras onClick={e => e.stopPropagation()}
+        style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 20, maxWidth: 480, width: "100%", maxHeight: "88dvh", overflowY: "auto", color: c.text }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
+          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>{L("Extra's kopiëren", "Copy extras", "Copiar extras")}</div>
+          <button type="button" disabled={bezig} onClick={onClose} aria-label={L("Sluiten", "Close", "Cerrar")}
+            style={{ background: "transparent", border: `1px solid ${c.border}`, borderRadius: 8, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: c.textSub, flexShrink: 0, padding: 0 }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+          </button>
+        </div>
+        <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16, lineHeight: 1.5 }}>
+          {L(`Van "${nm(source)}" naar andere diensten. Naam, prijs en tijd gaan mee. Een extra die er al staat, slaan we over.`,
+             `From "${nm(source)}" to other services. Name, price and time come along. An extra that's already there is skipped.`,
+             `De "${nm(source)}" a otros servicios. Se copian nombre, precio y tiempo. Un extra que ya existe se omite.`)}
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+          <div style={kop}>{L("Welke extra's", "Which extras", "Qué extras")}</div>
+          <button type="button" onClick={() => setKies(kies.length === bronExtras.length ? [] : bronExtras.map(e => e.id))}
+            style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "'Jost',sans-serif" }}>
+            {kies.length === bronExtras.length ? L("Niets", "None", "Ninguno") : L("Alles", "All", "Todos")}
+          </button>
+        </div>
+        <div style={{ border: `1px solid ${c.border}`, borderRadius: 12, padding: 4, marginBottom: 16 }}>
+          {bronExtras.map(ex => (
+            <button type="button" key={ex.id} onClick={() => toggle(kies, setKies, ex.id)} style={rij}>
+              {vak(kies.includes(ex.id))}
+              <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{nm(ex)}</span>
+              <span style={{ fontSize: 11, color: c.textMuted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+                {(parseInt(ex.duration) || 0) > 0 ? `+${parseInt(ex.duration)} min · ` : ""}+{fmtAmt(cur, parseFloat(ex.price))}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+          <div style={kop}>{L("Naar welke diensten", "To which services", "A qué servicios")}</div>
+          <button type="button" onClick={() => setDoel(alles ? [] : anderen.map(sv => sv.id))}
+            style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "'Jost',sans-serif" }}>
+            {alles ? L("Niets", "None", "Ninguno") : L("Alle diensten", "All services", "Todos los servicios")}
+          </button>
+        </div>
+        <div style={{ border: `1px solid ${c.border}`, borderRadius: 12, padding: 4, marginBottom: 18 }}>
+          {groepen.map(g => {
+            const ids = g.items.map(sv => sv.id);
+            const heleGroep = ids.every(id => doel.includes(id));
+            return (
+              <div key={g.key} style={{ padding: "4px 0" }}>
+                {groepen.length > 1 && (
+                  <button type="button" onClick={() => setDoel(heleGroep ? doel.filter(id => !ids.includes(id)) : [...new Set([...doel, ...ids])])}
+                    style={{ ...rij, padding: "6px 10px", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", fontWeight: 600, color: c.textLabel }}>
+                    {vak(heleGroep)}<span style={{ flex: 1, minWidth: 0 }}>{g.label}</span>
+                  </button>
+                )}
+                {g.items.map(sv => {
+                  const n = nieuwVoor(sv).length;
+                  return (
+                    <button type="button" key={sv.id} onClick={() => toggle(doel, setDoel, sv.id)} style={{ ...rij, paddingLeft: groepen.length > 1 ? 22 : 10 }}>
+                      {vak(doel.includes(sv.id))}
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{nm(sv)}</span>
+                      {gekozen.length > 0 && n === 0 && <span style={{ fontSize: 10, color: c.textMuted, flexShrink: 0 }}>{L("heeft ze al", "already has them", "ya los tiene")}</span>}
+                      {gekozen.length > 0 && n > 0 && n < gekozen.length && <span style={{ fontSize: 10, color: c.textMuted, flexShrink: 0 }}>{L(`${n} nieuw`, `${n} new`, `${n} nuevos`)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn-primary" disabled={bezig || totaalNieuw === 0} onClick={kopieer} style={{ flex: 1, opacity: totaalNieuw === 0 ? 0.5 : 1 }}>
+            {bezig ? L("Bezig…", "Copying…", "Copiando…")
+              : totaalNieuw === 0 && gekozen.length > 0 && doel.length > 0 ? L("Niets nieuws om te kopiëren", "Nothing new to copy", "Nada nuevo que copiar")
+              : totaalNieuw === 0 ? L("Kies extra's en diensten", "Pick extras and services", "Elige extras y servicios")
+              : L(`Kopieer (${totaalNieuw})`, `Copy (${totaalNieuw})`, `Copiar (${totaalNieuw})`)}
+          </button>
+          <button className="btn-ghost" disabled={bezig} onClick={onClose} style={{ padding: "0 18px" }}>{L("Annuleer", "Cancel", "Cancelar")}</button>
+        </div>
+      </div>
+    </div>
+  ), document.body);
+}
+
 // ─── STAFF ADDER ────────────────────────────────────────────
 // `accountType`: optioneel ("team" | "joint"); zonder prop leest hij het type
 // van het opgeslagen profiel. Alleen bij een teamaccount gaat er na het
@@ -6781,6 +6944,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [editingVariant, setEditingVariant] = useState(null);
   const [editVariantForm, setEditVariantForm] = useState({ name_nl: "", name_en: "", price: "", duration: "", description_nl: "", description_en: "", per_unit: false });
   const [editingExtra, setEditingExtra] = useState(null);
+  const [copyExtrasFrom, setCopyExtrasFrom] = useState(null); // dienst-id: extra's kopiëren naar andere diensten
   const [editExtraForm, setEditExtraForm] = useState({ name_nl: "", name_en: "", price: "", duration: "", per_unit: false });
   const [settingsTab, setSettingsTab] = useState("salon");
   // Plan gating: ONLY the paid Starter plan is limited. Trials and comped
@@ -12311,7 +12475,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       {/* Chatknop weg zolang de rondleiding of "Wat is er nieuw" open is — hij
           zweefde anders over de feedbackregel van dat venster (Faisal, 07-09). */}
       {/* Niet tijdens het prijslijstvenster: de chatknop lag dan over "Voeg … toe". */}
-      {!tourOpen && !whatsNew && !showPriceImport && !showApptImport && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
+      {!tourOpen && !whatsNew && !showPriceImport && !showApptImport && !copyExtrasFrom && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
 
       {showApptImport && (
         <AfsprakenImport
@@ -12358,6 +12522,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           c={c}
           accent={accent}
           onClose={() => setQrOpen(false)}
+        />
+      )}
+      {copyExtrasFrom && (salonData.services || []).some(sv => sv.id === copyExtrasFrom) && (
+        <CopyExtrasModal
+          source={salonData.services.find(sv => sv.id === copyExtrasFrom)}
+          services={salonData.services} categories={salonData.categories}
+          lang={lang} accent={accent} cur={cur}
+          onClose={() => setCopyExtrasFrom(null)}
+          onCopied={(perDienst) => update(d => { d.services = d.services.map(sv => perDienst[sv.id] ? { ...sv, extras: [...(sv.extras || []), ...perDienst[sv.id]] } : sv); return d; })}
         />
       )}
       {/* Quick-block modal — same fields as the Planning tab's blocker but
@@ -19327,62 +19500,86 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               {!heroPhoto && <ServiceIcon name={svcIconKey} size={20} color={accent} />}
                             </div>
                             )}
-                            {/* Name + meta */}
+                            {/* Name + meta (30-11 opgeruimd): naam mag twee regels, op de
+                                telefoon staat de prijs onder de naam in plaats van rechts
+                                (dat drukte de naamkolom zo smal dat elk stukje meta op een
+                                eigen regel viel), en de meta is één doorlopende regel. */}
                             <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ fontSize: 14, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)}</div>
-                              <div style={{ fontSize: 11, color: c.textMuted, marginTop: 3, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                                {/* Zonder dit label lijkt een verborgen dienst gewoon
-                                    "aan" — het oogje alleen is te makkelijk te missen. */}
-                                {s.visible === false && (
-                                  <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 6, border: `1px solid ${c.border}`, color: c.textMuted }}>
-                                    {lang === "nl" ? "Verborgen" : lang === "es" ? "Oculto" : "Hidden"}
-                                  </span>
-                                )}
-                                {niemandDoet(s.id) && (
-                                  <span title={lang === "nl" ? "Niemand van het team doet deze dienst; hij staat niet online" : lang === "es" ? "Nadie del equipo realiza este servicio; no aparece online" : "Nobody on the team performs this service; it is not shown online"}
-                                    style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 6, border: `1px solid ${c.warning}55`, color: c.warning, background: `${c.warning}12` }}>
-                                    {lang === "nl" ? "Geen teamlid" : lang === "es" ? "Sin profesional" : "No team member"}
-                                  </span>
-                                )}
-                                {(salonData.staff || []).some(mm => (mm.price_overrides || []).some(o => o.service_id === s.id)) && (
-                                  <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 6, border: `1px solid ${accent}55`, color: accent, background: `${accent}10` }}>
-                                    {lang === "nl" ? "Teamprijzen" : lang === "es" ? "Precios de equipo" : "Team prices"}
-                                  </span>
-                                )}
-                                <span>{s.duration} {t.min}</span>
-                                {variantCount > 0 && <><span>·</span><span>{variantCount} {variantCount === 1 ? (lang === "nl" ? "variant" : lang === "es" ? "variante" : "variant") : (lang === "nl" ? "varianten" : lang === "es" ? "variantes" : "variants")}</span></>}
-                                {extrasCount > 0 && <><span>·</span><span>{extrasCount} extra{extrasCount === 1 ? "" : "s"}</span></>}
-                                {photoCount > 0 && <><span>·</span><span>{photoCount} {photoCount === 1 ? (lang === "nl" ? "foto" : lang === "es" ? "foto" : "photo") : (lang === "nl" ? "foto's" : lang === "es" ? "fotos" : "photos")}</span></>}
-                                {(salonData.categories || []).length > 0 && (
-                                  <span onClick={e => e.stopPropagation()} style={{ display: "inline-flex" }}>
-                                    <select
-                                      value={s.category_id || ""}
-                                      onChange={async (e) => {
-                                        const newCatId = e.target.value || null;
-                                        const { error } = await supabase.from("services").update({ category_id: newCatId }).eq("id", s.id);
-                                        if (error) { toast.show(t.somethingWrong, "error"); return; }
-                                        update(d => { d.services = d.services.map(sv => sv.id === s.id ? {...sv, category_id: newCatId} : sv); return d; });
-                                      }}
-                                      style={{
-                                        fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 6,
-                                        border: `1px solid ${s.category_id ? `${accent}55` : c.border}`,
-                                        background: s.category_id ? `${accent}14` : "transparent",
-                                        color: s.category_id ? accent : c.textMuted,
-                                        cursor: "pointer", appearance: "none", WebkitAppearance: "none",
-                                        maxWidth: 140, textOverflow: "ellipsis"
-                                      }}
-                                      title={lang === "nl" ? "Categorie wijzigen" : lang === "es" ? "Cambiar categoría" : "Change category"}
-                                    >
-                                      <option value="">{lang === "nl" ? "+ Categorie" : lang === "es" ? "+ Categoría" : "+ Category"}</option>
-                                      {(salonData.categories || []).map(cat => (
-                                        <option key={cat.id} value={cat.id}>{lang === "nl" ? cat.name_nl : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl) : (cat.name_en || cat.name_nl)}</option>
-                                      ))}
-                                    </select>
-                                  </span>
-                                )}
+                              <div data-service-name style={{ fontSize: 14, fontWeight: 500, color: c.text, lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)}</div>
+                              {isMobile && (
+                                <div data-service-price style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 17, fontWeight: 400, color: accent, lineHeight: 1.1, marginTop: 2, whiteSpace: "nowrap" }}>{displayPrice}</div>
+                              )}
+                              <div data-service-meta style={{ fontSize: 11, color: c.textMuted, marginTop: 3, lineHeight: 1.4 }}>
+                                {[
+                                  `${s.duration} ${t.min}`,
+                                  variantCount > 0 && `${variantCount} ${variantCount === 1 ? (lang === "nl" ? "variant" : lang === "es" ? "variante" : "variant") : (lang === "nl" ? "varianten" : lang === "es" ? "variantes" : "variants")}`,
+                                  extrasCount > 0 && `${extrasCount} extra${extrasCount === 1 ? "" : "s"}`,
+                                  photoCount > 0 && `${photoCount} ${photoCount === 1 ? (lang === "nl" ? "foto" : lang === "es" ? "foto" : "photo") : (lang === "nl" ? "foto's" : lang === "es" ? "fotos" : "photos")}`,
+                                ].filter(Boolean).join(" · ")}
                               </div>
+                              {(() => {
+                                const verborgen = s.visible === false;
+                                const geenTeam = niemandDoet(s.id);
+                                const teamPrijzen = (salonData.staff || []).some(mm => (mm.price_overrides || []).some(o => o.service_id === s.id));
+                                const heeftCats = (salonData.categories || []).length > 0;
+                                if (!verborgen && !geenTeam && !teamPrijzen && !heeftCats) return null;
+                                const badge = { fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", padding: "3px 7px", borderRadius: 6, lineHeight: "12px", whiteSpace: "nowrap" };
+                                const cat = (salonData.categories || []).find(ct => ct.id === s.category_id);
+                                const catNaam = cat ? (lang === "nl" ? cat.name_nl : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl) : (cat.name_en || cat.name_nl)) : (lang === "nl" ? "+ Categorie" : lang === "es" ? "+ Categoría" : "+ Category");
+                                return (
+                                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+                                    {/* Zonder dit label lijkt een verborgen dienst gewoon
+                                        "aan" — het oogje alleen is te makkelijk te missen. */}
+                                    {verborgen && (
+                                      <span style={{ ...badge, border: `1px solid ${c.border}`, color: c.textMuted }}>
+                                        {lang === "nl" ? "Verborgen" : lang === "es" ? "Oculto" : "Hidden"}
+                                      </span>
+                                    )}
+                                    {geenTeam && (
+                                      <span title={lang === "nl" ? "Niemand van het team doet deze dienst; hij staat niet online" : lang === "es" ? "Nadie del equipo realiza este servicio; no aparece online" : "Nobody on the team performs this service; it is not shown online"}
+                                        style={{ ...badge, border: `1px solid ${c.warning}55`, color: c.warning, background: `${c.warning}12` }}>
+                                        {lang === "nl" ? "Geen teamlid" : lang === "es" ? "Sin profesional" : "No team member"}
+                                      </span>
+                                    )}
+                                    {teamPrijzen && (
+                                      <span style={{ ...badge, border: `1px solid ${accent}55`, color: accent, background: `${accent}10` }}>
+                                        {lang === "nl" ? "Teamprijzen" : lang === "es" ? "Precios de equipo" : "Team prices"}
+                                      </span>
+                                    )}
+                                    {/* Categorie-chip: zichtbaar label + onzichtbare select erover.
+                                        Op de telefoon dwingt de app elke select naar 16px (anders
+                                        zoomt iOS in), waardoor de chip als grote schreeftekst
+                                        werd afgekapt ("Acrylic or polyge"). */}
+                                    {heeftCats && (
+                                      <span data-service-cat onClick={e => e.stopPropagation()}
+                                        style={{ ...badge, position: "relative", display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 170, letterSpacing: "0.04em", textTransform: "none", fontSize: 10,
+                                          border: `1px solid ${s.category_id ? `${accent}55` : c.border}`, background: s.category_id ? `${accent}14` : "transparent", color: s.category_id ? accent : c.textMuted }}>
+                                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{catNaam}</span>
+                                        <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><polyline points="6 9 12 15 18 9" /></svg>
+                                        <select
+                                          aria-label={lang === "nl" ? "Categorie wijzigen" : lang === "es" ? "Cambiar categoría" : "Change category"}
+                                          title={lang === "nl" ? "Categorie wijzigen" : lang === "es" ? "Cambiar categoría" : "Change category"}
+                                          value={s.category_id || ""}
+                                          onChange={async (e) => {
+                                            const newCatId = e.target.value || null;
+                                            const { error } = await supabase.from("services").update({ category_id: newCatId }).eq("id", s.id);
+                                            if (error) { toast.show(t.somethingWrong, "error"); return; }
+                                            update(d => { d.services = d.services.map(sv => sv.id === s.id ? {...sv, category_id: newCatId} : sv); return d; });
+                                          }}
+                                          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", appearance: "none", WebkitAppearance: "none", border: "none", margin: 0 }}
+                                        >
+                                          <option value="">{lang === "nl" ? "+ Categorie" : lang === "es" ? "+ Categoría" : "+ Category"}</option>
+                                          {(salonData.categories || []).map(ct => (
+                                            <option key={ct.id} value={ct.id}>{lang === "nl" ? ct.name_nl : lang === "es" ? (ct.name_es || ct.name_en || ct.name_nl) : (ct.name_en || ct.name_nl)}</option>
+                                          ))}
+                                        </select>
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 16 : 24, fontWeight: 400, color: accent, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>{displayPrice}</div>
+                            {!isMobile && <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, color: accent, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>{displayPrice}</div>}
                             <div style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", color: c.textMuted, transform: isExpanded ? "rotate(180deg)" : "none", transition: "transform 0.2s", flexShrink: 0 }}>
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
                             </div>
@@ -19915,14 +20112,29 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                             </div>
                                           </div>
                                         ) : (
-                                          // Zelfde als de variantrij: prijs + knoppen zakken naar
-                                          // een tweede regel als de naam anders te smal wordt.
-                                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 12px", padding: "10px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12 }}>
+                                          // Compact (30-11, "veel lege ruimte"): prijs en tijd op één
+                                          // regel onder de naam, knoppen rechts. Voorheen zakten prijs +
+                                          // knoppen op een telefoon naar een eigen regel en bleef er
+                                          // links/rechts veel leeg vlak over.
+                                          <div data-extra-row style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px 9px 12px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12 }}>
                                             <DragHandle listeners={listeners} attributes={attributes} color={c.textMuted} />
-                                            <span style={{ fontSize: 16, color: accent, lineHeight: 1 }}>+</span>
-                                            <div style={{ flex: "1 1 150px", minWidth: 0 }}>
-                                              <div style={{ fontSize: 12, fontWeight: 500, color: c.text }}>{lang === "nl" ? e.name_nl : lang === "es" ? (e.name_es || e.name_en || e.name_nl) : (e.name_en || e.name_nl)}</div>
-                                              {(parseInt(e.duration) || 0) > 0 && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>+{parseInt(e.duration)} min</div>}
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                              <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: 1.3, overflowWrap: "anywhere" }}>{lang === "nl" ? e.name_nl : lang === "es" ? (e.name_es || e.name_en || e.name_nl) : (e.name_en || e.name_nl)}</div>
+                                              {/* "per stuk" plakt aan de prijs en de tijd krijgt een klokje
+                                                  i.p.v. een "·": zo blijft er bij omslaan op een smalle
+                                                  telefoon nooit een losse punt vooraan een regel staan. */}
+                                              <div style={{ display: "flex", alignItems: "baseline", columnGap: 10, rowGap: 0, flexWrap: "wrap", marginTop: 2 }}>
+                                                <span style={{ whiteSpace: "nowrap" }}>
+                                                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: accent, lineHeight: 1.1 }}>+{fmtAmt(cur, parseFloat(e.price))}</span>
+                                                  {e.per_unit && <span style={{ fontSize: 11, color: c.textMuted, marginLeft: 4 }}>{lang === "nl" ? "per stuk" : lang === "es" ? "por unidad" : "per item"}</span>}
+                                                </span>
+                                                {(parseInt(e.duration) || 0) > 0 && (
+                                                  <span style={{ fontSize: 11, color: c.textMuted, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 3, alignSelf: "center" }}>
+                                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>
+                                                    +{parseInt(e.duration)} min
+                                                  </span>
+                                                )}
+                                              </div>
                                               {(e.excluded_staff_ids || []).length > 0 && (
                                                 <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
                                                   {(lang === "nl" ? "Niet door: " : lang === "es" ? "No por: " : "Not by: ")}
@@ -19930,8 +20142,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                 </div>
                                               )}
                                             </div>
-                                            <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: "auto" }}>
-                                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: accent, flexShrink: 0 }}>+{fmtAmt(cur, parseFloat(e.price))}</div>
+                                            <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
                                             <div style={{ display: "flex", gap: 4 }}>
                                               <button onClick={() => { setEditingExtra(e.id); setEditExtraForm({ name_nl: e.name_nl, name_en: e.name_en || "", name_es: e.name_es || "", price: e.price, duration: e.duration == null ? "" : String(e.duration), per_unit: !!e.per_unit, excluded_staff_ids: e.excluded_staff_ids || [] }); }}
                                                 style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -19959,6 +20170,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   </DndContext>
                                 )}
                                 <div style={{ marginTop: 8 }}>
+                                  {extrasCount > 0 && salonData.services.length > 1 && (
+                                    <button type="button" data-copy-extras-open className="btn-ghost" onClick={() => setCopyExtrasFrom(s.id)}
+                                      style={{ fontSize: 10, padding: "6px 12px", display: "inline-flex", alignItems: "center", gap: 6, color: accent, borderColor: `${accent}55`, background: `${accent}0d`, marginRight: 6, marginBottom: 6, verticalAlign: "top" }}>
+                                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                      {lang === "nl" ? "Kopieer naar andere diensten" : lang === "es" ? "Copiar a otros servicios" : "Copy to other services"}
+                                    </button>
+                                  )}
                                   <ExtraAdder serviceId={s.id} lang={lang} t={t} accent={accent} cur={cur} nextPosition={(s.extras || []).reduce((m, x) => Math.max(m, x.position ?? -1), -1) + 1} onAdd={(extra) => {
                                     update(d => { d.services = d.services.map(svc => svc.id === s.id ? {...svc, extras: [...(svc.extras||[]), extra]} : svc); return d; });
                                   }} />
