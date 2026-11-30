@@ -20,6 +20,7 @@ import WhatsNewModal from "./WhatsNewModal.jsx";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import { VariantAdder, ExtraAdder, RevenueReportBlock, hertaalNaBewerken } from "./OwnerApp.jsx";
 import InstallAppPrompt from "./InstallAppPrompt.jsx";
+import WeekTimeGrid, { buildStaffWeekDays } from "./WeekTimeGrid.jsx";
 
 // Ophaalvenster van de agenda: 90 dagen terug, op de klok van de salon.
 const windowStartFor = (countryCode) => { const d = salonNow(countryCode); d.setDate(d.getDate() - 90); return fmt(d); };
@@ -283,6 +284,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   // table; block_time_start/end double as open/close. Each stylist manages
   // her own, so two teammates can add one for the SAME date independently.
   const [staffExceptions, setStaffExceptions] = useState([]);
+  // Salonbrede rijen (staff_id leeg) en, met teamzicht, die van collega's, uit
+  // de publieke view (zonder reden), alleen voor het weekrooster (30-11-2026).
+  const [teamOverrides, setTeamOverrides] = useState([]);
   const [excModalOpen, setExcModalOpen] = useState(false);
   const [excSaving, setExcSaving] = useState(false);
   const [excForm, setExcForm] = useState(() => ({ date: fmt(salonToday()), open: "09:00", close: "17:00" }));
@@ -332,7 +336,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         // where this stylist owns only a non-primary service still surface in
         // their own agenda. We filter to "mine" client-side against staff_id,
         // staff_assignments and service_breakdown.
-        const [{ data: apptsAll }, { data: svcs }, { data: manual }, { data: blocks }, { data: staffRows }, { data: myLinks }, { data: svcCats }] = await Promise.all([
+        const [{ data: apptsAll }, { data: svcs }, { data: manual }, { data: blocks }, { data: staffRows }, { data: myLinks }, { data: svcCats }, { data: teamRows }] = await Promise.all([
           // Server-side gefilterd: staff_list_appointments (SECURITY DEFINER)
           // stript prijs- en contactvelden volgens de owner-toggles vóórdat
           // er iets over de lijn gaat — de UI-gating hieronder is dus geen
@@ -348,10 +352,17 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           // Team roster for the filter chips — only needed when the feature is on.
           // public_staff: de rijen van collega's zelf (IBAN, adres, agendatoken)
           // zijn voor medewerkers niet meer leesbaar (audit S1-12).
-          seeAll ? supabase.from("public_staff").select("id, name, position").eq("owner_id", salonProfile.id).eq("active", true).order("position") : Promise.resolve({ data: [] }),
+          // working_hours: voor de lichte arcering buiten werktijd in de week (30-11-2026).
+          seeAll ? supabase.from("public_staff").select("id, name, position, working_hours").eq("owner_id", salonProfile.id).eq("active", true).order("position") : Promise.resolve({ data: [] }),
           supabase.from("staff_services").select("service_id").eq("staff_id", staffMember.id),
           // Mislukt dit, dan gokt het icoon alleen op de dienstnaam.
           supabase.from("service_categories").select("id, name_nl, name_en, name_es").eq("owner_id", salonProfile.id).then(r => r, () => ({ data: [] })),
+          // Weekrooster: salonbrede blokkades/extra dagen en die van collega's
+          // (zelfde publieke view en venster als de boekingspagina, zonder
+          // reden). Mislukt dit, dan alleen haar eigen rijen, zoals vroeger.
+          fetchAllRows(() => supabase.from("public_staff_day_overrides").select("*").eq("owner_id", salonProfile.id)
+            .or(`date.gte.${windowStartFor(salonProfile)},weekday.not.is.null`).order("id"))
+            .then(r => r, () => ({ data: [] })),
         ]);
         if (cancelled) return;
         const isMine = (a) => {
@@ -369,6 +380,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         setSalonStaff((staffRows || []).slice().sort((a, b) => ((b.id === staffMember.id && staffMember.user_id === salonProfile.id) - (a.id === staffMember.id && staffMember.user_id === salonProfile.id)) || ((a.position ?? 0) - (b.position ?? 0))));
         setStaffBlocks((blocks || []).filter(r => (r.kind || "block") !== "exception"));
         setStaffExceptions((blocks || []).filter(r => r.kind === "exception"));
+        // Eigen rijen komen hierboven (met reden, bewerkbaar). Collega's alleen met
+        // teamzicht en alleen ACTIEVE (een uitgezette stylist houdt haar rijen;
+        // zonder naam zou haar blokkade als "Iedereen" in de week staan).
+        const activeIds = new Set((staffRows || []).map(s => s.id));
+        setTeamOverrides((teamRows || []).filter(r => r.staff_id !== staffMember.id && (!r.staff_id || (seeAll && activeIds.has(r.staff_id)))));
         const notesMap = {};
         for (const m of manual || []) {
           if (m.email && m.notes) notesMap[m.email.toLowerCase()] = m.notes;
@@ -1464,7 +1480,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     const slots = mySlots(a);
     const showStaffChip = seeAll && a.staff_name && (!mine || staffFilter === null);
     return (
-    <div key={a._slotKey || a.id} className="appt-card" style={{ marginBottom: 10 }}>
+    <div key={a._slotKey || a.id} data-appt-id={a.id} className="appt-card" style={{ marginBottom: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 500, fontSize: 14 }}>{a.client_name}</div>
@@ -2404,82 +2420,44 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 </div>}
               </div>
 
-              {/* WEEK VIEW */}
+              {/* WEEK VIEW — tijdrooster, net als de eigenaar (30-11-2026; TTNB: "Mane un
+                  day agenda pero e day agenda pone den week"). Zie WeekTimeGrid.jsx. Vroeger
+                  2 (telefoon) of 4 afspraken per dag plus "+3". Nu staat alles op z'n tijd.
+                  Tik op een dag = die dag hieronder; op een afspraak = naar haar kaart
+                  hieronder; op een eigen blokkade = bewerken. */}
               {calViewMode === "week" && (() => {
                 const base = salonToday();
                 base.setDate(base.getDate() + staffWeekOffset * 7);
                 const dayOfWeek = (base.getDay() + 6) % 7;
                 const weekStart = new Date(base);
                 weekStart.setDate(base.getDate() - dayOfWeek);
-                const weekDays = Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return d; });
+                const dates = Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return fmt(d); });
+                // Wiens week: zonder teamzicht altijd de eigen; anders volgt hij de chip (null = iedereen).
+                const days = buildStaffWeekDays({ dates, salonProfile, myStaff: { ...myStaff, id: staffMember.id }, salonStaff, viewStaff: seeAll ? staffFilter : staffMember.id,
+                  staffBlocks, staffExceptions, teamOverrides, appts: filteredAppts, todayStr: todayFmt, c, accent });
+                const nowSalon = salonToday();
+                // Afspraak in het rooster = die dag kiezen en naar de kaart in de lijst eronder.
+                const jumpToAppt = (a) => {
+                  setCalDate(a.date);
+                  setTimeout(() => {
+                    const el = document.querySelector(`[data-appt-id="${a.id}"]`);
+                    if (!el) return;
+                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    el.animate?.([{ boxShadow: `0 0 0 2px ${accent}` }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1600, easing: "ease-out" });
+                  }, 80);
+                };
                 return (
-                  <div className="vl-card" data-week-grid style={{ marginBottom: 20, overflow: "hidden", display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
-                    {/* Header + body in one grid */}
-                    {weekDays.map((d, i) => {
-                      const ds = fmt(d);
-                      const isToday = ds === todayFmt;
-                      const isSel = calDate === ds;
-                      const dayAppts = filteredAppts.filter(a => a.date === ds).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-                      const visibleAppts = dayAppts.slice(0, isMobile ? 2 : 4);
-                      const moreCount = dayAppts.length - visibleAppts.length;
-                      const dayBlocks = staffBlocks.filter(b => blockAppliesOn(b, ds));
-                      // Dienst-specifieke blokkade = niet de hele dag dicht;
-                      // die krijgt geen rode streep-overlay in het weekrooster.
-                      const fullDayBlock = dayBlocks.find(b => !b.block_time_start && !b.service_id);
-                      const timeBlocks = dayBlocks.filter(b => b.block_time_start);
-                      return (
-                        <div key={i} onClick={() => setCalDate(ds)} style={{
-                          borderRight: i < 6 ? `1px solid ${c.border}` : "none",
-                          cursor: "pointer", display: "flex", flexDirection: "column", position: "relative",
-                          background: isSel ? `${accent}22` : fullDayBlock ? `${c.danger}0d` : isToday ? `${accent}08` : "transparent"
-                        }}>
-                          {fullDayBlock && (
-                            <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", background: `repeating-linear-gradient(45deg, transparent 0 8px, ${c.danger}14 8px 9px)` }} />
-                          )}
-                          {/* Day header */}
-                          <div style={{ textAlign: "center", padding: isMobile ? "8px 2px 6px" : "10px 4px", background: c.inputBg, borderBottom: `1px solid ${c.border}`, position: "relative" }}>
-                            <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: isToday ? accent : c.textLabel, marginBottom: 4 }}>{DAY_HEADERS[i]}</div>
-                            <div style={{ fontSize: 13, fontWeight: isToday ? 700 : 500, color: isToday ? onAccentInk(accent, c.btnOnDark) : c.text, width: isToday ? 26 : "auto", height: isToday ? 24 : "auto", borderRadius: isToday ? 7 : 0, background: isToday ? accent : "transparent", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: isToday ? 26 : "auto" }}>{d.getDate()}</div>
-                          </div>
-                          {/* Day content */}
-                          <div style={{ flex: 1, minHeight: isMobile ? 80 : 120, padding: isMobile ? "6px 3px 8px" : "8px 6px 10px", display: "flex", flexDirection: "column", gap: 3, position: "relative" }}>
-                            {fullDayBlock && (
-                              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: isMobile ? "6px 2px" : "8px 4px", background: `${c.danger}18`, border: `1px solid ${c.danger}44`, borderRadius: 6 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                                  <svg width={isMobile ? 10 : 12} height={isMobile ? 10 : 12} viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
-                                  <div style={{ fontSize: isMobile ? 8 : 10, fontWeight: 700, color: c.danger, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-                                    {lang === "nl" ? "Vrij" : lang === "es" ? "Libre" : "Off"}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                            {timeBlocks.map(b => (
-                              <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 3, padding: isMobile ? "3px 4px" : "4px 6px", background: `${c.danger}14`, border: `1px solid ${c.danger}33`, borderRadius: 4 }}>
-                                <svg width={isMobile ? 8 : 10} height={isMobile ? 8 : 10} viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
-                                <div style={{ fontSize: isMobile ? 8 : 9, fontWeight: 600, color: c.danger, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtTime(b.block_time_start)}–{fmtTime(b.block_time_end)}</div>
-                              </div>
-                            ))}
-                            {dayAppts.length === 0 && !fullDayBlock && timeBlocks.length === 0 ? (
-                              <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0.3, fontSize: 11, color: c.textMuted }}>—</div>
-                            ) : dayAppts.length === 0 ? null : (
-                              <>
-                                {visibleAppts.map((a, ai) => {
-                                  const statusColor = a.status === "completed" ? c.success : accent;
-                                  return (
-                                    <div key={ai} style={{ padding: isMobile ? "2px 3px" : "3px 5px", borderRadius: 4, background: `${statusColor}14`, borderLeft: `2.5px solid ${statusColor}`, overflow: "hidden" }}>
-                                      <div style={{ fontSize: isMobile ? 8 : 9, fontWeight: 600, color: statusColor, fontVariantNumeric: "tabular-nums" }}>{fmtTime(a.time)}</div>
-                                      <div style={{ fontSize: isMobile ? 8 : 9, color: c.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.client_name?.split(" ")[0] || ""}</div>
-                                    </div>
-                                  );
-                                })}
-                                {moreCount > 0 && <div style={{ fontSize: 9, color: accent, fontWeight: 600, textAlign: "center" }}>+{moreCount}</div>}
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <WeekTimeGrid days={days} c={c} accent={accent} lang={lang} isMobile={isMobile}
+                    nowDs={fmt(nowSalon)} nowMin={nowSalon.getHours() * 60 + nowSalon.getMinutes()}
+                    todayInk={onAccentInk(accent, c.btnOnDark)} selectedDs={calDate}
+                    onDayClick={(ds) => {
+                      // De dag staat onder het rooster: op de telefoon ver onder
+                      // beeld, dus er naartoe; staat hij al in beeld, dan niets.
+                      setCalDate(ds);
+                      setTimeout(() => document.querySelector("[data-staff-day-list]")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 80);
+                    }}
+                    onApptClick={jumpToAppt}
+                    onBlockClick={(row) => openBlockEdit(row)} />
                 );
               })()}
 
@@ -2639,6 +2617,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 );
               })()}
 
+              {/* De gekozen dag: blokkades, extra werkdag en afspraken (doel van een tik op een dag in de week). */}
+              <div data-staff-day-list style={{ scrollMarginTop: 12, scrollMarginBottom: 12 }}>
               {/* Blocked-day banner — surfaces this staff member's own blocks on
                   the selected date with a one-tap Deblokkeer button. */}
               {calViewMode !== "year" && staffBlocks
@@ -2723,6 +2703,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   calAppts.map(a => renderApptCard(a))
                 )}
               </>)}
+              </div>
             </div>
             );
           })()}

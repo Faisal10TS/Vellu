@@ -14,6 +14,32 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026 (avond): hetzelfde weekrooster in de medewerkers-app, en
+    // pijltjes boven de week voor een smal computervenster (Faisal: "there is
+    // nothing for someone to swipe left and right on a computer").
+    id: "2026-11-30h",
+    date: "2026-11-30",
+    title: { nl: "Het nieuwe weekoverzicht, ook voor je team", en: "The new week view, for your team too", es: "La nueva vista semanal, también para tu equipo" },
+    items: [
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "De week in je Agenda ziet er nu uit als zeven dagagenda's naast elkaar: elke afspraak en elke geblokkeerde tijd staat op z'n eigen tijd, zonder \"+3\". Bij een gedeelde boeking zie je je eigen deel op je eigen tijd. Tik op een afspraak en je springt naar de kaart eronder.",
+          en: "The week in your Calendar now looks like seven day agendas side by side: every appointment and every blocked time sits at its own time, with no \"+3\". In a shared booking you see your own part at your own time. Tap an appointment to jump to its card below.",
+          es: "La semana en tu Agenda ahora se ve como siete agendas diarias una al lado de otra: cada cita y cada horario bloqueado está en su propia hora, sin \"+3\". En una reserva compartida ves tu parte a tu hora. Toca una cita para ir a su tarjeta abajo.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner", "staff"],
+        text: {
+          nl: "Past de week niet in je scherm (telefoon of een smal venster op de computer)? Met de pijltjes boven de week blader je door de dagen.",
+          en: "Week doesn't fit your screen (a phone or a narrow window on your computer)? Use the arrows above the week to move through the days.",
+          es: "¿La semana no cabe en tu pantalla (móvil o una ventana estrecha en el ordenador)? Usa las flechas encima de la semana para pasar los días.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026 (avond): diensten per teamlid op de boekingspagina aan/uit
     // (TTNB: "some people dont find it pretty").
     id: "2026-11-30g",

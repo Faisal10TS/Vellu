@@ -9,8 +9,8 @@
 // buildWeekDays() zet de agenda-gegevens om naar platte dagen (zelfde regels
 // als de oude weekweergave en de dagweergave: welke blokkade waar telt, wie
 // vrij is, wanneer een dag "gesloten" is). WeekTimeGrid tekent ze.
-import { useLayoutEffect, useRef, useState } from "react";
-import { blockAppliesOn, fmtTime, DEFAULT_HOURS } from "./shared.jsx";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { blockAppliesOn, fmtTime, DEFAULT_HOURS, partLabelOf } from "./shared.jsx";
 
 const toMin = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -62,7 +62,9 @@ export function workWindowOf({ dow, salonData, agendaStaff, exceptions = [], off
 
 // dates: ["YYYY-MM-DD" x7]; appts: de agenda-rijen zoals de dagweergave ze
 // krijgt (filteredAgendaAppts: met filter gesplitst in deelblokken per stylist).
-export function buildWeekDays({ dates, salonData, appts, agendaStaff, exceptionsFor, todayStr, c, accent }) {
+// offForOwn (medewerkers-app): haar eigen hele-dagblokkade heet "Vrij", niet
+// "Gesloten" (zo stond het ook in haar oude weekweergave).
+export function buildWeekDays({ dates, salonData, appts, agendaStaff, exceptionsFor, todayStr, c, accent, offForOwn = false }) {
   const staffNameById = (id) => (salonData.staff || []).find(sm => sm.id === id)?.name || "";
   // Wie hoort bij de kaart (review 30-11): zonder filter en met meer dan één
   // stylist staat de naam ALTIJD op de kaart (voor de behandeling), anders
@@ -95,6 +97,7 @@ export function buildWeekDays({ dates, salonData, appts, agendaStaff, exceptions
     const fullRows = staffBlocksHere.filter(b => !isTimeRow(b.block_time_start, b.block_time_end));
     const closingRow = fullRows.find(b => closesHere(b.staff_id));
     const closed = legacyCloses || !!closingRow;
+    const closedOff = offForOwn && closed && !legacyCloses && !!closingRow?.staff_id;
     const closedBy = (legacyCloses ? (legacyFull.staff_name || staffNameById(legacyFull.staff_id)) : "") || (closingRow ? staffNameById(closingRow.staff_id) : "");
     const offNames = [...new Set([
       ...(legacyFull && !legacyCloses ? [legacyFull.staff_name || staffNameById(legacyFull.staff_id)] : []),
@@ -107,7 +110,7 @@ export function buildWeekDays({ dates, salonData, appts, agendaStaff, exceptions
     }
     for (const b of staffBlocksHere) {
       if (!isTimeRow(b.block_time_start, b.block_time_end)) continue;
-      timeBlocks.push({ key: `sb-${b.id}`, start: toMin(b.block_time_start), end: toMin(b.block_time_end), timeStart: b.block_time_start, timeEnd: b.block_time_end, staffName: staffNameById(b.staff_id), reason: b.reason || "", row: b });
+      timeBlocks.push({ key: `sb-${b.id}`, start: toMin(b.block_time_start), end: toMin(b.block_time_end), timeStart: b.block_time_start, timeEnd: b.block_time_end, staffName: staffNameById(b.staff_id), reason: b.reason || "", row: b._readonly ? null : b });
     }
 
     const events = (appts || []).filter(a => a.date === ds).map(a => {
@@ -120,11 +123,73 @@ export function buildWeekDays({ dates, salonData, appts, agendaStaff, exceptions
 
     return {
       ds, dow, isToday: ds === todayStr, dayNum: Number(ds.slice(8, 10)),
-      closed, closedBy, offNames, serviceBlocked, timeBlocks, events,
+      closed, closedOff, closedBy, offNames, serviceBlocked, timeBlocks, events,
       window: workWindowOf({ dow, salonData, agendaStaff, exceptions: exceptionsFor ? exceptionsFor(ds, agendaStaff) : [],
         offIds: [...(legacyFull && legacyFull.staff_id ? [legacyFull.staff_id] : []), ...fullRows.filter(b => b.staff_id).map(b => b.staff_id)] }),
     };
   });
+}
+
+// Medewerkers-app (30-11-2026): dezelfde week, uit wat een medewerker laadt.
+// Zij heeft alleen haar EIGEN blokkades en extra werkdagen (staff_day_overrides
+// met haar staff_id); de werktijden van collega's komen uit public_staff, de
+// openingstijden uit het salonprofiel. viewStaff = wiens agenda er staat: zij
+// zelf, een collega (chip) of null (Iedereen). Met één persoon wordt een
+// gedeelde boeking haar eigen deel of delen, op hun eigen tijd en duur, net als
+// mySlots in StaffApp en de eigenaarsagenda met een medewerkerfilter.
+// teamOverrides (review 30-11): de rijen van de salon (staff_id leeg) en, met
+// teamzicht, van collega's, uit public_staff_day_overrides (zonder reden). Zo
+// kloppen een salonbrede extra open dag, een blokkade voor iedereen en de
+// vrije dag van een collega, net als bij de eigenaar en op de boekingspagina.
+// Alleen-lezen: tikken opent geen bewerkvenster (dat mag zij niet).
+export function buildStaffWeekDays({ dates, salonProfile, myStaff, salonStaff = [], viewStaff, staffBlocks = [], staffExceptions = [], teamOverrides = [], appts = [], todayStr, c, accent }) {
+  const meId = myStaff?.id;
+  const staff = [
+    { ...(salonStaff.find(s => s.id === meId) || {}), ...myStaff, active: true },
+    ...salonStaff.filter(s => s.id !== meId),
+  ];
+  const salonData = {
+    staff,
+    staff_blocks: [
+      ...staffBlocks.map(b => ({ ...b, staff_id: b.staff_id || meId })),
+      ...teamOverrides.filter(r => r.staff_id !== meId && (r.kind || "block") !== "exception").map(r => ({ ...r, _readonly: true })),
+    ],
+    business_hours: salonProfile?.business_hours,
+    account_type: salonProfile?.account_type,
+    day_overrides: salonProfile?.day_overrides,
+  };
+  const exceptionsFor = (ds, staffId) => {
+    const out = [];
+    const ov = (salonProfile?.day_overrides || {})[ds];
+    if (ov?.type === "exception") out.push({ staff_id: ov.staff_id || null, open: ov.open, close: ov.close });
+    for (const r of staffExceptions) {
+      if (r.date !== ds || !r.block_time_start || !r.block_time_end) continue;
+      out.push({ staff_id: r.staff_id || meId, open: r.block_time_start, close: r.block_time_end });
+    }
+    for (const r of teamOverrides) {
+      if (r.kind !== "exception" || r.staff_id === meId || r.date !== ds || !r.block_time_start || !r.block_time_end) continue;
+      out.push({ staff_id: r.staff_id || null, open: r.block_time_start, close: r.block_time_end });
+    }
+    return out.filter(e => !staffId || !e.staff_id || e.staff_id === staffId);
+  };
+  const rows = !viewStaff ? appts : appts.flatMap(a => {
+    const bd = Array.isArray(a.service_breakdown) ? a.service_breakdown : [];
+    const parts = bd.map((p, i) => ({ p, i })).filter(({ p }) => p && p.staff_id === viewStaff);
+    if (!parts.length) return [a];
+    const [h, m] = String(a.time || "0:0").split(":").map(Number);
+    const baseMin = (h || 0) * 60 + (m || 0);
+    return parts.map(({ p, i }) => {
+      const start = baseMin + (p.offset_min || 0);
+      return {
+        ...a,
+        time: `${pad2(Math.floor(start / 60))}:${pad2(start % 60)}`,
+        service_duration: p.duration || a.service_duration,
+        service_name: partLabelOf(a, i, staff),
+        _slotKey: `${a.id}::${p.offset_min || 0}`,
+      };
+    });
+  });
+  return buildWeekDays({ dates, salonData, appts: rows, agendaStaff: viewStaff || null, exceptionsFor, todayStr, c, accent, offForOwn: true });
 }
 
 // Banen naast elkaar bij overlap (twee stylisten tegelijk), zelfde regel als de
@@ -159,7 +224,9 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
   // Telefoon: zeven kolommen in 390px was te krap (Faisal 30-11: "cramped"),
   // dus daar is de week een strook die je opzij veegt: ~3 dagen tegelijk,
   // de urenkolom blijft staan, opent op vandaag. Nog steeds alles in één
-  // weergave, niet dag voor dag.
+  // weergave, niet dag voor dag. Alleen als zeven dagen ECHT niet passen
+  // (gemeten breedte, niet isMobile: die geldt tot 1024px, en in een smal
+  // computervenster kun je niet vegen). Met knoppen ernaast voor de muis.
   const HOUR_H = isMobile ? 56 : 60;
   const RAIL = isMobile ? 38 : 52;
   const PEEK = 14;                   // stukje van de volgende dag: "er is meer"
@@ -167,17 +234,22 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
   const [vw, setVw] = useState(0);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || !isMobile) return undefined;
+    if (!el) return undefined;
     const read = () => setVw(el.clientWidth);
     read();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(read) : null;
     ro?.observe(el);
     return () => ro?.disconnect();
-  }, [isMobile]);
-  // Precies drie hele dagen + een randje van de vierde, op elk toestel.
-  const DAY_W = vw ? Math.max(84, Math.floor((vw - RAIL - PEEK) / 3)) : 104;
+  }, []);
+  // Past de week niet met minstens MIN_DAY per dag, dan opzij vegen.
+  const MIN_DAY = 96;
+  const swipe = vw ? (vw - RAIL) / 7 < MIN_DAY : isMobile;
+  // Hele dagen in beeld + een randje van de volgende: drie op een telefoon,
+  // vier in een smal venster (dagen van ~140px, niet onnodig breed).
+  const VISIBLE = vw ? Math.min(6, Math.max(3, Math.floor((vw - RAIL - PEEK) / 140))) : 3;
+  const DAY_W = vw ? Math.max(84, Math.floor((vw - RAIL - PEEK) / VISIBLE)) : 104;
   // Ruimte achter zondag zodat ook de laatste dag netjes vooraan uitlijnt.
-  const TAIL = vw ? Math.max(0, vw - RAIL - 3 * DAY_W) : 0;
+  const TAIL = vw ? Math.max(0, vw - RAIL - VISIBLE * DAY_W) : 0;
   const M = isMobile ? 3 : 4;        // marge links/rechts in een dagkolom
   const LG = 2;                      // ruimte tussen banen
   const GAP = isMobile ? 1 : 2;      // verticale ruimte tussen kaarten
@@ -187,12 +259,48 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
   const MIN_BLOCK_H = isMobile ? 12 : 14;
   const weekKey = days[0]?.ds;
   const todayIdx = days.findIndex(d => d.isToday);
-  // Nieuwe week (of eerste keer): naar vandaag, anders naar maandag.
+  // Welke dagen staan in beeld (voor de knoppen en "Ma 30 – Wo 2").
+  const [firstRaw, setFirst] = useState(0);
+  const first = Math.min(firstRaw, 7 - VISIBLE);
+  // Tijdens het soepel scrollen na een knop telt het doel, niet de tussenstand
+  // (review 30-11: snel twee keer klikken ging anders verloren of terug).
+  const navTarget = useRef(null);
+  const navTimer = useRef(0);
+  useEffect(() => () => clearTimeout(navTimer.current), []);
+  const onStripScroll = (e) => {
+    const x = e.currentTarget.scrollLeft;
+    if (navTarget.current != null) {
+      if (Math.abs(x - navTarget.current * DAY_W) > 2) return;
+      navTarget.current = null;
+    }
+    setFirst(Math.min(7 - VISIBLE, Math.max(0, Math.round(x / DAY_W))));
+  };
+  const goDay = (delta) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = Math.min(7 - VISIBLE, Math.max(0, (navTarget.current ?? first) + delta));
+    navTarget.current = next;
+    clearTimeout(navTimer.current);
+    // Vangnet: veegt iemand tussendoor, dan volgt het label weer de strook.
+    navTimer.current = setTimeout(() => {
+      navTarget.current = null;
+      const sc = scrollRef.current;
+      if (sc) setFirst(Math.min(7 - VISIBLE, Math.max(0, Math.round(sc.scrollLeft / DAY_W))));
+    }, 900);
+    el.scrollTo({ left: next * DAY_W, behavior: "smooth" });
+    setFirst(next);
+  };
+  // Nieuwe week (of eerste keer): naar de gekozen dag als die in deze week
+  // valt (een dag uit de maandweergave), anders vandaag, anders maandag.
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || !isMobile || !vw) return;
-    el.scrollLeft = Math.max(0, todayIdx) * DAY_W;
-  }, [weekKey, isMobile, vw > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!el || !swipe || !vw) return;
+    const selIdx = days.findIndex(d => d.ds === selectedDs);
+    const start = Math.min(7 - VISIBLE, Math.max(0, selIdx >= 0 ? selIdx : todayIdx));
+    navTarget.current = null;
+    el.scrollLeft = start * DAY_W;
+    setFirst(start);
+  }, [weekKey, swipe, vw > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Eén venster voor de hele week: van het vroegste begin tot het laatste
   // einde (werktijden, afspraken en blokkades), afgerond op hele uren.
@@ -241,16 +349,37 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
   const hatch = { backgroundColor: `${c.text}1f`, backgroundImage: `repeating-linear-gradient(45deg, transparent 0 6px, ${c.text}1a 6px 9px)` };
   const anyAllDay = days.some(d => d.closed || d.offNames.length > 0);
   const fs = isMobile ? 10.5 : 11;
-  const cols = isMobile ? `${RAIL}px repeat(7, ${DAY_W}px)` : `${RAIL}px repeat(7, minmax(0, 1fr))`;
+  const cols = swipe ? `${RAIL}px repeat(7, ${DAY_W}px)` : `${RAIL}px repeat(7, minmax(0, 1fr))`;
   // Linkerkolom blijft staan bij opzij vegen: dekkende achtergrond nodig.
   const railBg = `linear-gradient(${c.inputBg}, ${c.inputBg}), ${c.bg}`;
-  const stick = isMobile ? { position: "sticky", left: 0, zIndex: 6, background: railBg } : {};
+  const stick = swipe ? { position: "sticky", left: 0, zIndex: 6, background: railBg } : {};
   const dayKey = (ds, e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDayClick(ds); } };
 
   return (
     <div data-week-grid data-week-timegrid className="vl-card" style={{ marginBottom: 20, overflow: "hidden" }}>
-      <div ref={scrollRef} data-week-scroll style={isMobile ? { overflowX: "auto", scrollSnapType: "x mandatory", scrollPaddingLeft: RAIL, overscrollBehaviorX: "contain" } : undefined}>
-      <div style={isMobile ? { width: RAIL + 7 * DAY_W + TAIL } : undefined}>
+      {/* Opzij-strook: knoppen voor wie niet kan vegen (muis, smal venster) en
+          meteen een teken dat er meer dagen zijn. */}
+      {swipe && (
+        <div data-week-nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${c.border}`, background: c.inputBg }}>
+          {[[-1, "M15 6l-6 6 6 6", L(lang, "Vorige dag", "Previous day", "Día anterior"), first <= 0],
+            [1, "M9 6l6 6-6 6", L(lang, "Volgende dag", "Next day", "Día siguiente"), first >= 7 - VISIBLE]].map(([delta, d, label, off], k) => {
+            const btn = (
+              <button key={delta} type="button" aria-label={label} title={label} disabled={off} onClick={() => goDay(delta)}
+                data-week-nav-btn={delta < 0 ? "prev" : "next"}
+                style={{ width: 34, height: 30, borderRadius: 8, border: `1px solid ${c.border}`, background: c.bg, color: c.text, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: off ? "default" : "pointer", opacity: off ? 0.35 : 1, padding: 0, flexShrink: 0 }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+              </button>
+            );
+            return k === 0 ? [btn, (
+              <div key="range" aria-live="polite" style={{ fontSize: 12, fontWeight: 600, color: c.text, textAlign: "center", flex: 1, minWidth: 0, fontVariantNumeric: "tabular-nums" }}>
+                {DAY_HEADERS[first]} {days[first]?.dayNum} – {DAY_HEADERS[first + VISIBLE - 1]} {days[first + VISIBLE - 1]?.dayNum}
+              </div>
+            )] : btn;
+          })}
+        </div>
+      )}
+      <div ref={scrollRef} data-week-scroll onScroll={swipe ? onStripScroll : undefined} style={swipe ? { overflowX: "auto", scrollSnapType: "x mandatory", scrollPaddingLeft: RAIL, overscrollBehaviorX: "contain" } : undefined}>
+      <div style={swipe ? { width: RAIL + 7 * DAY_W + TAIL } : undefined}>
       {/* Dagkoppen: tik = die dag in de dagweergave */}
       <div style={{ display: "grid", gridTemplateColumns: cols, background: c.inputBg, borderBottom: `1px solid ${c.border}` }}>
         <div style={stick} />
@@ -277,7 +406,7 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
             <div key={d.ds} onClick={() => onDayClick(d.ds)} style={{ borderLeft: `1px solid ${c.border}`, padding: isMobile ? "3px 3px" : "4px 4px", minWidth: 0, cursor: "pointer" }}>
               {d.closed ? (
                 <div title={d.closedBy || ""} style={{ background: `${c.danger}18`, border: `1px solid ${c.danger}44`, borderRadius: 4, padding: "3px 4px", textAlign: "center", minWidth: 0 }}>
-                  <div style={{ fontSize: 9, fontWeight: 700, color: c.danger, letterSpacing: "0.04em", textTransform: "uppercase", ...one, lineHeight: "12px" }}>{L(lang, "Gesloten", "Closed", "Cerrado")}</div>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: c.danger, letterSpacing: "0.04em", textTransform: "uppercase", ...one, lineHeight: "12px" }}>{d.closedOff ? L(lang, "Vrij", "Off", "Libre") : L(lang, "Gesloten", "Closed", "Cerrado")}</div>
                   {d.closedBy && <div style={{ fontSize: 9, color: c.danger, opacity: 0.85, ...one, lineHeight: "12px" }}>{d.closedBy}</div>}
                 </div>
               ) : d.offNames.length > 0 ? (
@@ -293,7 +422,7 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
 
       {/* Rooster */}
       <div style={{ display: "grid", gridTemplateColumns: cols, position: "relative" }}>
-        <div style={{ position: "relative", height: bodyH, background: c.inputBg, ...stick, ...(isMobile ? { position: "sticky", borderRight: `1px solid ${c.border}` } : {}) }}>
+        <div style={{ position: "relative", height: bodyH, background: c.inputBg, ...stick, ...(swipe ? { borderRight: `1px solid ${c.border}` } : {}) }}>
           {hours.map((h, i) => (
             <div key={h} style={{ position: "absolute", top: i * HOUR_H, left: 0, right: 0, height: HOUR_H, padding: isMobile ? "4px 5px 0 0" : "5px 6px 0 0", fontSize: isMobile ? 9.5 : 10, color: c.textMuted, textAlign: "right", fontVariantNumeric: "tabular-nums", boxSizing: "border-box" }}>
               {isMobile ? shortTime(`${pad2(h)}:00`) : fmtTime(`${pad2(h)}:00`)}
