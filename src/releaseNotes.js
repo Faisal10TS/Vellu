@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026: betaalwijze achteraf wijzigen (TTNB: "I want to be able to
+    // edit that it was not bank transfer").
+    id: "2026-11-30a",
+    date: "2026-11-30",
+    title: { nl: "Betaalwijze achteraf aanpassen", en: "Change the payment method afterwards", es: "Cambiar la forma de pago después" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Verkeerd aangetikt bij het afronden? Tik in een afspraak naast Betaald op Wijzig, of in Facturen op het €-knopje, en kies Contant, Pin, Overschrijving of Nog niet betaald. Je kasboek, rapporten en Nog te ontvangen passen zich meteen aan.",
+          en: "Tapped the wrong one when completing? In an appointment tap Change next to Paid, or the € button in Invoices, and pick Cash, Card, Bank transfer or Not paid yet. Your cash book, reports and To receive update right away.",
+          es: "¿Tocaste la opción equivocada al finalizar? En una cita toca Cambiar junto a Pagado, o el botón € en Facturas, y elige Efectivo, Tarjeta, Transferencia o Aún no pagado. Tu libro de caja, informes y Por cobrar se actualizan al instante.",
+        },
+      },
+    ],
+  },
+  {
     // 29-11-2026 (avond, nog later): het beleid van de salon onder de
     // bevestigingsmail.
     id: "2026-11-29e",

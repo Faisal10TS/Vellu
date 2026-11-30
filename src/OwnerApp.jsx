@@ -7643,6 +7643,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [payFor, setPayFor] = useState(null); // open post waarop een betaling wordt geregistreerd
   const [payForm, setPayForm] = useState({ amount: "", method: "cash", date: "", note: "" });
   const [payBusy, setPayBusy] = useState(false);
+  // Betaalwijze achteraf corrigeren (30-11-2026, TTNB: "I want to be able to
+  // edit that it was not bank transfer"): de afspraak waarvoor het venster
+  // openstaat + de gekozen wijze ("open" = nog niet betaald).
+  const [payMethodFor, setPayMethodFor] = useState(null);
+  const [payMethodPick, setPayMethodPick] = useState(null);
+  const [payMethodBusy, setPayMethodBusy] = useState(false);
   const reloadClientPayments = useCallback(async () => {
     if (!salonData?.owner_id) return;
     // Alle pagina's (de historie groeit zonder grens), vaste volgorde met id.
@@ -11029,6 +11035,53 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     toast.show(newVal ? (lang === "nl" ? "Gemarkeerd als betaald" : lang === "es" ? "Marcada como pagada" : "Marked as paid") : (lang === "nl" ? "Betaling teruggezet naar open" : lang === "es" ? "Pago restablecido a pendiente" : "Payment set back to open"));
   };
 
+  // ── Betaalwijze achteraf wijzigen (30-11-2026) ─────────────────────────────
+  // Alleen voor een afgeronde, volledig betaalde afspraak of verkoop waarvan
+  // de wijze op de rij zelf staat. Niet bij een vooruitbetaling (dat geld kwam
+  // vóór het bezoek binnen) en niet bij geregistreerde betalingen
+  // (client_payments): daar hoort de wijze bij elke betaling en loopt de
+  // correctie via het betalingsvenster.
+  const canChangePayMethod = (a) => !!a && a.status === "completed" && !!a.paid_at
+    && a.payment_method !== "prepaid" && Math.abs(outstandingOf(a)) <= 0.005
+    && !clientPayments.some(p => p.appointment_id === a.id);
+  const openPayMethodModal = (raw) => {
+    const a = findApptRow(raw?.id) || raw;
+    if (!canChangePayMethod(a)) return;
+    setPayMethodFor(a);
+    setPayMethodPick(["cash", "pin", "transfer"].includes(a.payment_method) ? a.payment_method : null);
+  };
+  // Het kasboek rekent rechtstreeks op de afspraken (payment_method "cash" +
+  // het betaalde bedrag), de rapporten halen de rijen vers op: alleen de rij
+  // wijzigen is genoeg, er staat nergens een tweede kopie die dubbel kan tellen.
+  // Weg van contant: cash_received (ontvangen + wisselgeld) wissen, anders telt
+  // een latere terugkeer naar contant een oud ontvangen bedrag mee.
+  const changePayMethod = async () => {
+    const a = payMethodFor ? (findApptRow(payMethodFor.id) || payMethodFor) : null;
+    const pick = payMethodPick;
+    if (!a || !pick || payMethodBusy) return;
+    if (!canChangePayMethod(a)) { setPayMethodFor(null); return; }
+    const patch = pick === "open"
+      // Nog niet betaald: een open post onder Nog te ontvangen. Een losse
+      // kassaverkoop heet dan "Op rekening" (zoals in de kassa), een afspraak
+      // "Later / factuur" (null), allebei open posten (OPEN_PAY_METHODS).
+      ? { payment_method: a.is_sale ? "account" : null, paid_at: null, amount_paid: 0, cash_received: null }
+      : { payment_method: pick, ...(pick !== "cash" ? { cash_received: null } : {}) };
+    if (pick !== "open" && pick === a.payment_method) { setPayMethodFor(null); return; }
+    setPayMethodBusy(true);
+    try {
+      const { data: hit, error } = await supabase.from("appointments").update(patch).eq("id", a.id).eq("owner_id", salonData.owner_id).select("id");
+      if (error || !hit || hit.length === 0) {
+        toast.show(lang === "nl" ? "Kon de betaalwijze niet wijzigen" : lang === "es" ? "No se pudo cambiar la forma de pago" : "Could not change the payment method", "error");
+        return;
+      }
+      applyPaymentPatch(a, patch);
+      setPayMethodFor(null);
+      toast.show(pick === "open"
+        ? (lang === "nl" ? "Op nog niet betaald gezet — staat nu onder Nog te ontvangen" : lang === "es" ? "Marcada como no pagada — ahora en Por cobrar" : "Set to not paid yet — now under To receive")
+        : (lang === "nl" ? `Betaalwijze gewijzigd · ${payMethodLabel(pick, lang)}` : lang === "es" ? `Forma de pago cambiada · ${payMethodLabel(pick, lang)}` : `Payment method changed · ${payMethodLabel(pick, lang)}`));
+    } finally { setPayMethodBusy(false); }
+  };
+
   // ── Klantenrekening: (deel)betaling registreren op een open post ─────────
   // Elke betaling is een rij in client_payments (logboek + kasboekbron); de
   // post zelf houdt amount_paid/paid_at bij zodat outstandingOf en de
@@ -11899,10 +11952,21 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           </div>
         );
         if (!a.paid_at) return null;
+        const full = fullAppt(a);
         return (
-          <div style={{ fontSize: 11, color: c.success, marginTop: 6, display: "inline-flex", alignItems: "center", gap: 5 }}>
-            <NavIcon name="check" size={11} color={c.success} />
-            {lang === "nl" ? "Betaald" : lang === "es" ? "Pagado" : "Paid"}{payMethodLabel(a.payment_method, lang) ? ` · ${payMethodLabel(a.payment_method, lang)}` : ""}
+          <div data-paid-line style={{ fontSize: 11, color: c.success, marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <NavIcon name="check" size={11} color={c.success} />
+              {lang === "nl" ? "Betaald" : lang === "es" ? "Pagado" : "Paid"}{payMethodLabel(a.payment_method, lang) ? ` · ${payMethodLabel(a.payment_method, lang)}` : ""}
+            </span>
+            {/* Verkeerd aangetikt bij afronden? Hier achteraf corrigeren. */}
+            {a.status === "completed" && canChangePayMethod(full) && (
+              <button type="button" data-pay-method-change onClick={() => openPayMethodModal(full)} disabled={!!processingApptId}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                <NavIcon name="edit" size={9} color="currentColor" />
+                {lang === "nl" ? "Wijzig" : lang === "es" ? "Cambiar" : "Change"}
+              </button>
+            )}
           </div>
         );
       })()}
@@ -16367,6 +16431,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     // rekening of met een deelbetaling.
                     const receivable = isOpenReceivable(a);
                     const showReceive = receivable && (invoiceFilter === "receivable" || a.payment_method === "account" || paidAmountOf(a) > 0);
+                    // Betaald + wijze op de rij zelf: het €-knopje opent het venster
+                    // "Betaalwijze wijzigen" (met "Nog niet betaald" als terugzetten).
+                    const paidToggleTitle = a.paid_at
+                      ? (canChangePayMethod(a)
+                        ? (lang === "nl" ? "Betaald — betaalwijze wijzigen of terugzetten" : lang === "es" ? "Pagada — cambiar la forma de pago o deshacer" : "Paid — change payment method or undo")
+                        : (lang === "nl" ? "Betaald — klik om terug te zetten" : lang === "es" ? "Pagada — haz clic para deshacer" : "Paid — click to undo"))
+                      : (lang === "nl" ? "Markeer als betaald" : lang === "es" ? "Marcar como pagada" : "Mark as paid");
                     // Een verwijderde factuur telt niet meer als open post: zeg
                     // dat erbij, anders verdwijnt een schuld zonder dat de
                     // eigenaar het doorheeft.
@@ -16513,10 +16584,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 </button>
                               ) : (
                               <button
-                                aria-label={a.paid_at ? (lang === "nl" ? "Betaald — klik om terug te zetten" : lang === "es" ? "Pagada — haz clic para deshacer" : "Paid — click to undo") : (lang === "nl" ? "Markeer als betaald" : lang === "es" ? "Marcar como pagada" : "Mark as paid")}
-                                onClick={() => togglePaid(a)}
+                                aria-label={paidToggleTitle}
+                                data-paid-toggle
+                                onClick={() => (a.paid_at && canChangePayMethod(a)) ? openPayMethodModal(a) : togglePaid(a)}
                                 style={{ height: 30, minWidth: 30, padding: a.paid_at && !isMobile ? "0 10px" : 0, borderRadius: 8, border: `1px solid ${a.paid_at ? `${c.success}44` : c.inputBorder}`, background: a.paid_at ? `${c.success}14` : "transparent", color: a.paid_at ? c.success : c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 10, fontWeight: 700, fontFamily: "'Jost',sans-serif", flexShrink: 0 }}
-                                title={a.paid_at ? (lang === "nl" ? "Betaald — klik om terug te zetten" : lang === "es" ? "Pagada — haz clic para deshacer" : "Paid — click to undo") : (lang === "nl" ? "Markeer als betaald" : lang === "es" ? "Marcar como pagada" : "Mark as paid")}
+                                title={paidToggleTitle}
                               >
                                 {/* Mobiel: alleen het €-teken — groen gevuld = betaald;
                                     het "Paid"-label at de ruimte van de medewerker-chip op. */}
@@ -16679,6 +16751,61 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     </div>
                   )}
                   <button className="btn-ghost" onClick={close} disabled={payBusy} style={{ width: "100%", marginTop: 6, fontSize: 11, padding: "10px 14px" }}>{lang === "nl" ? "Sluiten" : lang === "es" ? "Cerrar" : "Close"}</button>
+                </div>
+              </div>
+            );
+          })(), document.body)}
+
+          {/* Betaalwijze achteraf wijzigen (30-11-2026). Kiezen en dan Opslaan:
+              één verkeerde tik in een lijst mag niet meteen de boekhouding
+              omzetten. */}
+          {payMethodFor && createPortal((() => {
+            const a = findApptRow(payMethodFor.id) || payMethodFor;
+            const close = () => { if (!payMethodBusy) setPayMethodFor(null); };
+            const d = parseDate(a.date);
+            const dLabel = `${d.getDate()} ${(lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN)[d.getMonth()]} ${d.getFullYear()}`;
+            const now = ["cash", "pin", "transfer"].includes(a.payment_method) ? a.payment_method : null;
+            const opts = [
+              ["cash", payMethodLabel("cash", lang)],
+              ["pin", payMethodLabel("pin", lang)],
+              ["transfer", payMethodLabel("transfer", lang)],
+              ["open", lang === "nl" ? "Nog niet betaald" : lang === "es" ? "Aún no pagado" : "Not paid yet"],
+            ];
+            const changed = !!payMethodPick && payMethodPick !== now;
+            const note = payMethodPick === "open"
+              ? (lang === "nl" ? `${fmtAmt(cur, a.service_price)} komt onder Nog te ontvangen. Daar registreer je de betaling zodra die binnen is.` : lang === "es" ? `${fmtAmt(cur, a.service_price)} pasa a Por cobrar. Allí registras el pago cuando llegue.` : `${fmtAmt(cur, a.service_price)} moves to To receive. Record the payment there once it comes in.`)
+              : payMethodPick === "cash" && now !== "cash"
+              ? (lang === "nl" ? `Telt in het kasboek op ${dLabel}.` : lang === "es" ? `Cuenta en el libro de caja el ${dLabel}.` : `Counts in the cash book on ${dLabel}.`)
+              : now === "cash" && changed
+              ? (lang === "nl" ? `Gaat uit het kasboek van ${dLabel}.` : lang === "es" ? `Sale del libro de caja del ${dLabel}.` : `Leaves the cash book of ${dLabel}.`)
+              : "";
+            return (
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 410, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+                <div data-pay-method-modal style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 22, maxWidth: 400, width: "100%", color: c.text, maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 2 }}>{lang === "nl" ? "Betaalwijze wijzigen" : lang === "es" ? "Cambiar forma de pago" : "Change payment method"}</div>
+                  <div style={{ fontSize: 12, color: c.textSub, marginBottom: 4 }}>{a.client_name} · {dLabel} · {fmtAmt(cur, a.service_price)}</div>
+                  <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14, lineHeight: 1.5 }}>{a.service_name}</div>
+                  <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>{lang === "nl" ? "Hoe is er betaald?" : lang === "es" ? "¿Cómo se pagó?" : "How was it paid?"}</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
+                    {opts.map(([val, label]) => {
+                      const on = payMethodPick === val;
+                      return (
+                        <button key={val} type="button" data-pay-method-opt={val} onClick={() => setPayMethodPick(val)} disabled={payMethodBusy}
+                          style={{ padding: "10px 8px", borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${on ? accent : c.inputBorder}`, background: on ? `${accent}14` : "transparent", color: on ? accent : c.textSub, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                          {label}
+                          {val === now && <span style={{ fontSize: 9, fontWeight: 500, color: c.textMuted, textTransform: "lowercase" }}>({lang === "nl" ? "nu" : lang === "es" ? "ahora" : "now"})</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {note && <div data-pay-method-note style={{ fontSize: 11, color: c.textMuted, marginBottom: 10, lineHeight: 1.5 }}>{note}</div>}
+                  {a.invoice_sent && changed && (
+                    <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10, lineHeight: 1.5 }}>{lang === "nl" ? "De factuur is al verstuurd; de klant krijgt geen nieuwe mail." : lang === "es" ? "La factura ya se envió; el cliente no recibe un correo nuevo." : "The invoice was already sent; the client does not get a new email."}</div>
+                  )}
+                  <button className="btn-primary" data-pay-method-save disabled={payMethodBusy || !changed} onClick={changePayMethod} style={{ width: "100%", padding: "12px 16px", fontSize: 12, opacity: (payMethodBusy || !changed) ? 0.5 : 1 }}>
+                    {payMethodBusy ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Guardando…" : "Saving…") : (lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save")}
+                  </button>
+                  <button className="btn-ghost" onClick={close} disabled={payMethodBusy} style={{ width: "100%", marginTop: 6, fontSize: 11, padding: "10px 14px" }}>{lang === "nl" ? "Annuleren" : lang === "es" ? "Cancelar" : "Cancel"}</button>
                 </div>
               </div>
             );
