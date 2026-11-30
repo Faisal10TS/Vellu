@@ -1090,10 +1090,14 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
     // kortingscodes, nieuwsbrief, locaties, eigen login per
     // medewerker, meer dan 3 medewerkers, eigen lettertype. Wijzigt de
     // afscherming in OwnerApp, dan deze lijsten mee.
+    // 30-11-2026: "Aanbetaling" klopte niet (alleen het hele bedrag vooraf,
+    // geen deel) en Vellu int de no-show-vergoeding niet, die legt het vast.
+    // "Facturen automatisch verstuurd" klopte ook niet: Vellu maakt de factuur,
+    // de salon verstuurt hem zelf.
     { name: "Starter", price: 19, popular: false, features: {
-      nl: ["Eigen boekingspagina in NL, EN en ES", "Bevestigingen en herinneringen per mail", "Reviews na elk bezoek", "Facturen automatisch verstuurd", "Stempelkaart en verjaardagscodes", "Aanbetaling en no-show-vergoeding", "Wachtlijst", "Eigen branding & logo", "Tot 3 medewerkers", "Klanten en afspraken importeren", "Klantenlijst exporteren"],
-      en: ["Your own booking page in EN, NL and ES", "Email confirmations and reminders", "Reviews after every visit", "Invoices sent automatically", "Stamp card and birthday codes", "Deposits and no-show fees", "Waitlist", "Custom branding & logo", "Up to 3 staff members", "Import clients and appointments", "Export your client list"],
-      es: ["Tu página de reservas en ES, NL y EN", "Confirmaciones y recordatorios por correo", "Reseñas después de cada visita", "Facturas enviadas automáticamente", "Tarjeta de sellos y códigos de cumpleaños", "Depósitos y tarifa por no presentarse", "Lista de espera", "Tu propia marca y logo", "Hasta 3 miembros del equipo", "Importa clientes y citas", "Exporta tu lista de clientes"] } },
+      nl: ["Eigen boekingspagina in NL, EN en ES", "Bevestigingen en herinneringen per mail", "Reviews na elk bezoek", "Facturen automatisch aangemaakt", "Stempelkaart en verjaardagscodes", "Vooruitbetalen en no-showbeleid", "Wachtlijst", "Eigen branding & logo", "Tot 3 medewerkers", "Klanten en afspraken importeren", "Klantenlijst exporteren"],
+      en: ["Your own booking page in EN, NL and ES", "Email confirmations and reminders", "Reviews after every visit", "Invoices created automatically", "Stamp card and birthday codes", "Prepayment and no-show policy", "Waitlist", "Custom branding & logo", "Up to 3 staff members", "Import clients and appointments", "Export your client list"],
+      es: ["Tu página de reservas en ES, NL y EN", "Confirmaciones y recordatorios por correo", "Reseñas después de cada visita", "Facturas creadas automáticamente", "Tarjeta de sellos y códigos de cumpleaños", "Pago por adelantado y política de no-show", "Lista de espera", "Tu propia marca y logo", "Hasta 3 miembros del equipo", "Importa clientes y citas", "Exporta tu lista de clientes"] } },
     { name: "Professional", price: 35, popular: true, features: {
       nl: ["Alles van Starter +", "Onbeperkt medewerkers", "Eigen login per medewerker", "Kassa, productverkoop en voorraad", "Analytics-dashboard", "Kortingscodes", "Nieuwsbrief naar al je klanten", "Meerdere locaties", "Eigen lettertype op je pagina", "Prioriteit support"],
       en: ["Everything in Starter +", "Unlimited staff members", "Own login for each staff member", "Till, product sales and stock", "Analytics dashboard", "Discount codes", "Newsletter to all your clients", "Multiple locations", "Your own font on your page", "Priority support"],
