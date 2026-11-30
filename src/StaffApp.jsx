@@ -14,7 +14,7 @@ import {
   salonNow, tzFor, localToUtc, fetchAllRows,
   EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate, fmtPrice,
-  formatRegion,
+  formatRegion, ServiceIcon, serviceIconKeyOf,
 } from "./shared.jsx";
 import WhatsNewModal from "./WhatsNewModal.jsx";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
@@ -177,6 +177,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const [salonStaff, setSalonStaff] = useState([]);
   const [staffFilter, setStaffFilter] = useState(staffMember.id);
   const [services, setServices] = useState([]);
+  // Categorieën alleen voor het automatische dienst-icoon (serviceIconKeyOf),
+  // zodat de medewerker hetzelfde icoon ziet als de eigenaar en de klant.
+  const [svcCategories, setSvcCategories] = useState([]);
   // Catalogus voor het aandeel in een gecombineerde boeking: ALLE diensten van
   // de salon (niet alleen de eigen, zoals `services`) plus de teamprijzen. Het
   // deel van de collega moet ook te prijzen zijn, anders is de boeking niet te
@@ -329,7 +332,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         // where this stylist owns only a non-primary service still surface in
         // their own agenda. We filter to "mine" client-side against staff_id,
         // staff_assignments and service_breakdown.
-        const [{ data: apptsAll }, { data: svcs }, { data: manual }, { data: blocks }, { data: staffRows }, { data: myLinks }] = await Promise.all([
+        const [{ data: apptsAll }, { data: svcs }, { data: manual }, { data: blocks }, { data: staffRows }, { data: myLinks }, { data: svcCats }] = await Promise.all([
           // Server-side gefilterd: staff_list_appointments (SECURITY DEFINER)
           // stript prijs- en contactvelden volgens de owner-toggles vóórdat
           // er iets over de lijn gaat — de UI-gating hieronder is dus geen
@@ -347,6 +350,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           // zijn voor medewerkers niet meer leesbaar (audit S1-12).
           seeAll ? supabase.from("public_staff").select("id, name, position").eq("owner_id", salonProfile.id).eq("active", true).order("position") : Promise.resolve({ data: [] }),
           supabase.from("staff_services").select("service_id").eq("staff_id", staffMember.id),
+          // Mislukt dit, dan gokt het icoon alleen op de dienstnaam.
+          supabase.from("service_categories").select("id, name_nl, name_en, name_es").eq("owner_id", salonProfile.id).then(r => r, () => ({ data: [] })),
         ]);
         if (cancelled) return;
         const isMine = (a) => {
@@ -378,6 +383,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           photos: (s.service_photos || []).map(p => ({ id: p.id, url: p.storage_path }))
         }));
         setServices(mapped.filter(s => mySvcIds.length === 0 || mySvcIds.includes(s.id)));
+        setSvcCategories(svcCats || []);
         // Aandeel-catalogus: alle diensten meteen, de teamprijzen erachteraan
         // (losse vraag; mislukt die, dan rekenen we met de standaardprijzen —
         // de delen worden toch naar rato op het totaal geschaald).
@@ -2091,14 +2097,19 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           {sorted.map(([name, stats]) => {
                             const svc = services.find(s => s.id === stats.serviceId || (lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)) === name);
                             const thumb = svc?.photos?.[0]?.url;
+                            // Geen foto: het icoon van de dienst; "none" = lege ruimte (geen vakje),
+                            // zodat namen en balken in deze top 5 gelijk blijven.
+                            const ik = thumb ? null : serviceIconKeyOf(svc || { name }, svcCategories);
                             return (
                               <div key={name} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                                {ik === "none" ? <div aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0 }} /> : (
                                 <div style={{ width: 40, height: 40, borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}>
                                   {thumb ? (
                                     <img src={thumb} alt="" loading="lazy" onError={e => { e.target.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }} />
                                   ) : null}
-                                  <NavIcon name="scissors" size={16} color={c.textMuted} />
+                                  {!thumb && <ServiceIcon name={ik} size={16} color={c.textMuted} />}
                                 </div>
+                                )}
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
                                     <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
@@ -3547,14 +3558,14 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           <>
                             <div style={{ display: "flex", alignItems: "center", gap: 14, padding: 16, cursor: "pointer", background: isExp ? `${accent}08` : "transparent", transition: "background 0.15s" }}
                               onClick={() => setExpandedStaffSvc(isExp ? null : s.id)}>
+                              {(heroPhoto || serviceIconKeyOf(s, svcCategories) !== "none") && (
                               <div style={{ width: 48, height: 48, borderRadius: 12, background: heroPhoto ? "transparent" : c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}>
                                 {heroPhoto ? (
                                   <img src={heroPhoto} alt="" loading="lazy" onError={e => { e.target.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                                 ) : null}
-                                <div style={{ position: heroPhoto ? "absolute" : "static", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: c.inputBg, zIndex: heroPhoto ? -1 : 0 }}>
-                                  <NavIcon name="scissors" size={18} color={c.textMuted} />
-                                </div>
+                                {!heroPhoto && <ServiceIcon name={serviceIconKeyOf(s, svcCategories)} size={18} color={c.textMuted} />}
                               </div>
+                              )}
                               <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
                                 <div style={{ fontSize: 14, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)}</div>
                                 <div style={{ fontSize: 11, color: c.textMuted, marginTop: 3, display: "flex", gap: 8, flexWrap: "wrap" }}>

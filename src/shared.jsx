@@ -3294,6 +3294,9 @@ const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName =
     box-shadow: 0 22px 40px -26px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.04);
     transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.2s;
   }
+  /* Dienst zonder foto met icoon "none" (alleen tekst): geen vakje, dus
+     ook geen eerste kolom — anders schuift de naam in de smalle kolom. */
+  .profile-service-row.no-thumb { grid-template-columns: minmax(0, 1fr) auto; }
   @media (hover: hover) {
     .profile-service-row:hover { transform: translateY(-3px); border-color: ${accent}55; box-shadow: 0 30px 50px -26px rgba(0,0,0,0.42), 0 2px 4px rgba(0,0,0,0.04); }
   }
@@ -3747,6 +3750,163 @@ function NavIcon({ name, size = 18, color = "currentColor" }) {
   return icons[name] || null;
 }
 
+// ── Dienst-iconen (30-11-2026, Faisal: "we have a set of icons they can
+// choose from so they can pick one for their services cause what if they cut
+// hair ... and then they also do nails") ───────────────────────────────────
+// Een dienst zonder foto toonde overal een schaar. Nu kiest de salon per
+// dienst een icoon uit deze vaste set (services.icon), of "none" = alleen
+// tekst, zonder vakje. Leeg (null) = automatisch op categorie + naam
+// (serviceIconKeyOf). Eigen SVG's in de lijnstijl van NavIcon, nooit emoji
+// (iOS tekent die als Apple-emoji). Nieuwe sleutel = alleen hier toevoegen;
+// de database bewaart de sleutel als tekst (onbekend = automatisch).
+const SERVICE_ICON_PATHS = {
+  scissors: <><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></>,
+  comb: <><rect x="3" y="6" width="18" height="4.5" rx="1.2"/><path d="M5 10.5V17M8 10.5V18M11 10.5V17M14 10.5V18M17 10.5V17M20 10.5V15"/></>,
+  dryer: <><circle cx="9" cy="9" r="6"/><circle cx="9" cy="9" r="2"/><path d="M15 6.5h5.5v5H15"/><path d="M8 15l-1.2 6h3L11 15"/></>,
+  beard: <path d="M12 13c-1.5-2-4-3.5-6.5-2.5C3.8 11.2 3 13 2 13c1 2.5 3.5 4 6 3.2 1.8-.6 3-2 4-3.2zm0 0c1.5-2 4-3.5 6.5-2.5C20.2 11.2 21 13 22 13c-1 2.5-3.5 4-6 3.2-1.8-.6-3-2-4-3.2z"/>,
+  // Scheermes (veiligheidsscheermes): kop, hals, steel.
+  shave: <><rect x="6" y="3" width="12" height="4.5" rx="1"/><path d="M12 7.5v3"/><path d="M12 10.5a1.2 1.2 0 011.2 1.2v8.1a1.2 1.2 0 01-2.4 0v-8.1a1.2 1.2 0 011.2-1.2z"/></>,
+  // Nagellakflesje: brede romp, korte hals, smalle dop (het oude smalle
+  // flesje las verkeerd).
+  polish: <><rect x="10" y="2" width="4" height="7" rx="1"/><path d="M9 9h6v2.5H9z"/><rect x="5" y="11.5" width="14" height="10.5" rx="2.5"/><path d="M8.5 15v3.5"/></>,
+  // Open hand met gelakte nagels (handvorm naar Tabler "hand-stop", MIT).
+  // Dit is het automatische icoon voor alle nageldiensten.
+  manicure: <><path d="M8 13V5.5a1.5 1.5 0 013 0V12M11 5.5v-2a1.5 1.5 0 013 0V12M14 5.5a1.5 1.5 0 013 0V12M17 7.5a1.5 1.5 0 013 0V16a6 6 0 01-6 6h-2 .21a6 6 0 01-5.01-2.7L7 19c-.31-.48-1.41-2.39-3.29-5.73a1.5 1.5 0 01.54-2.02 1.87 1.87 0 012.28.28L8 13"/><path fill="currentColor" stroke="none" d="M8.3 5.5a1.2 1.2 0 012.4 0v1.6H8.3zM11.3 3.5a1.2 1.2 0 012.4 0v1.6h-2.4zM14.3 5.5a1.2 1.2 0 012.4 0v1.6h-2.4zM17.3 7.5a1.2 1.2 0 012.4 0v1.6h-2.4z"/></>,
+  pedicure: <><path d="M8.5 22c-2.2 0-3.2-2-3.2-4.5 0-3 1.3-6 1.6-8.5.4-2.5 2-3.5 3.5-3 1.6.5 2 2.2 1.8 4-.3 2.5-.3 4.3.4 6.5.8 2.4-.7 5.5-4.1 5.5z"/><circle cx="13" cy="4.5" r="1.3"/><circle cx="15.8" cy="6" r="1.1"/><circle cx="17.6" cy="8.4" r="1"/><circle cx="18.6" cy="11" r=".9"/></>,
+  lashes: <><path d="M3 10c2.5 3.5 5.5 5 9 5s6.5-1.5 9-5"/><path d="M6 13.2l-1.4 2.4M9 14.6l-.7 2.7M12 15v2.8M15 14.6l.7 2.7M18 13.2l1.4 2.4"/></>,
+  brows: <><path d="M3 9c3-3.5 7-4.5 11-3.5 2.6.6 5 2 7 4"/><path d="M5 16s2.5-3 7-3 7 3 7 3-2.5 3-7 3-7-3-7-3z"/><circle cx="12" cy="16" r="1.3"/></>,
+  makeup: <><rect x="8" y="13" width="8" height="9" rx="1"/><rect x="9" y="10" width="6" height="3"/><path d="M9.5 10V5.5L14.5 3v7"/></>,
+  brush: <><path d="M3 21c0-3.5 1.5-6.5 4.5-8l3.5 3.5C9.5 19.5 6.5 21 3 21z"/><path d="M7.5 13l2-2 3.5 3.5-2 2"/><path d="M11.5 11L20 2.5 21.5 4 13 12.5"/></>,
+  skincare: <><path d="M12 2.5s6.5 7 6.5 11.5a6.5 6.5 0 01-13 0C5.5 9.5 12 2.5 12 2.5z"/><path d="M9 14.5a3 3 0 002.5 3"/></>,
+  spa: <><path d="M12 4c2 2 3 4.5 3 7.5S14 17 12 19c-2-2-3-4.5-3-7.5S10 6 12 4z"/><path d="M12 19c-3.5 0-7-2-8.5-6 2.2-.3 4.2.2 5.8 1.3M12 19c3.5 0 7-2 8.5-6-2.2-.3-4.2.2-5.8 1.3"/><path d="M5 21.5h14"/></>,
+  massage: <><ellipse cx="12" cy="18.5" rx="7" ry="2.8"/><ellipse cx="12" cy="12.8" rx="5" ry="2.4"/><ellipse cx="12" cy="7.8" rx="3.2" ry="1.9"/></>,
+  waxing: <><path d="M5 11h14v8a3 3 0 01-3 3H8a3 3 0 01-3-3z"/><path d="M4 11h16"/><path d="M15 2l-4 9"/><path d="M8 11v2.5a1 1 0 002 0V11"/></>,
+  sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></>,
+  pmu: <><path d="M4 20l2-5L16.5 4.5a2.1 2.1 0 013 3L9 18z"/><path d="M14.5 6.5l3 3"/></>,
+  leaf: <><path d="M11 20A7 7 0 019.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.2-6"/></>,
+  sparkle: <path d="M12 2l2.4 7.2H22l-6 4.8 2.4 7.2L12 16l-6.4 5.2L8 14 2 9.2h7.6z"/>,
+  diamond: <path d="M12 2L2 12l10 10 10-10z"/>,
+  heart: <path d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21.2l7.8-7.8 1-1.1a5.5 5.5 0 000-7.7z"/>,
+  crown: <><path d="M2 18l2-11 5 5 3-7 3 7 5-5 2 11z"/><path d="M2 21h20"/></>,
+  gift: <><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13"/><path d="M12 8H8.5a2.5 2.5 0 010-5C11 3 12 8 12 8zM12 8h3.5a2.5 2.5 0 000-5C13 3 12 8 12 8z"/></>,
+};
+// Volgorde + namen voor de kiezer (eigenaar, Diensten → dienst bewerken).
+const SERVICE_ICONS = [
+  ["scissors", "Knippen", "Haircut", "Corte"],
+  ["comb", "Styling", "Styling", "Peinado"],
+  ["dryer", "Föhnen", "Blow-dry", "Secado"],
+  ["beard", "Baard", "Beard", "Barba"],
+  ["shave", "Scheren", "Shave", "Afeitado"],
+  ["polish", "Nagellak", "Nail polish", "Esmalte"],
+  ["manicure", "Manicure", "Manicure", "Manicura"],
+  ["pedicure", "Pedicure", "Pedicure", "Pedicura"],
+  ["lashes", "Wimpers", "Lashes", "Pestañas"],
+  ["brows", "Wenkbrauwen", "Brows", "Cejas"],
+  ["makeup", "Make-up", "Make-up", "Maquillaje"],
+  ["brush", "Kwast", "Brush", "Brocha"],
+  ["skincare", "Huidverzorging", "Skincare", "Cuidado facial"],
+  ["spa", "Spa", "Spa", "Spa"],
+  ["massage", "Massage", "Massage", "Masaje"],
+  ["waxing", "Harsen", "Waxing", "Depilación"],
+  ["sun", "Zonnebank", "Tanning", "Bronceado"],
+  ["pmu", "PMU / tattoo", "PMU / tattoo", "PMU / tatuaje"],
+  ["leaf", "Natuurlijk", "Natural", "Natural"],
+  ["sparkle", "Glans", "Sparkle", "Brillo"],
+  ["diamond", "Diamant", "Diamond", "Diamante"],
+  ["heart", "Hart", "Heart", "Corazón"],
+  ["crown", "Bruid / VIP", "Bridal / VIP", "Novia / VIP"],
+  ["gift", "Cadeau", "Gift", "Regalo"],
+].map(([key, nl, en, es]) => ({ key, nl, en, es }));
+const SERVICE_ICON_LABEL = (key, lang) => {
+  const hit = SERVICE_ICONS.find(x => x.key === key);
+  return hit ? (hit[lang] || hit.en) : "";
+};
+// Welk icoon toont een dienst? "none" = geen vakje (alleen tekst); een
+// bekende sleutel = die; anders automatisch op categorie + naam (dezelfde
+// gok overal: eigenaar, medewerker, boekingspagina). categories mag leeg
+// zijn; dan telt alleen de dienstnaam.
+const serviceIconKeyOf = (s, categories = []) => {
+  const own = String(s?.icon || "").trim();
+  if (own === "none") return "none";
+  if (own && SERVICE_ICON_PATHS[own]) return own;
+  const cat = (categories || []).find(x => x && x.id === s?.category_id);
+  // Eerst de dienstnaam, dan pas de categorie: "Brow lift" in de categorie
+  // "Brows & Lashes" hoort wenkbrauwen te krijgen, niet wimpers.
+  const svcText = [s?.name_nl, s?.name_en, s?.name_es, s?.name].filter(Boolean).join(" ").toLowerCase();
+  const catText = [cat?.name_nl, cat?.name_en, cat?.name_es, cat?.name].filter(Boolean).join(" ").toLowerCase();
+  // "kleur"/"color" is te zwak voor de schaar: "Airbrush per color" in een
+  // nagelcategorie moet de hand krijgen. Pas als niets anders past.
+  const weakHair = (t) => (/kleur|colou?r|styling/.test(t) ? "scissors" : null);
+  return guessServiceIcon(svcText) || guessServiceIcon(catText) || weakHair(svcText) || weakHair(catText) || "sparkle";
+};
+const guessServiceIcon = (naam) => {
+  if (!naam) return null;
+  if (/pmu|permanent make|microblad|tattoo|tatuaje/.test(naam)) return "pmu";
+  // \b rond teen/toe: anders wordt "Toeslag" of "toevoeging" een voet.
+  if (/pedicure|pedicura|voet|foot|feet|\bteen\b|\btoes?\b/.test(naam)) return "pedicure";
+  if (/manicure|manicura/.test(naam)) return "manicure";
+  if (/nagel|nail|uña|biab|acryl|polygel|gel ?polish|gellak|shellac|cuticle|cutícula|gel ?-?x\b|soak ?off/.test(naam)) return "manicure";
+  if (/wimper|lash|pestaña/.test(naam)) return "lashes";
+  if (/wenkbrauw|brow|ceja/.test(naam)) return "brows";
+  if (/wax|hars|sugar|suiker|onthar|depila/.test(naam)) return "waxing";
+  // "Skin fade" is een kapsel, geen huidbehandeling.
+  if (/\bfade\b/.test(naam)) return "scissors";
+  if (/gezicht|facial|skin|huid|peel|glow|dermapl|microneedl|facial/.test(naam)) return "skincare";
+  if (/massage|masaje/.test(naam)) return "massage";
+  if (/spa|relax|sauna/.test(naam)) return "spa";
+  if (/make-?up|visagie|maquill/.test(naam)) return "makeup";
+  if (/bruid|bridal|wedding|novia/.test(naam)) return "crown";
+  if (/baard|beard|barba|barber/.test(naam)) return "beard";
+  if (/scheer|shave|afeit/.test(naam)) return "shave";
+  if (/zonnebank|spray ?tan|tanning|bronce/.test(naam)) return "sun";
+  if (/föhn|fohn|blow|brushing|secado/.test(naam)) return "dryer";
+  // Vlechten zijn haar, maar zonder schaar: de kam.
+  if (/braid|vlecht|trenza|cornrow|ponytail|paardenstaart|\blocs?\b/.test(naam)) return "comb";
+  if (/knip|kapper|cut|hair|haar|corte|pelo|balayage|highlight|kapsel|peinado/.test(naam)) return "scissors";
+  return null;
+};
+function ServiceIcon({ name, size = 18, color = "currentColor" }) {
+  const paths = SERVICE_ICON_PATHS[name] || SERVICE_ICON_PATHS.sparkle;
+  // stroke via currentColor zodat gevulde delen (gelakte nagels) dezelfde kleur krijgen.
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" style={color !== "currentColor" ? { color } : undefined} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{paths}</svg>;
+}
+// Kiezer voor het dienst-icoon (eigenaar, Diensten → dienst → Foto/icoon).
+// value = services.icon (null/"" = automatisch, "none" = alleen tekst, of een
+// sleutel); autoKey = wat automatisch zou worden getoond. Eén tik = opslaan.
+function ServiceIconPicker({ value, autoKey, onChange, lang = "nl", c, accent, busy = false }) {
+  const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const cur = value === "none" ? "none" : (value && SERVICE_ICON_PATHS[value] ? value : null);
+  const tile = (on) => ({ height: 44, minWidth: 0, borderRadius: 8, cursor: busy ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, fontFamily: "inherit",
+    border: `1.5px solid ${on ? accent : c.inputBorder}`, background: on ? `${accent}14` : "transparent", color: on ? accent : c.textSub, opacity: busy ? 0.6 : 1 });
+  const pick = (k) => { if (!busy && k !== cur) onChange(k); };
+  const label = cur === "none" ? L("Geen icoon: alleen de naam", "No icon: name only", "Sin icono: solo el nombre")
+    : cur ? SERVICE_ICON_LABEL(cur, lang)
+    : `${L("Automatisch", "Automatic", "Automático")} · ${SERVICE_ICON_LABEL(autoKey, lang)}`;
+  return (
+    <div data-service-icon-picker>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(44px, 1fr))", gap: 6 }}>
+        <button type="button" data-icon-opt="auto" aria-pressed={cur === null} title={L("Automatisch (op categorie en naam)", "Automatic (by category and name)", "Automático (por categoría y nombre)")}
+          onClick={() => pick(null)} style={{ ...tile(cur === null), gridColumn: "span 2", gap: 6, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+          <ServiceIcon name={autoKey} size={16} color="currentColor" />{L("Auto", "Auto", "Auto")}
+        </button>
+        {/* Geen direct na Auto: twee brede tegels samen op de eerste rij, dan
+            kan er bij geen enkele breedte een gat voor Geen vallen. */}
+        <button type="button" data-icon-opt="none" aria-pressed={cur === "none"} title={L("Geen icoon: alleen de naam", "No icon: name only", "Sin icono: solo el nombre")}
+          onClick={() => pick("none")} style={{ ...tile(cur === "none"), gridColumn: "span 2", fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", borderStyle: cur === "none" ? "solid" : "dashed" }}>
+          {L("Geen", "None", "Ninguno")}
+        </button>
+        {SERVICE_ICONS.map(ic => (
+          <button key={ic.key} type="button" data-icon-opt={ic.key} aria-pressed={cur === ic.key} aria-label={ic[lang] || ic.en} title={ic[lang] || ic.en}
+            onClick={() => pick(ic.key)} style={tile(cur === ic.key)}>
+            <ServiceIcon name={ic.key} size={20} color="currentColor" />
+          </button>
+        ))}
+      </div>
+      <div data-icon-current style={{ fontSize: 11, color: c.textMuted, marginTop: 8 }}>{label}</div>
+    </div>
+  );
+}
+
 function PTitle({ children, sub }) {
   const { colors: c } = useTheme();
   return (
@@ -4140,7 +4300,7 @@ export {
   TAX_RULES, TAX_REGIONS_BY_COUNTRY, taxRuleFor, resolveTax,
   PAGE_FONTS, getPageFont, ensurePageFontLoaded,
   makeCSS,
-  Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable, planMatrix, variantFromPrice,
+  Layout, NavIcon, ServiceIcon, ServiceIconPicker, SERVICE_ICONS, SERVICE_ICON_LABEL, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable, planMatrix, variantFromPrice,
   Linkify,
   RESERVED_SLUGS,
   supabase,

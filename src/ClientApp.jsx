@@ -11,7 +11,7 @@ import {
   getGoogleCalUrl, getWhatsAppUrl, getWhatsAppClientBookedMsg, getWhatsAppReminderMsg,
   getToday as deviceNow, fmt, parseDate, getDays, salonNow, tzFor, localToUtc, fetchAllRows,
   genTimes, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
-  DEFAULT_HOURS, T, Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header,
+  DEFAULT_HOURS, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header,
   getPageFont, ensurePageFontLoaded, curSym, fmtPrice, variantFromPrice, Linkify, readableAccent, onAccentInk, accentTextOn, blockAppliesOn, EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate,
 } from "./shared.jsx";
@@ -4023,19 +4023,11 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     );
   };
 
-  // Icoon voor een dienst zonder foto, op basis van de categorienaam — niet
-  // overal dezelfde schaar (Bloom-demo, 15-09).
-  const svcIcon = (s) => {
-    const cat = categories.find(x => x.id === s.category_id);
-    const naam = `${cat?.name_nl || ""} ${cat?.name_en || ""} ${cat?.name || ""} ${svcName(s)}`.toLowerCase();
-    if (/nagel|nail|manicure|pedicure|biab|acryl|polygel|gel/.test(naam)) return "sparkle";
-    if (/wenkbrauw|brow|lash|wimper|eye/.test(naam)) return "eye";
-    if (/gezicht|facial|skin|huid|peel|glow/.test(naam)) return "beauty";
-    if (/wax|hars|sugar|suiker|onthar|laser/.test(naam)) return "diamond";
-    if (/massage|spa|relax/.test(naam)) return "wave";
-    if (/make-?up|visagie|lip|pmu|permanent|tattoo/.test(naam)) return "palette";
-    return "scissors";
-  };
+  // Icoon voor een dienst zonder foto: wat de salon koos (services.icon,
+  // 30-11-2026), anders automatisch op categorie + naam — dezelfde regel als
+  // in de eigenaars- en medewerkersapp (serviceIconKeyOf in shared.jsx).
+  // "none" = alleen tekst, zonder vakje.
+  const svcIconKey = (s) => serviceIconKeyOf(s, categories);
 
   if (mode === "profile") return (
     <Layout accent={accent} rawAccent={initialSalon.accent} textAccent={accentText}>
@@ -4237,12 +4229,19 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
               })()}
 
               <div className="profile-services-grid">
-                {(servicesExpanded ? profileFilteredServices : profileFilteredServices.slice(0, 12)).map(s => (
-                  <div key={s.id} className="profile-service-row" data-service-card onClick={() => enterBooking(s)}>
-                    <div className="profile-service-thumb" style={{ display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative", ...(s.photos?.length > 0 ? {} : { background: `${accent}14`, borderColor: `${accent}33` }) }}>
-                      {s.photos?.length > 0 ? <img src={thumbOf(s.photos[0].url || s.photos[0], 240)} alt={svcName(s)} loading="lazy" onError={thumbFallback(s.photos[0].url || s.photos[0], e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${s.photos[0].focal_x ?? 50}% ${s.photos[0].focal_y ?? 50}%`, position: "absolute", inset: 0, zIndex: 1 }} /> : null}
-                      <NavIcon name={s.photos?.length > 0 ? "scissors" : svcIcon(s)} size={20} color={s.photos?.length > 0 ? c.textMuted : accentText} />
+                {(servicesExpanded ? profileFilteredServices : profileFilteredServices.slice(0, 12)).map(s => {
+                  const hasPhoto = s.photos?.length > 0;
+                  const ik = svcIconKey(s);
+                  const noThumb = !hasPhoto && ik === "none";
+                  return (
+                  <div key={s.id} className={`profile-service-row${noThumb ? " no-thumb" : ""}`} data-service-card onClick={() => enterBooking(s)}>
+                    {!noThumb && (
+                    <div className="profile-service-thumb" style={{ display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative", ...(hasPhoto ? {} : { background: `${accent}14`, borderColor: `${accent}33` }) }}>
+                      {hasPhoto ? <img src={thumbOf(s.photos[0].url || s.photos[0], 240)} alt={svcName(s)} loading="lazy" onError={thumbFallback(s.photos[0].url || s.photos[0], e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${s.photos[0].focal_x ?? 50}% ${s.photos[0].focal_y ?? 50}%`, position: "absolute", inset: 0, zIndex: 1 }} /> : null}
+                      {/* Onder een foto alleen zichtbaar als die niet laadt. */}
+                      {ik !== "none" && <ServiceIcon name={ik} size={20} color={hasPhoto ? c.textMuted : accentText} />}
                     </div>
+                    )}
                     <div className="profile-service-info">
                       <div className="profile-service-name">{svcName(s)}</div>
                       {(() => {
@@ -4282,7 +4281,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
               {profileFilteredServices.length > 12 && (
                 <div style={{ display: "flex", justifyContent: "center", marginTop: 16 }}>
@@ -5365,12 +5365,15 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         transition: "all 0.2s",
                       }}
                     >
-                      {/* Thumbnail or placeholder */}
-                      <div style={{ width: 52, height: 52, borderRadius: 12, background: c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}
+                      {/* Thumbnail or placeholder: het icoon van de dienst
+                          (services.icon of automatisch); "none" = geen vakje. */}
+                      {(heroThumb || svcIconKey(s) !== "none") && (
+                      <div style={{ width: 52, height: 52, borderRadius: 12, background: heroThumb ? c.inputBg : `${accent}14`, border: `1px solid ${heroThumb ? c.border : `${accent}33`}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}
                         onClick={e => { if (heroThumb && s.photos?.length > 0) { e.stopPropagation(); setGallery({ photos: s.photos, idx: 0 }); } }}>
                         {heroThumb ? <img src={thumbOf(heroThumb, 240)} alt="" loading="lazy" onError={thumbFallback(heroThumb, e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${s.photos?.[0]?.focal_x ?? 50}% ${s.photos?.[0]?.focal_y ?? 50}%`, position: "absolute", inset: 0, zIndex: 1 }} /> : null}
-                        {!heroThumb && <NavIcon name="scissors" size={18} color={c.textMuted} />}
+                        {!heroThumb && <ServiceIcon name={svcIconKey(s)} size={20} color={accentText} />}
                       </div>
+                      )}
                       {/* Name + meta */}
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 500, fontSize: 14, color: c.text, marginBottom: 4 }}>{svcName(s)}</div>

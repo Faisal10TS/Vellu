@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026 (later): icoon per dienst (TTB: "every salon can add their
+    // own ... or none at all, only text"). services.icon.
+    id: "2026-11-30b",
+    date: "2026-11-30",
+    title: { nl: "Kies een icoon per dienst", en: "Pick an icon for each service", es: "Elige un icono para cada servicio" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Een dienst zonder foto krijgt nu een passend icoon: een hand bij nagels, een schaar bij knippen, een oog bij wenkbrauwen. Niet goed gekozen? Open de dienst bij Diensten, tik op Foto/icoon en kies zelf een icoon, of Geen voor alleen de naam. Je boekingspagina toont meteen je keuze.",
+          en: "A service without a photo now gets a matching icon: a hand for nails, scissors for haircuts, an eye for brows. Not the right one? Open the service in Services, tap Photo/icon and pick your own, or None to show the name only. Your booking page shows your choice right away.",
+          es: "Un servicio sin foto ahora tiene un icono adecuado: una mano para uñas, unas tijeras para cortes, un ojo para cejas. ¿No es el correcto? Abre el servicio en Servicios, toca Foto/icono y elige el tuyo, o Ninguno para mostrar solo el nombre. Tu página de reservas muestra tu elección al instante.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026: betaalwijze achteraf wijzigen (TTNB: "I want to be able to
     // edit that it was not bank transfer").
     id: "2026-11-30a",

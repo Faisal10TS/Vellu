@@ -17,7 +17,7 @@ import {
   getPaymentLinkWithAmount,
   getToday, fmt, parseDate, getDays,
   TIMES, genTimes, SLOT_INTERVALS, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
-  DEFAULT_HOURS, T, Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable,
+  DEFAULT_HOURS, T, Layout, NavIcon, ServiceIcon, ServiceIconPicker, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable,
   PAGE_FONTS, getPageFont, ensurePageFontLoaded, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, TAX_REGIONS_BY_COUNTRY, taxRuleFor, currencyForCountry, COUNTRIES, salonLangOf, isSaleRow,
   AT, AT_COLORS, AtelierSkin, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf, staffScopedRow, partLabelOf,
   paidAmountOf, outstandingOf, paymentPatchForPrice, OPEN_PAY_METHODS, isOpenReceivable, receivableKeyOf, ageLabel, getWhatsAppRefundMsg, getWhatsAppNoShowFeeMsg, waDigits, partPricesOf,
@@ -6373,7 +6373,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [svcSeg, setSvcSeg] = useState("prijzen");
   const [svcCatFilter, setSvcCatFilter] = useState("all");
   const [variantPriceFold, setVariantPriceFold] = useState(null);
-  useEffect(() => { setSvcSeg("prijzen"); setVariantPriceFold(null); }, [expandedServiceId]);
+  // Tik op het foto/icoon-vakje opent de dienst meteen op "fotos": die keuze
+  // gaat via svcSegNext mee, anders zet het openen hem terug op "prijzen".
+  const svcSegNext = useRef(null);
+  useEffect(() => { setSvcSeg(svcSegNext.current || "prijzen"); svcSegNext.current = null; setVariantPriceFold(null); }, [expandedServiceId]);
+  const openServiceOn = (id, seg) => { if (expandedServiceId === id) { setSvcSeg(seg); return; } svcSegNext.current = seg; setExpandedServiceId(id); };
   const [showNewServiceForm, setShowNewServiceForm] = useState(false);
   // Prijslijst inlezen (24-10-2026): venster bij Diensten.
   const [showPriceImport, setShowPriceImport] = useState(false);
@@ -11263,6 +11267,26 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   };
 
   const [photoUploading, setPhotoUploading] = useState(null); // serviceId or null
+  // Icoon van een dienst zonder foto (30-11-2026): null = automatisch,
+  // "none" = alleen tekst, anders een sleutel uit SERVICE_ICONS. Eén tik in
+  // de kiezer slaat meteen op, net als de zichtbaarheid-schakelaar.
+  const [iconSavingFor, setIconSavingFor] = useState(null);
+  const setServiceIcon = async (s, key) => {
+    if (!s?.id || iconSavingFor) return;
+    const prev = s.icon ?? null;
+    const next = key || null;
+    if (prev === next) return;
+    setIconSavingFor(s.id);
+    update(d => { d.services = d.services.map(x => x.id === s.id ? { ...x, icon: next } : x); return d; });
+    try {
+      const { data: hit, error } = await supabase.from("services").update({ icon: next }).eq("id", s.id).eq("owner_id", salonData.owner_id).select("id");
+      if (error || !hit || hit.length === 0) throw error || new Error("no_row");
+    } catch (e) {
+      console.error("dienst-icoon opslaan mislukt:", e);
+      update(d => { d.services = d.services.map(x => x.id === s.id ? { ...x, icon: prev } : x); return d; });
+      toast.show(lang === "nl" ? "Icoon opslaan mislukt" : lang === "es" ? "No se pudo guardar el icono" : "Could not save the icon", "error");
+    } finally { setIconSavingFor(null); }
+  };
 
   const addPhoto = async (serviceId, file) => {
     if (!file) return;
@@ -13874,12 +13898,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             {sorted.map(([name, stats], idx) => {
                               const svc = (salonData.services || []).find(s => s.id === stats.serviceId || (lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)) === name);
                               const thumb = svc?.photos?.[0]?.url || svc?.photos?.[0];
+                              // Geen foto: het icoon van de dienst; "none" = lege ruimte (geen vakje),
+                              // zodat namen en balken in deze top 5 gelijk blijven.
+                              const ik = thumb ? null : serviceIconKeyOf(svc || { name }, salonData.categories);
                               return (
                                 <div key={name} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                                  {ik === "none" ? <div aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0 }} /> : (
                                   <div style={{ width: 40, height: 40, borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}>
                                     {thumb ? <img src={thumb} alt="" loading="lazy" onError={e => { e.target.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", inset: 0, zIndex: 1 }} /> : null}
-                                    {!thumb && <NavIcon name="scissors" size={16} color={c.textMuted} />}
+                                    {!thumb && <ServiceIcon name={ik} size={16} color={c.textMuted} />}
                                   </div>
+                                  )}
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
                                       <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
@@ -17208,12 +17237,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     const name = stats.label;
                     const svc = stats.serviceId ? svcList.find(s => s.id === stats.serviceId) : null;
                     const thumb = svc?.photos?.[0]?.url || svc?.photos?.[0];
+                    const ik = thumb ? null : serviceIconKeyOf(svc || { name }, salonData.categories);
                     return (
                       <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: idx === sorted.length - 1 ? 0 : 14 }}>
+                        {ik === "none" ? <div aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0 }} /> : (
                         <div style={{ width: 40, height: 40, borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}>
                           {thumb ? <img src={thumb} alt="" loading="lazy" onError={e => { e.target.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", inset: 0, zIndex: 1 }} /> : null}
-                          {!thumb && <NavIcon name="scissors" size={16} color={c.textMuted} />}
+                          {!thumb && <ServiceIcon name={ik} size={16} color={c.textMuted} />}
                         </div>
+                        )}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
                             <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
@@ -19166,6 +19198,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const extrasCount = (s.extras || []).length;
                   const photoCount = (s.photos || []).length;
                   const heroPhoto = s.photos?.[0]?.url || s.photos?.[0];
+                  const svcIconKey = serviceIconKeyOf(s, salonData.categories);
                   const minVariantPrice = variantCount > 0 ? variantFromPrice(s.variants) : null;
                   const displayPrice = minVariantPrice !== null ? `${t.from} ${fmtAmt(cur, minVariantPrice)}` : `${fmtAmt(cur, parseFloat(s.price))}`;
 
@@ -19282,11 +19315,18 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             {salonData.services.length > 1 && (
                               <DragHandle listeners={listeners} attributes={attributes} color={c.textMuted} />
                             )}
-                            {/* Thumb */}
-                            <div style={{ width: 48, height: 48, borderRadius: 12, background: c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}>
+                            {/* Thumb: foto, anders het gekozen (of automatische) icoon;
+                                "none" = geen vakje, de naam begint links. Tik op het
+                                vakje = dienst open op het tabje Foto/icoon. */}
+                            {(heroPhoto || svcIconKey !== "none") && (
+                            <div data-service-thumb role="button" tabIndex={0} aria-label={lang === "nl" ? "Foto of icoon kiezen" : lang === "es" ? "Elegir foto o icono" : "Choose photo or icon"}
+                              onClick={e => { e.stopPropagation(); openServiceOn(s.id, "fotos"); }}
+                              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openServiceOn(s.id, "fotos"); } }}
+                              style={{ width: 48, height: 48, borderRadius: 12, background: heroPhoto ? c.inputBg : `${accent}10`, border: `1px solid ${heroPhoto ? c.border : `${accent}33`}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative", cursor: "pointer" }}>
                               {heroPhoto ? <img src={heroPhoto} alt="" loading="lazy" onError={e => { e.target.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", inset: 0, zIndex: 1 }} /> : null}
-                              {!heroPhoto && <NavIcon name="scissors" size={18} color={c.textMuted} />}
+                              {!heroPhoto && <ServiceIcon name={svcIconKey} size={20} color={accent} />}
                             </div>
+                            )}
                             {/* Name + meta */}
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontSize: 14, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)}</div>
@@ -19377,7 +19417,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   { k: "prijzen", nl: "Prijzen", en: "Prices", es: "Precios" },
                                   { k: "extras", nl: "Extra's", en: "Extras", es: "Extras" },
                                   ...(teamLeden.length > 0 ? [{ k: "team", nl: "Team", en: "Team", es: "Equipo" }] : []),
-                                  { k: "fotos", nl: "Foto's", en: "Photos", es: "Fotos" },
+                                  { k: "fotos", nl: "Foto/icoon", en: "Photo/icon", es: "Foto/icono" },
                                 ];
                                 return (
                                   <div style={{ display: "flex", gap: 4, background: c.inputBg, border: `1px solid ${c.border}`, borderRadius: 8, padding: 4, marginTop: 14 }}>
@@ -19968,6 +20008,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     <input type="file" accept="image/*" multiple style={{ display: "none" }}
                                       onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ""; files.forEach(f => addPhoto(s.id, f)); }} />
                                   </label>
+                                </div>
+                                {/* Icoon (30-11-2026): wat er staat als deze dienst geen foto
+                                    heeft — in je lijst, op je boekingspagina en in de
+                                    medewerkersapp. Met een foto wint de foto. */}
+                                <div data-service-icon-section style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${c.border}` }}>
+                                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, fontWeight: 600, marginBottom: 4 }}>{lang === "nl" ? "Icoon" : lang === "es" ? "Icono" : "Icon"}</div>
+                                  <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10, lineHeight: 1.5 }}>
+                                    {photoCount > 0
+                                      ? (lang === "nl" ? "Deze dienst heeft een foto; die wordt getoond. Het icoon staat er als je de foto weghaalt." : lang === "es" ? "Este servicio tiene una foto y se muestra esa. El icono aparece si quitas la foto." : "This service has a photo, so the photo is shown. The icon appears if you remove the photo.")
+                                      : (lang === "nl" ? "Staat bij deze dienst in je lijst en op je boekingspagina zolang er geen foto is. Kies Geen voor alleen de naam." : lang === "es" ? "Aparece junto a este servicio en tu lista y en tu página de reservas mientras no haya foto. Elige Ninguno para mostrar solo el nombre." : "Shows next to this service in your list and on your booking page while there's no photo. Pick None to show the name only.")}
+                                  </div>
+                                  <ServiceIconPicker value={s.icon ?? null} autoKey={serviceIconKeyOf({ ...s, icon: null }, salonData.categories)}
+                                    onChange={key => setServiceIcon(s, key)} lang={lang} c={c} accent={accent} busy={iconSavingFor === s.id} />
                                 </div>
                               </div>
                             </div>
