@@ -33,6 +33,7 @@ import { readTableBytes, findHeaderRow, ImportError } from "./afsprakenImport.js
 import { AUTOPAY_MONTHLY, autopayChargeYmd, autopayChargeDayReached, autopayOffDeadline, autopayPhase } from "./autopay.js";
 import { paymentsAsCashRows } from "./reportData.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
+import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import PushSettingsCard from "./PushSettings.jsx";
 // Belastingmotor: de enige plek waar netto/belasting wordt uitgerekend. Klein
@@ -15760,172 +15761,28 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 );
               })()}
 
-              {/* WEEK VIEW — calendar grid with appointment previews */}
+              {/* WEEK VIEW — tijdrooster: zeven dagagenda's naast elkaar (30-11-2026, TTNB:
+                  "Mane un day agenda pero e day agenda pone den week"). Zie WeekTimeGrid.jsx.
+                  Geen gestapelde blokkades en geen "+3" meer: alles staat op z'n tijd.
+                  Tik op een dag = dagweergave, op een afspraak = het afspraakvenster,
+                  op een eigen blokkade = bewerken. */}
               {calViewMode === "week" && (() => {
                 const base = new Date(todayDate);
                 base.setDate(base.getDate() + calWeekOffset * 7);
                 const dayOfWeek = (base.getDay() + 6) % 7;
                 const weekStart = new Date(base);
                 weekStart.setDate(base.getDate() - dayOfWeek);
-                const weekDays = Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return d; });
-                const DAY_HEADERS = lang === "nl" ? ["Ma","Di","Wo","Do","Vr","Za","Zo"] : lang === "es" ? ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"] : ["Mo","Tu","We","Th","Fr","Sa","Su"];
+                const dates = Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return fmt(d); });
+                // Zelfde rijen als de dagweergave: met medewerkerfilter de deelblokken op hun eigen tijd.
+                const days = buildWeekDays({ dates, salonData, appts: filteredAgendaAppts, agendaStaff, exceptionsFor, todayStr, c, accent });
+                const nowSalon = salonNow(salonData);
                 return (
-                  <div data-week-grid style={{ marginBottom: 20, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 14, boxShadow: "0 22px 40px -26px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.04)", overflow: "hidden", display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
-                    {weekDays.map((d, i) => {
-                      const ds = fmt(d);
-                      const isToday = ds === todayStr;
-                      const isSel = calDate === ds;
-                      const dayAppts = agendaApptsUnique.filter(a => a.date === ds).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-                      const visibleAppts = dayAppts.slice(0, isMobile ? 2 : 5);
-                      const moreCount = dayAppts.length - visibleAppts.length;
-                      // Blocks on this date — filtered against the staff-scope pill.
-                      // A block with staff_id === null blocks everyone; a specific
-                      // staff_id only blocks that person, so when the "iedereen"
-                      // filter is on we show it too (it's still relevant info).
-                      const ov = salonData.day_overrides?.[ds];
-                      const blockMatchesStaff = ov && ov.type === "blocked" && (
-                        !agendaStaff || !ov.staff_id || ov.staff_id === agendaStaff
-                      );
-                      // Staff-authored blocks (staff_day_overrides). Owner sees
-                      // them so they know why a stylist isn't bookable.
-                      const staffBlocksHere = (salonData.staff_blocks || [])
-                        // Dienst-specifieke blokkades ("geen brows vandaag") blokkeren
-                        // de dag/medewerker niet als geheel — die tonen we alleen als
-                        // banner in de dagweergave, niet als rood gestreepte dag.
-                        // Salonbrede rijen (staff_id NULL) gelden ook met een
-                        // medewerker-chip aan (O5-05).
-                        .filter(b => blockAppliesOn(b, ds) && !b.service_id && (!agendaStaff || !b.staff_id || b.staff_id === agendaStaff));
-                      const staffNameById = (id) => (salonData.staff || []).find(sm => sm.id === id)?.name || "";
-                      // "Gesloten" alleen voor een blokkade die voor iedereen geldt
-                      // (of, met filter, voor haar). Zonder filter is de vrije dag
-                      // van één stylist geen gesloten salon: die krijgt het label
-                      // "Vrij" met haar naam. Dat label was dode code, want elke
-                      // hele-dag-rij zette ook "Gesloten" (O5-13). Hele-dag-rijen
-                      // per stylist (kind 'block', zonder tijden) vallen hier ook onder.
-                      const closesHere = (staffId) => !staffId || staffId === agendaStaff;
-                      const legacyFull = blockMatchesStaff && !ov?.block_time_start ? ov : null;
-                      const legacyCloses = !!legacyFull && closesHere(legacyFull.staff_id);
-                      const fullRows = staffBlocksHere.filter(b => !b.block_time_start);
-                      const closingRow = fullRows.find(b => closesHere(b.staff_id));
-                      const offNames = [...new Set([
-                        ...(legacyFull && !legacyCloses ? [legacyFull.staff_name || staffNameById(legacyFull.staff_id)] : []),
-                        ...fullRows.filter(b => !closesHere(b.staff_id)).map(b => staffNameById(b.staff_id)),
-                      ].filter(Boolean))];
-                      const staffTimeBlocks = staffBlocksHere.filter(b => b.block_time_start);
-                      // Dienst-blokkade ("geen manicure vandaag/elke vrijdag"): klein
-                      // schaartje in de dagkop zodat hij vindbaar is; klik op de dag
-                      // opent de banner met bewerken/deblokkeren.
-                      const dienstBlokHier = (salonData.staff_blocks || []).some(b => blockAppliesOn(b, ds) && b.service_id && (!agendaStaff || !b.staff_id || b.staff_id === agendaStaff));
-                      // ov?.: een hele-dag-blokkade kan óók puur uit een
-                      // staff_day_overrides-rij komen (medewerker blokkeerde zelf,
-                      // wekelijkse herhaling, salonbrede rij) — dan is ov undefined.
-                      const isFullDayBlocked = legacyCloses || !!closingRow;
-                      const isTimeBlocked = blockMatchesStaff && !!ov?.block_time_start;
-                      return (
-                        <div key={i} role="button" tabIndex={0}
-                          onClick={() => { setCalDate(ds); setCalViewMode("day"); }}
-                          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCalDate(ds); setCalViewMode("day"); } }}
-                          style={{ borderRight: i < 6 ? `1px solid ${c.border}` : "none", cursor: "pointer", display: "flex", flexDirection: "column", background: isSel ? `${accent}22` : isFullDayBlocked ? `${c.danger}0d` : isToday ? `${accent}08` : "transparent", position: "relative" }}>
-                          {/* Diagonal stripe overlay for fully-blocked days —
-                              visually unmistakable without eating readable space. */}
-                          {isFullDayBlocked && (
-                            <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", background: `repeating-linear-gradient(45deg, transparent 0 8px, ${c.danger}14 8px 9px)` }} />
-                          )}
-                          {/* Day header */}
-                          <div style={{ textAlign: "center", padding: isMobile ? "8px 2px 6px" : "10px 4px", background: c.inputBg, borderBottom: `1px solid ${c.border}`, position: "relative" }}>
-                            <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: isToday ? accent : c.textLabel, marginBottom: 4 }}>{DAY_HEADERS[i]}</div>
-                            {/* Vaste hoogte 24 óók zonder vandaag-cirkel: anders is de
-                                vandaag-kolomkop hoger en zakken de pills in die ene
-                                kolom scheef t.o.v. de rest van de week. */}
-                            <div style={{ fontSize: 13, fontWeight: isToday ? 700 : 500, color: isToday ? onAccentInk(accent, c.btnOnDark) : c.text, width: isToday ? 26 : "auto", height: 24, borderRadius: isToday ? 7 : 0, background: isToday ? accent : "transparent", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: isToday ? 26 : "auto" }}>{d.getDate()}</div>
-                            {dienstBlokHier && (
-                              <div title={lang === "nl" ? "Behandeling geblokkeerd op deze dag — klik voor details" : lang === "es" ? "Tratamiento bloqueado este día" : "A treatment is blocked this day — click for details"} style={{ position: "absolute", top: 4, right: 4, display: "flex" }}>
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><line x1="20" y1="4" x2="8.12" y2="15.88" /><line x1="14.47" y1="14.48" x2="20" y2="20" /><line x1="8.12" y1="8.12" x2="12" y2="12" /></svg>
-                              </div>
-                            )}
-                          </div>
-                          {/* Day content — minWidth 0 + overflow hidden zodat op smalle
-                              telefoonkolommen niets over de kolomranden heen bloedt. */}
-                          <div style={{ flex: 1, minWidth: 0, overflow: "hidden", minHeight: isMobile ? 80 : 160, padding: isMobile ? "6px 3px 8px" : "8px 8px 10px", display: "flex", flexDirection: "column", gap: 4, position: "relative" }}>
-                            {isFullDayBlocked && (
-                              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: isMobile ? "5px 2px" : "8px 4px", background: `${c.danger}18`, border: `1px solid ${c.danger}44`, borderRadius: 6, maxWidth: "100%" }}>
-                                {/* Op mobiel geen icoon: 7 kolommen op een telefoon zijn
-                                    ~50px breed en icoon+tekst prangt dan tegen de randen. */}
-                                <div style={{ display: "flex", alignItems: "center", gap: 3, maxWidth: "100%" }}>
-                                  {!isMobile && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>}
-                                  <div style={{ fontSize: isMobile ? 8 : 10, fontWeight: 700, color: c.danger, letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
-                                    {lang === "nl" ? "Gesloten" : lang === "es" ? "Cerrado" : "Closed"}
-                                  </div>
-                                </div>
-                                {/* Naam uit de legacy-JSON-blokkade óf uit de rij-blokkade;
-                                    ov.staff_name zonder ?. crashte hier de hele agenda zodra
-                                    de blokkade alleen als rij bestond (o.a. medewerker-
-                                    blokkades en wekelijkse hele-dag-herhalingen). */}
-                                {(() => {
-                                  const wie = (legacyCloses ? (legacyFull.staff_name || staffNameById(legacyFull.staff_id)) : "") || (closingRow ? staffNameById(closingRow.staff_id) : "");
-                                  return wie ? (
-                                    <div style={{ fontSize: isMobile ? 7 : 9, color: c.danger, opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{wie}</div>
-                                  ) : null;
-                                })()}
-                              </div>
-                            )}
-                            {isTimeBlocked && (
-                              <div style={{ display: "flex", alignItems: "center", gap: 3, padding: isMobile ? "3px 4px" : "4px 6px", background: `${c.danger}14`, border: `1px solid ${c.danger}33`, borderRadius: 4 }}>
-                                <svg width={isMobile ? 8 : 10} height={isMobile ? 8 : 10} viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
-                                <div style={{ fontSize: isMobile ? 8 : 9, fontWeight: 600, color: c.danger, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtTime(ov.block_time_start)}–{fmtTime(ov.block_time_end)}</div>
-                              </div>
-                            )}
-                            {offNames.length > 0 && !isFullDayBlocked && (
-                              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: isMobile ? "4px 2px" : "6px 4px", background: `${c.danger}18`, border: `1px solid ${c.danger}44`, borderRadius: 6, maxWidth: "100%" }} title={offNames.join(", ")}>
-                                <div style={{ fontSize: isMobile ? 8 : 10, fontWeight: 700, color: c.danger, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Vrij" : lang === "es" ? "Libre" : "Off"}</div>
-                                <div style={{ fontSize: isMobile ? 7 : 9, color: c.danger, opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{offNames.join(", ")}</div>
-                              </div>
-                            )}
-                            {staffTimeBlocks.map(b => (
-                              <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 3, padding: isMobile ? "3px 4px" : "4px 6px", background: `${c.danger}14`, border: `1px solid ${c.danger}33`, borderRadius: 4 }} title={staffNameById(b.staff_id)}>
-                                <svg width={isMobile ? 8 : 10} height={isMobile ? 8 : 10} viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
-                                <div style={{ fontSize: isMobile ? 8 : 9, fontWeight: 600, color: c.danger, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtTime(b.block_time_start)}–{fmtTime(b.block_time_end)}</div>
-                              </div>
-                            ))}
-                            {dayAppts.length === 0 && !isFullDayBlocked && !isTimeBlocked && staffBlocksHere.length === 0 && offNames.length === 0 ? (
-                              <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0.3, fontSize: 11, color: c.textMuted }}>—</div>
-                            ) : dayAppts.length === 0 ? null : (
-                              <>
-                                {visibleAppts.map((a, ai) => {
-                                  const isCancelled = a.status === "cancelled" || a.status === "no_show";
-                                  const statusColor = isCancelled ? c.danger : a.status === "completed" ? c.success : a.status === "pending_payment" ? c.warning : accent;
-                                  return (
-                                    <div key={ai} style={{ padding: isMobile ? "2px 3px" : "4px 6px", borderRadius: 4, background: `${statusColor}14`, borderLeft: `2.5px solid ${statusColor}`, overflow: "hidden", opacity: isCancelled ? 0.5 : 1 }}>
-                                      {(() => {
-                                        const [ah, am] = (a.time || "0:0").split(":").map(Number);
-                                        const startMin = ah * 60 + (am || 0);
-                                        const endMin = startMin + parseInt(a.service_duration || 60);
-                                        const pad2 = n => String(n).padStart(2, "0");
-                                        const endTime = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
-                                        return (
-                                          <div style={{ fontSize: isMobile ? 8 : 10, fontWeight: 600, color: statusColor, fontVariantNumeric: "tabular-nums", textDecoration: isCancelled ? "line-through" : "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                            {fmtTime(a.time)}–{fmtTime(endTime)}
-                                          </div>
-                                        );
-                                      })()}
-                                      <div style={{ fontSize: isMobile ? 8 : 10, color: c.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: isCancelled ? "line-through" : "none" }}>{a.client_name?.split(" ")[0] || ""}</div>
-                                      {!isMobile && <div style={{ fontSize: 9, color: c.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.service_name?.split(" — ")[0] || a.service_name}</div>}
-                                      {a.staff_name && (
-                                        <div style={{ fontSize: isMobile ? 7 : 9, color: accent, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 1, letterSpacing: "0.03em" }}>
-                                          · {a.staff_name.split(",")[0].trim()}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                                {moreCount > 0 && <div style={{ fontSize: isMobile ? 8 : 9, color: accent, fontWeight: 600, textAlign: "center" }}>+{moreCount}</div>}
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <WeekTimeGrid days={days} c={c} accent={accent} lang={lang} isMobile={isMobile}
+                    nowDs={fmt(nowSalon)} nowMin={nowSalon.getHours() * 60 + nowSalon.getMinutes()}
+                    todayInk={onAccentInk(accent, c.btnOnDark)} selectedDs={calDate}
+                    onDayClick={(ds) => { setCalDate(ds); setCalViewMode("day"); }}
+                    onApptClick={(a) => setApptDetail(a)}
+                    onBlockClick={(row) => openBlockEdit(row)} />
                 );
               })()}
 

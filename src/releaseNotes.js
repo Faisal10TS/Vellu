@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026 (avond): weekweergave als tijdrooster (TTNB, Esther: "Mane un
+    // day agenda pero e day agenda pone den week"). Geen gestapelde blokkades
+    // en geen "+3" meer; op de telefoon veeg je opzij door de week.
+    id: "2026-11-30d",
+    date: "2026-11-30",
+    title: { nl: "Een duidelijker weekoverzicht", en: "A clearer week view", es: "Una vista semanal más clara" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De week in de Agenda ziet er nu uit als zeven dagagenda's naast elkaar: elke afspraak en elke geblokkeerde tijd staat op z'n eigen tijd, zonder \"+3\" en zonder stapel blokkades bovenaan. Op de telefoon veeg je opzij voor de rest van de week. Tik op een afspraak om hem te openen, of op een dag voor de dagweergave.",
+          en: "The week in your Calendar now looks like seven day agendas side by side: every appointment and every blocked time sits at its own time, with no \"+3\" and no pile of blocks at the top. On your phone, swipe sideways for the rest of the week. Tap an appointment to open it, or a day for the day view.",
+          es: "La semana en tu Agenda ahora se ve como siete agendas diarias una al lado de otra: cada cita y cada horario bloqueado está en su propia hora, sin \"+3\" y sin bloqueos amontonados arriba. En el móvil, desliza hacia el lado para ver el resto de la semana. Toca una cita para abrirla, o un día para la vista diaria.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026 (avond): extra's kopiëren naar andere diensten (TTB: "copy and
     // paste the time the name and the price so i dont have to do it over and
     // over") + rustiger dienstkaarten en extra's-rijen.
