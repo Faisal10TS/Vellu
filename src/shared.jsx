@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, createContext, useContext, useRef } from "react";
+import { useState, useEffect, useMemo, createContext, useContext, useRef, useId } from "react";
 import { supabase } from "./supabase.js";
 import { isUsCountry, dateLocaleFor, moneyLocaleFor, amountLabel, timeLabel, timesInText, numDateLabel } from "./regionFormat.js";
 
@@ -3763,16 +3763,42 @@ const SERVICE_ICON_PATHS = {
   scissors: <><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></>,
   comb: <><rect x="3" y="6" width="18" height="4.5" rx="1.2"/><path d="M5 10.5V17M8 10.5V18M11 10.5V17M14 10.5V18M17 10.5V17M20 10.5V15"/></>,
   dryer: <><circle cx="9" cy="9" r="6"/><circle cx="9" cy="9" r="2"/><path d="M15 6.5h5.5v5H15"/><path d="M8 15l-1.2 6h3L11 15"/></>,
-  beard: <path d="M12 13c-1.5-2-4-3.5-6.5-2.5C3.8 11.2 3 13 2 13c1 2.5 3.5 4 6 3.2 1.8-.6 3-2 4-3.2zm0 0c1.5-2 4-3.5 6.5-2.5C20.2 11.2 21 13 22 13c-1 2.5-3.5 4-6 3.2-1.8-.6-3-2-4-3.2z"/>,
+  // Snor gevuld: met alleen een omtrek bleef er een wit gat in het midden.
+  beard: <path fill="currentColor" d="M12 13c-1.5-2-4-3.5-6.5-2.5C3.8 11.2 3 13 2 13c1 2.5 3.5 4 6 3.2 1.8-.6 3-2 4-3.2zm0 0c1.5-2 4-3.5 6.5-2.5C20.2 11.2 21 13 22 13c-1 2.5-3.5 4-6 3.2-1.8-.6-3-2-4-3.2z"/>,
   // Scheermes (veiligheidsscheermes): kop, hals, steel.
   shave: <><rect x="6" y="3" width="12" height="4.5" rx="1"/><path d="M12 7.5v3"/><path d="M12 10.5a1.2 1.2 0 011.2 1.2v8.1a1.2 1.2 0 01-2.4 0v-8.1a1.2 1.2 0 011.2-1.2z"/></>,
   // Nagellakflesje: brede romp, korte hals, smalle dop (het oude smalle
   // flesje las verkeerd).
   polish: <><rect x="10" y="2" width="4" height="7" rx="1"/><path d="M9 9h6v2.5H9z"/><rect x="5" y="11.5" width="14" height="10.5" rx="2.5"/><path d="M8.5 15v3.5"/></>,
-  // Open hand met gelakte nagels (handvorm naar Tabler "hand-stop", MIT).
-  // Dit is het automatische icoon voor alle nageldiensten.
-  manicure: <><path d="M8 13V5.5a1.5 1.5 0 013 0V12M11 5.5v-2a1.5 1.5 0 013 0V12M14 5.5a1.5 1.5 0 013 0V12M17 7.5a1.5 1.5 0 013 0V16a6 6 0 01-6 6h-2 .21a6 6 0 01-5.01-2.7L7 19c-.31-.48-1.41-2.39-3.29-5.73a1.5 1.5 0 01.54-2.02 1.87 1.87 0 012.28.28L8 13"/><path fill="currentColor" stroke="none" d="M8.3 5.5a1.2 1.2 0 012.4 0v1.6H8.3zM11.3 3.5a1.2 1.2 0 012.4 0v1.6h-2.4zM14.3 5.5a1.2 1.2 0 012.4 0v1.6h-2.4zM17.3 7.5a1.2 1.2 0 012.4 0v1.6h-2.4z"/></>,
-  pedicure: <><path d="M8.5 22c-2.2 0-3.2-2-3.2-4.5 0-3 1.3-6 1.6-8.5.4-2.5 2-3.5 3.5-3 1.6.5 2 2.2 1.8 4-.3 2.5-.3 4.3.4 6.5.8 2.4-.7 5.5-4.1 5.5z"/><circle cx="13" cy="4.5" r="1.3"/><circle cx="15.8" cy="6" r="1.1"/><circle cx="17.6" cy="8.4" r="1"/><circle cx="18.6" cy="11" r=".9"/></>,
+  // Vingertop met grote nagel en een lakkwastje schuin erover. Dit is het
+  // automatische icoon voor alle nageldiensten (Faisal 30-11: "this one for
+  // manicure"; eigen tekening).
+  // Het kwastje ligt VOOR de nagel: een masker knipt een smalle rand rond het
+  // kwastje uit de vinger- en nagellijnen (anders lijkt het erachter te zitten).
+  // Functie van een uniek id, want elk icoon op de pagina heeft een eigen masker.
+  manicure: (id) => <>
+    <defs><mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="#fff" stroke="none"/>
+      <path d="M15.7 6.5l4-4 1.8 1.8-4 4zM16.6 7.4l-4 4" stroke="#000" strokeWidth={3.6} fill="none"/>
+      <path d="M11.6 10.3l2.1 2.1-3.5 1.4z" fill="#000" stroke="#000" strokeWidth={1.8}/>
+    </mask></defs>
+    <g mask={`url(#${id})`}><path d="M5 22v-7a4.5 4.5 0 013-4.2M17 22v-7a4.5 4.5 0 00-3-4.2"/><path d="M8 9a3 3 0 016 0v6.8a1.2 1.2 0 01-1.2 1.2H9.2A1.2 1.2 0 018 15.8z"/></g>
+    <path d="M15.7 6.5l4-4 1.8 1.8-4 4zM16.6 7.4l-4 4"/><path fill="currentColor" stroke="none" d="M11.6 10.3l2.1 2.1-3.5 1.4z"/>
+  </>,
+  // Open hand met gelakte nagels (handvorm naar Tabler "hand-stop", MIT):
+  // blijft als losse keuze in de kiezer.
+  hand: <><path d="M8 13V5.5a1.5 1.5 0 013 0V12M11 5.5v-2a1.5 1.5 0 013 0V12M14 5.5a1.5 1.5 0 013 0V12M17 7.5a1.5 1.5 0 013 0V16a6 6 0 01-6 6h-2 .21a6 6 0 01-5.01-2.7L7 19c-.31-.48-1.41-2.39-3.29-5.73a1.5 1.5 0 01.54-2.02 1.87 1.87 0 012.28.28L8 13"/><path fill="currentColor" stroke="none" d="M8.3 5.5a1.2 1.2 0 012.4 0v1.6H8.3zM11.3 3.5a1.2 1.2 0 012.4 0v1.6h-2.4zM14.3 5.5a1.2 1.2 0 012.4 0v1.6h-2.4zM17.3 7.5a1.2 1.2 0 012.4 0v1.6h-2.4z"/></>,
+  // Voet van opzij (gewelfd, tenen rechts) met het lakkwastje schuin op de
+  // grote teen, VOOR de voet: zelfde masker-truc als bij manicure.
+  pedicure: (id) => <>
+    <defs><mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="#fff" stroke="none"/>
+      <path d="M18.1 13.1l3-3 1.8 1.8-3 3zM17 16l2-2" stroke="#000" strokeWidth={3.6} fill="none"/>
+      <path d="M16 14.9l2.1 2.1-3.5 1.4z" fill="#000" stroke="#000" strokeWidth={1.8}/>
+    </mask></defs>
+    <path mask={`url(#${id})`} d="M4 4v8.5c0 1.5-.6 2.6-.6 3.6 0 1 .7 1.7 1.6 2.2l5.6 3c.5.3 1 .4 1.6.4h1.4a1.3 1.3 0 00.6-2.5c-1.6-.9-3-2.2-3.9-3.8l-1.7-2.9c-.4-.7-.6-1.4-.6-2.2V4"/>
+    <path d="M18.1 13.1l3-3 1.8 1.8-3 3zM17 16l2-2"/><path fill="currentColor" stroke="none" d="M16 14.9l2.1 2.1-3.5 1.4z"/>
+  </>,
   lashes: <><path d="M3 10c2.5 3.5 5.5 5 9 5s6.5-1.5 9-5"/><path d="M6 13.2l-1.4 2.4M9 14.6l-.7 2.7M12 15v2.8M15 14.6l.7 2.7M18 13.2l1.4 2.4"/></>,
   brows: <><path d="M3 9c3-3.5 7-4.5 11-3.5 2.6.6 5 2 7 4"/><path d="M5 16s2.5-3 7-3 7 3 7 3-2.5 3-7 3-7-3-7-3z"/><circle cx="12" cy="16" r="1.3"/></>,
   makeup: <><rect x="8" y="13" width="8" height="9" rx="1"/><rect x="9" y="10" width="6" height="3"/><path d="M9.5 10V5.5L14.5 3v7"/></>,
@@ -3800,6 +3826,7 @@ const SERVICE_ICONS = [
   ["polish", "Nagellak", "Nail polish", "Esmalte"],
   ["manicure", "Manicure", "Manicure", "Manicura"],
   ["pedicure", "Pedicure", "Pedicure", "Pedicura"],
+  ["hand", "Hand", "Hand", "Mano"],
   ["lashes", "Wimpers", "Lashes", "Pestañas"],
   ["brows", "Wenkbrauwen", "Brows", "Cejas"],
   ["makeup", "Make-up", "Make-up", "Maquillaje"],
@@ -3866,7 +3893,9 @@ const guessServiceIcon = (naam) => {
   return null;
 };
 function ServiceIcon({ name, size = 18, color = "currentColor" }) {
-  const paths = SERVICE_ICON_PATHS[name] || SERVICE_ICON_PATHS.sparkle;
+  const uid = "vi" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const def = SERVICE_ICON_PATHS[name] || SERVICE_ICON_PATHS.sparkle;
+  const paths = typeof def === "function" ? def(uid) : def;
   // stroke via currentColor zodat gevulde delen (gelakte nagels) dezelfde kleur krijgen.
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" style={color !== "currentColor" ? { color } : undefined} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{paths}</svg>;
 }

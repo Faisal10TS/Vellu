@@ -23,9 +23,9 @@ export const RELEASES = [
       {
         kind: "new", audience: ["owner"],
         text: {
-          nl: "Een dienst zonder foto krijgt nu een passend icoon: een hand bij nagels, een schaar bij knippen, een oog bij wenkbrauwen. Niet goed gekozen? Open de dienst bij Diensten, tik op Foto/icoon en kies zelf een icoon, of Geen voor alleen de naam. Je boekingspagina toont meteen je keuze.",
-          en: "A service without a photo now gets a matching icon: a hand for nails, scissors for haircuts, an eye for brows. Not the right one? Open the service in Services, tap Photo/icon and pick your own, or None to show the name only. Your booking page shows your choice right away.",
-          es: "Un servicio sin foto ahora tiene un icono adecuado: una mano para uñas, unas tijeras para cortes, un ojo para cejas. ¿No es el correcto? Abre el servicio en Servicios, toca Foto/icono y elige el tuyo, o Ninguno para mostrar solo el nombre. Tu página de reservas muestra tu elección al instante.",
+          nl: "Een dienst zonder foto krijgt nu een passend icoon: een gelakte nagel bij nagels, een schaar bij knippen, een oog bij wenkbrauwen. Niet goed gekozen? Open de dienst bij Diensten, tik op Foto/icoon en kies zelf een icoon, of Geen voor alleen de naam. Je boekingspagina toont meteen je keuze.",
+          en: "A service without a photo now gets a matching icon: a polished nail for nails, scissors for haircuts, an eye for brows. Not the right one? Open the service in Services, tap Photo/icon and pick your own, or None to show the name only. Your booking page shows your choice right away.",
+          es: "Un servicio sin foto ahora tiene un icono adecuado: una uña pintada para uñas, unas tijeras para cortes, un ojo para cejas. ¿No es el correcto? Abre el servicio en Servicios, toca Foto/icono y elige el tuyo, o Ninguno para mostrar solo el nombre. Tu página de reservas muestra tu elección al instante.",
         },
       },
     ],
