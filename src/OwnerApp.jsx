@@ -6940,6 +6940,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Instellingen > Planning: blokkades en uitzonderingsdagen die voorbij zijn
   // staan achter een knop (01-12-2026). In de agenda blijven ze gewoon staan.
   const [showPastBlocked, setShowPastBlocked] = useState(false);
+  // Tweede herinnering, "Anders": null = geen eigen invoer open, anders de
+  // tekst in het urenveld (kan even ongeldig zijn tijdens het typen).
+  const [rem2Custom, setRem2Custom] = useState(null);
+  const rem2BeforeEditRef = useRef(0);
   const [showPastExceptions, setShowPastExceptions] = useState(false);
   // Edit targets. When set, the add-form doubles as an edit-form and its save
   // handler updates the existing entry instead of inserting a new one.
@@ -22754,12 +22758,22 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     7 chips = 3+3+1 met de wees links. */}
                 <div style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 } : { display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {[0, 1, 2, 4, 12, 24, 48].map(hrs => (
-                    <div key={hrs} onClick={() => update(d => {
-                      d.reminder_hours = hrs;
-                      // De tweede moet korter van tevoren blijven dan de eerste.
-                      if (!(d.reminder_hours_2 > 0 && d.reminder_hours_2 < hrs)) d.reminder_hours_2 = null;
-                      return d;
-                    })}
+                    <div key={hrs} onClick={() => {
+                      // Blijft de tweede staan, zet een open urenveld dan terug op
+                      // de opgeslagen waarde: anders kon een rode "30" (bij 24)
+                      // na 48u er geldig uitzien terwijl Opslaan de oude waarde
+                      // schreef (review 01-12-2026; klik zonder blur, bijv. via
+                      // een schermlezer).
+                      const keep2 = salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < hrs;
+                      if (!keep2) setRem2Custom(null);
+                      else if (rem2Custom !== null) setRem2Custom(String(salonData.reminder_hours_2));
+                      update(d => {
+                        d.reminder_hours = hrs;
+                        // De tweede moet korter van tevoren blijven dan de eerste.
+                        if (!(d.reminder_hours_2 > 0 && d.reminder_hours_2 < hrs)) d.reminder_hours_2 = null;
+                        return d;
+                      });
+                    }}
                       style={{
                         padding: isMobile ? "10px 4px" : "10px 16px", borderRadius: 12, cursor: "pointer", transition: "all 0.2s",
                         textAlign: isMobile ? "center" : undefined,
@@ -22781,6 +22795,29 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   const opts = [1, 2, 4, 12, 24].filter(h => h < first);
                   if (first <= 0 || opts.length === 0) return null;
                   const cur = salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < first ? salonData.reminder_hours_2 : 0;
+                  // "Anders" (01-12-2026, op verzoek van een salon: bijv. 3 uur):
+                  // elk geheel aantal uren van 1 tot korter dan de eerste
+                  // (database: 1 t/m 47, de eerste is hooguit 48). Alleen als er
+                  // zo'n getal bestaat dat geen vaste keuze is, dus bij een
+                  // eerste van 4 uur of meer. Typen werkt de waarde alleen bij
+                  // als die geldig is; ongeldige invoer zet salonData terug op de
+                  // waarde van vóór het typen (rem2BeforeEditRef), en bij verlaten
+                  // van het veld springt de tekst daar ook naartoe, zodat wat er
+                  // staat ook is wat Opslaan wegschrijft.
+                  const maxH = first - 1;
+                  const freeH = Array.from({ length: Math.max(0, maxH) }, (_, i) => i + 1).filter(h => !opts.includes(h));
+                  const customOn = freeH.length > 0 && (rem2Custom !== null || (cur > 0 && !opts.includes(cur)));
+                  const draft = rem2Custom !== null ? rem2Custom : (cur > 0 ? String(cur) : "");
+                  const parsed = /^\d{1,2}$/.test(draft) ? Number(draft) : NaN;
+                  const draftOk = parsed >= 1 && parsed <= maxH;
+                  const chipStyle = (on) => ({
+                    padding: isMobile ? "10px 4px" : "10px 16px", borderRadius: 12, cursor: "pointer", transition: "all 0.2s",
+                    textAlign: isMobile ? "center" : undefined,
+                    background: on ? `${accent}18` : c.inputBg,
+                    border: `1px solid ${on ? accent : c.inputBorder}`,
+                    color: on ? accent : c.textSub,
+                    fontSize: isMobile ? 11 : 12, fontWeight: 500, whiteSpace: "nowrap"
+                  });
                   return (
                     <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid " + c.border }}>
                       <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 4 }}>
@@ -22793,18 +22830,64 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       </div>
                       <div style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 } : { display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {[0, ...opts].map(hrs => (
-                          <div key={hrs} onClick={() => update(d => { d.reminder_hours_2 = hrs > 0 ? hrs : null; return d; })}
-                            style={{
-                              padding: isMobile ? "10px 4px" : "10px 16px", borderRadius: 12, cursor: "pointer", transition: "all 0.2s",
-                              textAlign: isMobile ? "center" : undefined,
-                              background: cur === hrs ? `${accent}18` : c.inputBg,
-                              border: `1px solid ${cur === hrs ? accent : c.inputBorder}`,
-                              color: cur === hrs ? accent : c.textSub,
-                              fontSize: isMobile ? 11 : 12, fontWeight: 500, whiteSpace: "nowrap"
-                            }}
+                          <div key={hrs} onClick={() => { setRem2Custom(null); update(d => { d.reminder_hours_2 = hrs > 0 ? hrs : null; return d; }); }}
+                            style={chipStyle(!customOn && cur === hrs)}
                           >{hrs === 0 ? (lang === "nl" ? "Geen" : lang === "es" ? "Ninguno" : "None") : `${hrs}${lang === "nl" ? "u" : "h"} ${t.reminderBefore}`}</div>
                         ))}
+                        {freeH.length > 0 && (
+                          <div key="custom" data-reminder2-custom onClick={() => {
+                            if (customOn) return;
+                            // Begin bij de huidige keuze, of bij het eerste getal
+                            // dat geen vaste keuze is (meestal 3).
+                            const start = cur > 0 ? cur : freeH[0];
+                            setRem2Custom(String(start));
+                            update(d => { d.reminder_hours_2 = start; return d; });
+                          }}
+                            style={chipStyle(customOn)}
+                          >{lang === "nl" ? "Anders" : lang === "es" ? "Otro" : "Custom"}</div>
+                        )}
                       </div>
+                      {customOn && (
+                        <div style={{ marginTop: 12 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <input className="input-field" data-reminder2-hours type="text" inputMode="numeric" maxLength={3}
+                              aria-label={lang === "nl" ? "Aantal uren van tevoren voor de tweede herinnering" : lang === "es" ? "Horas antes para el segundo recordatorio" : "Hours before for the second reminder"}
+                              aria-invalid={!draftOk}
+                              value={draft}
+                              onFocus={() => { rem2BeforeEditRef.current = cur; }}
+                              onChange={e => {
+                                // Geldig = alleen cijfers, 1 t/m maxH: dan meteen in
+                                // salonData. Al het andere (te groot, leeg, "1,5")
+                                // blijft alleen tekst met de rode melding, en
+                                // salonData gaat terug naar de waarde van vóór het
+                                // typen; anders bleef bij "30" over 5 de "3" van de
+                                // eerste toets staan en schreef Opslaan die weg
+                                // (review 01-12-2026). Komma's niet wegstrippen:
+                                // "1,5" werd zo stil 15 uur.
+                                const v = e.target.value.slice(0, 3);
+                                setRem2Custom(v);
+                                const n = /^\d{1,2}$/.test(v) ? Number(v) : NaN;
+                                const back = rem2BeforeEditRef.current;
+                                if (n >= 1 && n <= maxH) update(d => { d.reminder_hours_2 = n; return d; });
+                                else update(d => { d.reminder_hours_2 = back > 0 ? back : null; return d; });
+                              }}
+                              onBlur={() => setRem2Custom(draftOk ? String(parsed) : cur > 0 ? String(cur) : null)}
+                              style={{ width: 64, fontSize: 13, padding: "9px 10px", textAlign: "center" }} />
+                            <span style={{ fontSize: 12, color: c.textSub }}>
+                              {lang === "nl" ? "uur van tevoren" : lang === "es" ? (parsed === 1 ? "hora antes" : "horas antes") : (parsed === 1 ? "hour before" : "hours before")}
+                            </span>
+                          </div>
+                          <div role={draftOk ? undefined : "alert"} style={{ fontSize: 11, color: draftOk ? c.textLabel : c.danger, marginTop: 6, lineHeight: 1.5 }}>
+                            {draftOk
+                              ? (lang === "nl" ? `Hele uren, van 1 tot en met ${maxH} (korter dan de eerste herinnering).`
+                                : lang === "es" ? `Horas enteras, de 1 a ${maxH} (menos que el primer recordatorio).`
+                                : `Whole hours, from 1 to ${maxH} (shorter than the first reminder).`)
+                              : (lang === "nl" ? `Vul hele uren in, van 1 tot en met ${maxH}.`
+                                : lang === "es" ? `Escribe un número entero de horas, de 1 a ${maxH}.`
+                                : `Enter a whole number of hours, from 1 to ${maxH}.`)}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -22826,7 +22909,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       hij vlak vóór de tweede zou komen (send-reminders:
                       reminders_from, LATE_FIRST_GAP_MS). Een mislukte ronde
                       gaat alsnog, behalve als de tweede dan binnen anderhalf
-                      uur volgt (4 + 2, 2 + 1): dat is "vlak vóór de tweede". */}
+                      uur volgt (hooguit 2 uur ertussen: 4 + 2, 4 + 3, 2 + 1):
+                      dat is "vlak vóór de tweede". */}
                   {(salonData.reminder_hours ?? 24) > 0 && salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < (salonData.reminder_hours ?? 24)
                     ? " " + (lang === "nl"
                       ? "Dat geldt voor allebei, met één uitzondering: wordt de afspraak pas geboekt of verzet als het moment van de eerste herinnering al voorbij is, of zou de eerste vlak vóór de tweede komen, dan krijgt de klant alleen de tweede."

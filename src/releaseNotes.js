@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 01-12-2026: tweede herinnering met een eigen aantal uren (salonverzoek:
+    // bijvoorbeeld 3 uur van tevoren).
+    id: "2026-12-01f",
+    date: "2026-12-01",
+    title: { nl: "Tweede herinnering: kies zelf het aantal uren", en: "Second reminder: choose your own hours", es: "Segundo recordatorio: elige tú las horas" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Bij de tweede herinnering staat nu ook Anders. Daar vul je zelf in hoeveel uur van tevoren je klant hem krijgt, bijvoorbeeld 3 uur, zolang het korter is dan de eerste herinnering. Je vindt het bij Instellingen → Planning & boekingen → Herinnering timing.",
+          en: "The second reminder now also has Custom. Fill in how many hours ahead your client gets it, for example 3 hours, as long as it's shorter than the first reminder. Find it in Settings → Schedule & bookings → Reminder timing.",
+          es: "El segundo recordatorio ahora también tiene Otro. Escribe cuántas horas antes lo recibe tu cliente, por ejemplo 3 horas, siempre que sea menos que el primer recordatorio. Lo encuentras en Ajustes → Horario y reservas → Momento del recordatorio.",
+        },
+      },
+    ],
+  },
+  {
     // 01-12-2026: voorbije blokkades en uitzonderingsdagen in Instellingen
     // achter een knop (de lijst werd bij TTNB eindeloos lang).
     id: "2026-12-01e",
