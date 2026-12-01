@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 01-12-2026: voorbije blokkades en uitzonderingsdagen in Instellingen
+    // achter een knop (de lijst werd bij TTNB eindeloos lang).
+    id: "2026-12-01e",
+    date: "2026-12-01",
+    title: { nl: "Kortere lijst met blokkades", en: "A shorter list of blocks", es: "Una lista de bloqueos más corta" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Blokkades en uitzonderingsdagen die al voorbij zijn, staan in Instellingen → Planning & boekingen niet meer tussen de komende. Je ziet ze terug met de knop Toon eerdere blokkades. In de agenda blijven ze gewoon staan.",
+          en: "Blocks and exception days that have already passed no longer sit between the upcoming ones in Settings → Schedule & bookings. You can still see them with the Show earlier blocks button. They stay in the calendar as before.",
+          es: "Los bloqueos y días excepcionales que ya pasaron ya no aparecen entre los próximos en Ajustes → Horario y reservas. Puedes verlos con el botón Mostrar bloqueos anteriores. En la agenda siguen apareciendo como siempre.",
+        },
+      },
+    ],
+  },
+  {
     // 01-12-2026: tweede herinnering (Beauty by Eydy: 24 uur van tevoren en nog
     // een op de dag zelf).
     id: "2026-12-01d",

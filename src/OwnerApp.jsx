@@ -6937,6 +6937,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [newBlocked, setNewBlocked] = useState({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: "" });
   const [showExceptionForm, setShowExceptionForm] = useState(false);
   const [showBlockedForm, setShowBlockedForm] = useState(false);
+  // Instellingen > Planning: blokkades en uitzonderingsdagen die voorbij zijn
+  // staan achter een knop (01-12-2026). In de agenda blijven ze gewoon staan.
+  const [showPastBlocked, setShowPastBlocked] = useState(false);
+  const [showPastExceptions, setShowPastExceptions] = useState(false);
   // Edit targets. When set, the add-form doubles as an edit-form and its save
   // handler updates the existing entry instead of inserting a new one.
   //   exception: { legacy:boolean, id?:string, date:string }
@@ -22869,8 +22873,13 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   const rows = (salonData.staff_exceptions || [])
                     .map(r => ({ key: r.id, id: r.id, date: r.date, open: r.block_time_start, close: r.block_time_end, staff_id: r.staff_id || null, legacy: false }));
                   const all = [...legacy, ...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.open || "") < (b.open || "") ? -1 : 1));
-                  return all.map(x => (
-                    <div key={x.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, marginBottom: 6 }}>
+                  // Zelfde vouw als bij de blokkades hieronder: voorbije dagen
+                  // achter "Toon eerdere uitzonderingsdagen", nieuwste eerst.
+                  const todayDs = fmt(salonNow(salonData));
+                  const upcoming = all.filter(x => x.date >= todayDs);
+                  const past = all.filter(x => x.date < todayDs).reverse();
+                  const row = (x, isPast) => (
+                    <div key={x.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
                       <div>
                         <div style={{ fontSize: 12, fontWeight: 500, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <span>{parseDate(x.date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" })}</span>
@@ -22917,7 +22926,20 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           }}>×</button>
                       </div>
                     </div>
-                  ));
+                  );
+                  return (<>
+                    {upcoming.map(x => row(x, false))}
+                    {past.length > 0 && (
+                      <button type="button" className="btn-ghost" data-past-exceptions-toggle onClick={() => setShowPastExceptions(v => !v)}
+                        style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points={showPastExceptions ? "6 15 12 9 18 15" : "6 9 12 15 18 9"} /></svg>
+                        {showPastExceptions
+                          ? (lang === "nl" ? "Verberg eerdere uitzonderingsdagen" : lang === "es" ? "Ocultar días excepcionales anteriores" : "Hide earlier exception days")
+                          : (lang === "nl" ? `Toon eerdere uitzonderingsdagen (${past.length})` : lang === "es" ? `Mostrar días excepcionales anteriores (${past.length})` : `Show earlier exception days (${past.length})`)}
+                      </button>
+                    )}
+                    {showPastExceptions && past.map(x => row(x, true))}
+                  </>);
                 })()}
                 {showExceptionForm ? (<>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
@@ -23065,12 +23087,19 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     }
                   }
                   all.sort((a, b) => (a.dates[0] < b.dates[0] ? -1 : a.dates[0] > b.dates[0] ? 1 : 0));
-                  return all.map(g => {
+                  // Voorbij = de laatste dag ligt vóór vandaag (salontijd). Die
+                  // komen achter "Toon eerdere blokkades", nieuwste eerst; zo
+                  // groeit de lijst niet eindeloos door. De rijen blijven bestaan
+                  // (agenda, bewerken, verwijderen), alleen de lijst is korter.
+                  const todayDs = fmt(salonNow(salonData));
+                  const upcoming = all.filter(g => g.dates[g.dates.length - 1] >= todayDs);
+                  const past = all.filter(g => g.dates[g.dates.length - 1] < todayDs).reverse();
+                  const row = (g, isPast) => {
                   const v = g.v;
                   const date = g.dates[0];
                   const last = g.dates[g.dates.length - 1];
                   return (
-                  <div key={g.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: `${c.danger}10`, border: `1px solid ${c.danger}26`, borderRadius: 14, marginBottom: 6 }}>
+                  <div key={g.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: `${c.danger}10`, border: `1px solid ${c.danger}26`, borderRadius: 14, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
                     <div>
                       <div style={{ fontSize: 12, fontWeight: 500, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <span>{date}{last !== date ? ` – ${last}` : ""}</span>
@@ -23140,7 +23169,20 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     </div>
                   </div>
                   );
-                  });
+                  };
+                  return (<>
+                    {upcoming.map(g => row(g, false))}
+                    {past.length > 0 && (
+                      <button type="button" className="btn-ghost" data-past-blocked-toggle onClick={() => setShowPastBlocked(v => !v)}
+                        style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points={showPastBlocked ? "6 15 12 9 18 15" : "6 9 12 15 18 9"} /></svg>
+                        {showPastBlocked
+                          ? (lang === "nl" ? "Verberg eerdere blokkades" : lang === "es" ? "Ocultar bloqueos anteriores" : "Hide earlier blocks")
+                          : (lang === "nl" ? `Toon eerdere blokkades (${past.length})` : lang === "es" ? `Mostrar bloqueos anteriores (${past.length})` : `Show earlier blocks (${past.length})`)}
+                      </button>
+                    )}
+                    {showPastBlocked && past.map(g => row(g, true))}
+                  </>);
                 })()}
                 {showBlockedForm ? (<>
                   {/* Block mode toggle: whole day or time slot */}
