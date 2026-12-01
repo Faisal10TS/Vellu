@@ -771,6 +771,13 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       setPriceFor(null);
       toast.show(lang === "nl" ? `Prijs aangepast naar ${fmtAmt(cur, newPrice)}` : lang === "es" ? `Precio ajustado a ${fmtAmt(cur, newPrice)}` : `Price changed to ${fmtAmt(cur, newPrice)}`);
       if (mayMailClient(a) && a.status !== "cancelled" && a.status !== "no_show") {
+        // Annuleerlink meesturen als het token nog open is, net als de
+        // eigenaar-app: zonder link geen agendaknoppen in de mail (01-12-2026).
+        let cancelUrl = null;
+        try {
+          const { data: tok } = await supabase.from("cancellation_tokens").select("token").eq("appointment_id", a.id).not("used", "is", true).gt("expires_at", new Date().toISOString()).limit(1).maybeSingle();
+          if (tok?.token) cancelUrl = `https://vellu.cc/cancel/${tok.token}`;
+        } catch { /* dan zonder link */ }
         sendEmails("appointment_updated", {
           appointment_id: a.id,
           client_name: a.client_name, client_email: a.client_email || "", client_phone: a.client_phone || null,
@@ -784,6 +791,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           salon_iban: invoiceForm.iban || salonProfile.iban || "",
           iban_holder: invoiceForm.iban_holder || salonProfile.iban_holder || salonProfile.business_name || "",
           payment_ref: `${salonProfile.business_name} ${a.date} ${(a.time || "").slice(0, 5)}`.slice(0, 100),
+          cancel_url: cancelUrl,
         }).catch(e => console.error("appointment_updated:", e));
       }
     } finally { setProcessingApptId(null); }

@@ -395,10 +395,19 @@ export function cashbookFilename({ salon, range, lang = "nl", ext = "pdf" }) {
 // Een vooruitbetaalde afspraak houdt payment_method "prepaid" en komt hier
 // dus niet langs; het contante restant ervan is een client_payments-rij
 // (paymentsAsCashRows) en telt zo precies één keer.
+//
+// Geregistreerde betalingen OP deze contante afspraak (client_payments, bv.
+// "Restbetaling ontvangen" nadat de prijs achteraf hoger werd, 01-12-2026):
+// die tellen al als eigen kasregel op de dag van ontvangst (contant), of
+// helemaal niet in de la (pin, overschrijving). Het deel van de afspraak zelf
+// is dus wat er NIET via die betalingen binnenkwam; anders telde €54 contant +
+// €9 restbetaling als €63 + €9 = €72. withPaymentsDeducted zet dat bedrag als
+// _cp_paid op de rij.
 export function cashFlowOf(a) {
   const price = round2(parseFloat(a?.service_price) || 0);
   const partly = !a?.paid_at && a?.amount_paid != null && a.amount_paid !== "";
-  const net = partly ? Math.min(price, Math.max(0, round2(parseFloat(a.amount_paid) || 0))) : price;
+  const own = partly ? Math.min(price, Math.max(0, round2(parseFloat(a.amount_paid) || 0))) : price;
+  const net = a?.is_payment ? own : Math.max(0, round2(own - (parseFloat(a?._cp_paid) || 0)));
   const raw = a?.cash_received != null && a.cash_received !== "" ? round2(parseFloat(a.cash_received) || 0) : net;
   const received = net > 0 ? Math.max(raw, net) : 0;
   return { price, received, change: round2(received - net), net };
@@ -467,6 +476,18 @@ export function cashbookData({ movements, cashRows, from, to }) {
 // tz (optioneel, tzFor(country_code)): het tijdstip op de klok van de salon,
 // net als de tijden van afspraken en kassaverkopen waarmee het gesorteerd
 // wordt. Zonder tz de klok van het toestel (oud gedrag).
+// Contante afspraakrijen voorzien van _cp_paid: de som van ALLE geregistreerde
+// betalingen (elke wijze, elke datum) op die afspraak. payments = de volledige
+// client_payments-lijst van de salon, niet alleen die van de periode.
+export function withPaymentsDeducted(rows, payments) {
+  const sum = new Map();
+  for (const p of Array.isArray(payments) ? payments : []) {
+    if (!p || !p.appointment_id) continue;
+    sum.set(p.appointment_id, round2((sum.get(p.appointment_id) || 0) + (parseFloat(p.amount) || 0)));
+  }
+  return (Array.isArray(rows) ? rows : []).map((a) => (a && !a.is_payment && sum.has(a.id) ? { ...a, _cp_paid: sum.get(a.id) } : a));
+}
+
 export function paymentsAsCashRows(payments, lang = "nl", tz = null) {
   const L = (nl, en, es) => (lang === "es" ? es : lang === "en" ? en : nl);
   const hhmm = (t) => {

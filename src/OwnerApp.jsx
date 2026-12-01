@@ -31,14 +31,14 @@ import Kasboek from "./Kasboek.jsx";
 import AfsprakenImport from "./AfsprakenImport.jsx";
 import { readTableBytes, findHeaderRow, ImportError } from "./afsprakenImport.js";
 import { AUTOPAY_MONTHLY, autopayChargeYmd, autopayChargeDayReached, autopayOffDeadline, autopayPhase } from "./autopay.js";
-import { paymentsAsCashRows } from "./reportData.js";
+import { paymentsAsCashRows, withPaymentsDeducted } from "./reportData.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
 import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import PushSettingsCard from "./PushSettings.jsx";
 // Belastingmotor: de enige plek waar netto/belasting wordt uitgerekend. Klein
 // genoeg om gewoon mee te bundelen — jsPDF blijft lazy.
-import { computeTax, linesFromSale, buildSnapshot, taxForSale } from "./taxEngine.js";
+import { computeTax, linesFromSale, buildSnapshot, taxForSale, cfgFromSnapshot } from "./taxEngine.js";
 
 // PDF generator is lazy-loaded on first use — see RevenueReportBlock.download().
 // This keeps jsPDF (~400KB) out of the initial owner dashboard bundle.
@@ -7819,6 +7819,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [payMethodFor, setPayMethodFor] = useState(null);
   const [payMethodPick, setPayMethodPick] = useState(null);
   const [payMethodBusy, setPayMethodBusy] = useState(false);
+  // Factuur bekijken / bedrag corrigeren / opnieuw versturen (30-11-2026, TTNB:
+  // "I need to be able to change the amount and send the invoice again" +
+  // "a button to preview the invoice"). invDesk = het factuurvenster
+  // ({ id, row, mode: "actions" | "amount" | "done", amount, oldPrice }),
+  // invPreview = het voorbeeld zoals de klant het krijgt. correctedIds: rijen
+  // waarvan het bedrag in deze sessie is aangepast nadat de factuur al weg was;
+  // de volgende verzending heet dan "Gecorrigeerde factuur".
+  const [invDesk, setInvDesk] = useState(null);
+  const [invDeskBusy, setInvDeskBusy] = useState(false);
+  const [invPreview, setInvPreview] = useState(null);
+  const [correctedIds, setCorrectedIds] = useState(() => new Set());
   const reloadClientPayments = useCallback(async () => {
     if (!salonData?.owner_id) return;
     // Alle pagina's (de historie groeit zonder grens), vaste volgorde met id.
@@ -9760,12 +9771,22 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (!Number.isFinite(durationNum) || durationNum < 5) { toast.show(lang === "nl" ? "Ongeldige duur" : lang === "es" ? "Duración no válida" : "Invalid duration", "error"); return; }
     if (!Number.isFinite(discountNum) || discountNum < 0) { toast.show(lang === "nl" ? "Ongeldige korting" : lang === "es" ? "Descuento no válido" : "Invalid discount", "error"); return; }
     if (discountNum > basePriceNum) { toast.show(lang === "nl" ? "Korting is hoger dan de prijs" : lang === "es" ? "El descuento supera el precio" : "Discount exceeds the price", "error"); return; }
+    // Volledig betaald + ander bedrag: de eigenaar kiest of het een tikfout was
+    // of een echte prijswijziging (zie de keuze in het venster).
+    const paidChoiceNeeded = amountFollowsPaid(editingAppt) && Math.abs((parseFloat(editingAppt.service_price || 0) || 0) - Math.max(0, basePriceNum - discountNum)) > 0.005;
+    if (paidChoiceNeeded && editApptForm.paidFollows == null) {
+      toast.show(lang === "nl" ? "Kies eerst wat er met de betaling klopt" : lang === "es" ? "Elige primero qué es correcto sobre el pago" : "First choose what's right about the payment", "error");
+      return;
+    }
     setEditApptSaving(true);
     const orig = editingAppt;
     // service_price stays the FINAL amount the client pays so invoices,
     // revenue stats and emails keep working unchanged; the discount columns
     // are bookkeeping on top (base price = service_price + discount_amount).
-    const priceNum = Math.max(0, basePriceNum - discountNum);
+    // Op centen afgerond: basis + korting terug aftrekken gaf soms
+    // 10.149999999999999 voor 10.15, en dan zag elke Bewerk (alleen tijd of
+    // notitie) eruit als een prijswijziging (factuurvraag, klantmail).
+    const priceNum = Math.round(Math.max(0, basePriceNum - discountNum) * 100) / 100;
     const payload = {
       date: editApptForm.date,
       time: editApptForm.time,
@@ -9776,7 +9797,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     };
     // Al (deels) betaald, bv. vooruitbetaald? De nieuwe prijs bepaalt of het
     // nog "volledig betaald" is; het ontvangen bedrag zelf blijft staan.
-    Object.assign(payload, paymentPatchForPrice(orig, priceNum));
+    // Uitzondering (30-11-2026): een afgeronde afspraak die aan de balie
+    // volledig is afgerekend en waarvan alleen het BEDRAG verkeerd stond (typo).
+    // Daar ging het echte geld al over het goede bedrag; zonder dit stond er na
+    // €54 → €45 "Te veel betaald: €9 terug te betalen" met een knop die de klant
+    // een terugbetaalmail stuurt.
+    if (paidChoiceNeeded && editApptForm.paidFollows === true) {
+      Object.assign(payload, { amount_paid: priceNum, paid_at: orig.paid_at });
+      if (orig.cash_received != null && parseFloat(orig.cash_received) + 0.005 < priceNum) payload.cash_received = null;
+    } else {
+      Object.assign(payload, paymentPatchForPrice(orig, priceNum));
+    }
     // Verplaatst naar een andere dag of tijd: de herinnering voor de OUDE
     // datum is misschien al verstuurd (reminder_sent = true), en send-reminders
     // pakt alleen rijen met false. Zonder reset kreeg de nieuwe afspraak er geen.
@@ -9878,9 +9909,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // rekenen rapporten met een oud totaal.
     if (orig.tax_snapshot && (parseFloat(orig.service_price || 0) !== priceNum || serviceChanged)) {
       const nextRow = { ...orig, ...payload };
+      // De tarieven van toen (de bevroren berekening), niet die van vandaag: een
+      // correctie op een oude afspraak mag geen oud kwartaal herrekenen na een
+      // tariefwijziging of KOR-keuze.
+      const snapCfg = cfgFromSnapshot(orig, taxCfg);
       payload.tax_snapshot = buildSnapshot(
-        computeTax(linesFromSale(nextRow), taxCfg),
-        taxCfg,
+        computeTax(linesFromSale(nextRow), snapCfg),
+        snapCfg,
         { country: salonData.country_code, region: salonData.tax_region || null, currency: cur, at: new Date().toISOString() },
       );
     }
@@ -9890,7 +9925,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
       return;
     }
-    update(d => { d.appointments = d.appointments.map(x => x.id === editingAppt.id ? { ...x, ...payload } : x); return d; });
+    // Overal bijwerken (ook een oude dag, de kassadag en Nog te ontvangen),
+    // anders stuurde "opnieuw versturen" direct hierna nog het oude bedrag.
+    applyPaymentPatch(orig, payload);
+    if (parseFloat(orig.service_price || 0) !== priceNum) pinSentAmount(orig, parseFloat(orig.service_price || 0) || 0);
 
     // Notify the client when something they care about actually changed.
     // Duration-only edits don't trigger an email — clients don't see duration
@@ -9974,6 +10012,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     }
     setEditApptSaving(false);
     setEditingAppt(null);
+    // Bedrag van een afgeronde afspraak veranderd: meteen de vraag of de klant
+    // een nieuwe factuur moet krijgen (nooit automatisch versturen).
+    if (orig.status === "completed" && priceChanged && (orig.invoice_sent || orig.client_email)) {
+      if (orig.invoice_sent) setCorrectedIds(s => new Set(s).add(orig.id));
+      setInvDesk({ id: orig.id, row: { ...orig, ...payload }, mode: "done", oldPrice: parseFloat(orig.service_price || 0) || 0 });
+      return;
+    }
     toast.show(lang === "nl" ? "Afspraak bijgewerkt" : lang === "es" ? "Cita actualizada" : "Appointment updated");
   };
 
@@ -10526,7 +10571,23 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         return false;
       }
       const movements = mv.data || [];
-      const cashRows = [...(appts || []).filter(a => a.payment_method === "cash" && a.status === "completed"), ...paymentsAsCashRows(pays.data || [], lang, tzFor(salonData))];
+      // Wat er via geregistreerde betalingen op een contante afspraak binnenkwam
+      // telt alleen als die betaling zelf (withPaymentsDeducted), niet twee keer.
+      // Die betalingen vers ophalen (alle wijzen, alle data), net als `pays`:
+      // de clientPayments-state wordt alleen bij het openen geladen, dus een
+      // restbetaling van een ander toestel ontbrak daar en telde dan dubbel.
+      const cashAppts = (appts || []).filter(a => a.payment_method === "cash" && a.status === "completed");
+      const cashIds = cashAppts.map(a => a.id);
+      const onCash = [];
+      for (let i = 0; i < cashIds.length; i += 150) {
+        const { data: cp, error: cpErr } = await supabase.from("client_payments").select("id,appointment_id,amount").eq("owner_id", salonData.owner_id).in("appointment_id", cashIds.slice(i, i + 150));
+        if (cpErr) {
+          toast.show(lang === "nl" ? "Kon de periode niet ophalen — probeer het opnieuw" : lang === "es" ? "No se pudo cargar el período — inténtalo de nuevo" : "Could not load the period — please try again", "error");
+          return false;
+        }
+        onCash.push(...(cp || []));
+      }
+      const cashRows = [...withPaymentsDeducted(cashAppts, onCash), ...paymentsAsCashRows(pays.data || [], lang, tzFor(salonData))];
       if (!movements.length && !cashRows.length) {
         toast.show(lang === "nl" ? "Geen kasboekregels of contante betalingen in deze periode" : lang === "es" ? "Sin movimientos de caja ni pagos en efectivo en este período" : "No cash book lines or cash payments in this period", "error");
         return false;
@@ -10860,7 +10921,149 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // geflusht), dus de verse rij gaat als object mee. Facturen en de
   // verkoopdetails geven hun rij ook mee, zodat een factuur van vóór het
   // 90-dagenvenster gewoon verstuurd kan worden.
-  const sendInvoiceWith = async (id, profileIdx, apptOverride) => {
+  // Eén bouwer voor de factuurmail, zodat het voorbeeld (preview) precies de
+  // mail is die de klant krijgt. invoiceNumber: het vaste nummer, of bij een
+  // voorbeeld van een nog niet verstuurde factuur het verwachte volgende.
+  const buildInvoicePayload = (a, profileIdx, invoiceNumber) => {
+    const extras = salonData.invoice_profiles || [];
+    const isExtra = profileIdx !== null && profileIdx !== undefined && !!extras[profileIdx];
+    const p = isExtra ? extras[profileIdx] : null;
+    // Regels op de factuur: bij een gedeelde boeking elke behandeling met
+    // haar stylist en EIGEN prijs (plus eventuele producten), zodat één
+    // factuur laat zien wie wat krijgt en wat het totaal is (TTNB, 09-09).
+    const invoiceItems = (() => {
+      const bdx = Array.isArray(a.service_breakdown) ? a.service_breakdown : [];
+      const prodRaw = Array.isArray(a.products) ? a.products : [];
+      const prod = prodRaw.map(it => ({ name: it.name || "", qty: parseInt(it.qty) || 1, price: (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1) }));
+      if (bdx.length < 2) {
+        if (!prod.length) return null;
+        // Behandelregel = wat er na de producten overblijft. Een
+        // kassaverkoop (of een rest onder 1 cent) heeft er geen: die gaf
+        // een spookregel "Verkoop · ..." van 0,00 boven de producten.
+        const rest = Math.round((parseFloat(a.service_price || 0) - prod.reduce((s, x) => s + x.price, 0)) * 100) / 100;
+        if (a.is_sale || rest < 0.01) return prod;
+        // Label mét extra's (partLabelOf / service_name), zonder de
+        // productnamen die "+ Product" achteraan de naam zetten. Het oude
+        // split(" + ")[0] gooide ook de extra's weg terwijl hun prijs in
+        // deze regel zat.
+        const prodTags = new Set(prodRaw.map(it => (parseInt(it.qty) || 1) > 1 ? `${it.name} ×${it.qty}` : String(it.name || "")));
+        let label = bdx.length === 1 ? partLabelOf(a, 0, salonData.staff || []) : String(a.service_name || "");
+        for (;;) {
+          const k = label.lastIndexOf(" + ");
+          if (k < 0 || !label.slice(k + 3).split(", ").every(x => prodTags.has(x))) break;
+          label = label.slice(0, k);
+        }
+        return [{ name: label, price: rest }, ...prod];
+      }
+      const pp = partPricesOf(a, salonData.services || [], salonData.staff || []);
+      if (!pp) return null;
+      return [...bdx.map((p2, i) => ({ name: partLabelOf(a, i, salonData.staff || []), staff: (salonData.staff || []).find(s => s.id === p2.staff_id)?.name || "", price: pp[i] })), ...prod];
+    })();
+    // Betaalgegevens van het standaardprofiel: staat er precies één
+    // stylist met eigen IBAN/betaallink op de boeking, dan haar rekening
+    // (dezelfde regel als de WhatsApp-teksten en book-appointment 12a).
+    const pd = p ? null : payDetailsForAppt(a);
+    // "Vooruitbetaald" alleen bij een echte vooruitbetaling of
+    // geregistreerde (deel)betalingen, of als er nog iets open staat / te
+    // veel betaald is. Aan de balie volledig betaald (pin, contant, kassa)
+    // → geen bedrag, maar paid_in_full: de mail zegt dan "Betaald" in
+    // plaats van "Vooruitbetaald -€X / Voldaan €0,00".
+    const paidNow = paidAmountOf(a);
+    const openNow = outstandingOf(a);
+    // Geregistreerde betalingen op deze post (client_payments): bij een
+    // deels vooruitbetaalde afspraak het restant dat aan de balie of later
+    // binnenkwam (markComplete / betalingsvenster).
+    const cpRows = clientPayments.filter(cp => cp.appointment_id === a.id);
+    const cpSum = Math.round(cpRows.reduce((s, cp) => s + (parseFloat(cp.amount) || 0), 0) * 100) / 100;
+    // Helemaal voldaan en (deels) via geregistreerde betalingen: alleen het
+    // echt vooruitbetaalde deel als "Vooruitbetaald" meesturen, de rest
+    // via paid_in_full als "Betaald". Anders stond de hele prijs als
+    // vooruitbetaald op de factuur (€45 vooruit + €30 aan de balie gaf
+    // "Vooruitbetaald -€75").
+    const settledViaPayments = cpSum > 0.005 && Math.abs(openNow) <= 0.005;
+    const prepaidPart = settledViaPayments && a.payment_method === "prepaid"
+      ? Math.max(0, Math.round((paidNow - cpSum) * 100) / 100) : 0;
+    const sendPaid = a.payment_method === "prepaid"
+      || cpRows.length > 0
+      || (paidNow > 0 && Math.abs(openNow) > 0.005);
+    return {
+      // Server (send-emails) koppelt ontvanger en betaalgegevens aan deze
+      // rij en dit profiel in de database.
+      appointment_id: a.id,
+      invoice_profile_id: p ? (p.id || null) : null,
+      invoice_profile_index: isExtra ? profileIdx : null,
+      client_name: a.client_name,
+      client_email: a.client_email,
+      service_name: a.service_name,
+      items: invoiceItems,
+      date: a.date,
+      price: a.service_price,
+      salon_name: p?.label ? `${salonData.name} — ${p.label}` : salonData.name,
+      invoice_number: invoiceNumber,
+      salon_address: (p ? p.address : salonData.address) || "",
+      salon_kvk: (p ? p.kvk_number : salonData.kvk_number) || "",
+      salon_btw: (p ? p.btw_id : salonData.btw_id) || "",
+      salon_iban: (p ? p.iban : pd.iban) || "",
+      // Betaalblok: zodra de post in Vellu nog open staat — op rekening of
+      // een betaalverzoek uit de Kassa, of een afspraak afgerond met
+      // "Later / factuur" (payment_method null). Sinds 25-09-2026 kiest de
+      // klant "Betaalverzoek na afloop" niet meer bij het boeken; de salon
+      // bepaalt het dus zelf bij het afronden. Contant/pin/overschrijving =
+      // al betaald → kale factuur. send-emails vraagt alleen het nog
+      // openstaande bedrag (amount_paid hieronder). Elk factuurprofiel
+      // heeft z'n EIGEN tenaamstelling + betaallink, zodat het verzoek van
+      // een tweede medewerker naar haar eigen rekening loopt. Een post op
+      // rekening die inmiddels via betalingen is voldaan vraagt niets meer.
+      payment_request: !settledViaPayments && OPEN_PAY_METHODS.has(a.payment_method ?? null),
+      // Al (vooruit)betaald bedrag: de factuur trekt het af ("Vooruitbetaald
+      // -€45 / Te betalen €30") en het betaalblok vraagt alleen het restant.
+      // Zie sendPaid hierboven: alleen bij een echte vooruitbetaling/deel-
+      // betaling; volledig aan de balie betaald → paid_in_full. Voldaan via
+      // geregistreerde betalingen: alleen het vooruitbetaalde deel +
+      // paid_in_full (de mail zet het restant er als "Betaald" onder).
+      amount_paid: settledViaPayments ? prepaidPart : (sendPaid ? paidNow : 0),
+      paid_in_full: settledViaPayments || (!sendPaid && !OPEN_PAY_METHODS.has(a.payment_method ?? null) && openNow <= 0.005),
+      iban_holder: p ? (p.iban_holder || p.label || "") : (pd.ibanHolder || ""),
+      // bunq.me/PayPal.Me links get the exact OPEN amount appended, so the
+      // client never has to type it (other providers pass through).
+      payment_link: getPaymentLinkWithAmount(p ? (p.payment_link || "") : (pd.paymentLink || ""), Math.max(0, openNow)),
+      salon_accent: salonData.accent || "",
+      // 0 als het bedrag niet op een klantdocument mag (Aruba). Zo laat ook
+      // een nog niet bijgewerkte factuurmail de belastingregel weg — de
+      // deploy van de edge-functie mag hier nooit de enige beveiliging zijn.
+      salon_btw_rate: taxCfg.showTax ? taxCfg.serviceRate : 0,
+      // Nieuw contract: de mail rekent niet meer zelf met één tarief maar
+      // krijgt de kant-en-klare uitsplitsing. show_tax_line is false op
+      // Aruba, waar het bedrag niet op een factuur mag staan.
+      tax_lines: (() => {
+        const t = taxForSale(a, taxCfg);
+        return t.byRate.map((r) => ({ rate: r.rate, gross: r.gross, net: r.net, tax: r.tax }));
+      })(),
+      show_tax_line: taxCfg.showTax,
+      tax_items: (() => {
+        const t = taxForSale(a, taxCfg);
+        return t.lines.map((l) => ({ kind: l.kind, name: l.name, qty: l.qty || 1, gross: l.gross, rate: l.rate }));
+      })(),
+      // De factuur volgt de aan/uit-knop "Logo op facturen en rapporten".
+      // Staat hij uit, dan sturen we geen logo mee en valt de mailkop terug
+      // op de bedrijfsnaam. De boekingsbevestiging (hierboven en -onder)
+      // toont het logo altijd — dat is branding naar de klant, geen factuur.
+      salon_logo: salonData.show_logo_on_invoice !== false ? (salonData.logo_url || "") : "",
+      // Currency + tax label from the salon's country → invoice shows $ / ABB
+      // for a Bonaire salon (send-emails defaults to € / BTW if omitted).
+      currency: cur,
+      tax_label: tax.label,
+      tax_id_label: tax.idLabel,
+      // Klantmail in de taal waarin de klant boekte (appointments.lang),
+      // niet in de dashboardtaal van de eigenaar — zoals annuleren en
+      // terugbetalen. Op Bonaire boekt een groot deel in het Engels.
+      // Een kassaverkoop heeft geen boekingstaal: dan de taal van het
+      // scherm aan de balie (zoals de verkoopregel zelf), niet altijd NL.
+      lang: a.lang || (a.is_sale ? lang : salonLangOf(salonData)),
+    };
+  };
+
+  const sendInvoiceWith = async (id, profileIdx, apptOverride, opts) => {
     if (processingApptId) return;
     setProcessingApptId(id);
     setInvoicePickerFor(null);
@@ -10937,139 +11140,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           }
           patchApptLocal(a.id, { invoice_number: invoiceNumber });
         }
-        // Regels op de factuur: bij een gedeelde boeking elke behandeling met
-        // haar stylist en EIGEN prijs (plus eventuele producten), zodat één
-        // factuur laat zien wie wat krijgt en wat het totaal is (TTNB, 09-09).
-        const invoiceItems = (() => {
-          const bdx = Array.isArray(a.service_breakdown) ? a.service_breakdown : [];
-          const prodRaw = Array.isArray(a.products) ? a.products : [];
-          const prod = prodRaw.map(it => ({ name: it.name || "", qty: parseInt(it.qty) || 1, price: (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1) }));
-          if (bdx.length < 2) {
-            if (!prod.length) return null;
-            // Behandelregel = wat er na de producten overblijft. Een
-            // kassaverkoop (of een rest onder 1 cent) heeft er geen: die gaf
-            // een spookregel "Verkoop · ..." van 0,00 boven de producten.
-            const rest = Math.round((parseFloat(a.service_price || 0) - prod.reduce((s, x) => s + x.price, 0)) * 100) / 100;
-            if (a.is_sale || rest < 0.01) return prod;
-            // Label mét extra's (partLabelOf / service_name), zonder de
-            // productnamen die "+ Product" achteraan de naam zetten. Het oude
-            // split(" + ")[0] gooide ook de extra's weg terwijl hun prijs in
-            // deze regel zat.
-            const prodTags = new Set(prodRaw.map(it => (parseInt(it.qty) || 1) > 1 ? `${it.name} ×${it.qty}` : String(it.name || "")));
-            let label = bdx.length === 1 ? partLabelOf(a, 0, salonData.staff || []) : String(a.service_name || "");
-            for (;;) {
-              const k = label.lastIndexOf(" + ");
-              if (k < 0 || !label.slice(k + 3).split(", ").every(x => prodTags.has(x))) break;
-              label = label.slice(0, k);
-            }
-            return [{ name: label, price: rest }, ...prod];
-          }
-          const pp = partPricesOf(a, salonData.services || [], salonData.staff || []);
-          if (!pp) return null;
-          return [...bdx.map((p2, i) => ({ name: partLabelOf(a, i, salonData.staff || []), staff: (salonData.staff || []).find(s => s.id === p2.staff_id)?.name || "", price: pp[i] })), ...prod];
-        })();
-        // Betaalgegevens van het standaardprofiel: staat er precies één
-        // stylist met eigen IBAN/betaallink op de boeking, dan haar rekening
-        // (dezelfde regel als de WhatsApp-teksten en book-appointment 12a).
-        const pd = p ? null : payDetailsForAppt(a);
-        // "Vooruitbetaald" alleen bij een echte vooruitbetaling of
-        // geregistreerde (deel)betalingen, of als er nog iets open staat / te
-        // veel betaald is. Aan de balie volledig betaald (pin, contant, kassa)
-        // → geen bedrag, maar paid_in_full: de mail zegt dan "Betaald" in
-        // plaats van "Vooruitbetaald -€X / Voldaan €0,00".
-        const paidNow = paidAmountOf(a);
-        const openNow = outstandingOf(a);
-        // Geregistreerde betalingen op deze post (client_payments): bij een
-        // deels vooruitbetaalde afspraak het restant dat aan de balie of later
-        // binnenkwam (markComplete / betalingsvenster).
-        const cpRows = clientPayments.filter(cp => cp.appointment_id === a.id);
-        const cpSum = Math.round(cpRows.reduce((s, cp) => s + (parseFloat(cp.amount) || 0), 0) * 100) / 100;
-        // Helemaal voldaan en (deels) via geregistreerde betalingen: alleen het
-        // echt vooruitbetaalde deel als "Vooruitbetaald" meesturen, de rest
-        // via paid_in_full als "Betaald". Anders stond de hele prijs als
-        // vooruitbetaald op de factuur (€45 vooruit + €30 aan de balie gaf
-        // "Vooruitbetaald -€75").
-        const settledViaPayments = cpSum > 0.005 && Math.abs(openNow) <= 0.005;
-        const prepaidPart = settledViaPayments && a.payment_method === "prepaid"
-          ? Math.max(0, Math.round((paidNow - cpSum) * 100) / 100) : 0;
-        const sendPaid = a.payment_method === "prepaid"
-          || cpRows.length > 0
-          || (paidNow > 0 && Math.abs(openNow) > 0.005);
-        const r = await sendEmails("invoice", {
-          // Server (send-emails) koppelt ontvanger en betaalgegevens aan deze
-          // rij en dit profiel in de database.
-          appointment_id: a.id,
-          invoice_profile_id: p ? (p.id || null) : null,
-          invoice_profile_index: isExtra ? profileIdx : null,
-          client_name: a.client_name,
-          client_email: a.client_email,
-          service_name: a.service_name,
-          items: invoiceItems,
-          date: a.date,
-          price: a.service_price,
-          salon_name: p?.label ? `${salonData.name} — ${p.label}` : salonData.name,
-          invoice_number: invoiceNumber,
-          salon_address: (p ? p.address : salonData.address) || "",
-          salon_kvk: (p ? p.kvk_number : salonData.kvk_number) || "",
-          salon_btw: (p ? p.btw_id : salonData.btw_id) || "",
-          salon_iban: (p ? p.iban : pd.iban) || "",
-          // Betaalblok: zodra de post in Vellu nog open staat — op rekening of
-          // een betaalverzoek uit de Kassa, of een afspraak afgerond met
-          // "Later / factuur" (payment_method null). Sinds 25-09-2026 kiest de
-          // klant "Betaalverzoek na afloop" niet meer bij het boeken; de salon
-          // bepaalt het dus zelf bij het afronden. Contant/pin/overschrijving =
-          // al betaald → kale factuur. send-emails vraagt alleen het nog
-          // openstaande bedrag (amount_paid hieronder). Elk factuurprofiel
-          // heeft z'n EIGEN tenaamstelling + betaallink, zodat het verzoek van
-          // een tweede medewerker naar haar eigen rekening loopt. Een post op
-          // rekening die inmiddels via betalingen is voldaan vraagt niets meer.
-          payment_request: !settledViaPayments && OPEN_PAY_METHODS.has(a.payment_method ?? null),
-          // Al (vooruit)betaald bedrag: de factuur trekt het af ("Vooruitbetaald
-          // -€45 / Te betalen €30") en het betaalblok vraagt alleen het restant.
-          // Zie sendPaid hierboven: alleen bij een echte vooruitbetaling/deel-
-          // betaling; volledig aan de balie betaald → paid_in_full. Voldaan via
-          // geregistreerde betalingen: alleen het vooruitbetaalde deel +
-          // paid_in_full (de mail zet het restant er als "Betaald" onder).
-          amount_paid: settledViaPayments ? prepaidPart : (sendPaid ? paidNow : 0),
-          paid_in_full: settledViaPayments || (!sendPaid && !OPEN_PAY_METHODS.has(a.payment_method ?? null) && openNow <= 0.005),
-          iban_holder: p ? (p.iban_holder || p.label || "") : (pd.ibanHolder || ""),
-          // bunq.me/PayPal.Me links get the exact OPEN amount appended, so the
-          // client never has to type it (other providers pass through).
-          payment_link: getPaymentLinkWithAmount(p ? (p.payment_link || "") : (pd.paymentLink || ""), Math.max(0, openNow)),
-          salon_accent: salonData.accent || "",
-          // 0 als het bedrag niet op een klantdocument mag (Aruba). Zo laat ook
-          // een nog niet bijgewerkte factuurmail de belastingregel weg — de
-          // deploy van de edge-functie mag hier nooit de enige beveiliging zijn.
-          salon_btw_rate: taxCfg.showTax ? taxCfg.serviceRate : 0,
-          // Nieuw contract: de mail rekent niet meer zelf met één tarief maar
-          // krijgt de kant-en-klare uitsplitsing. show_tax_line is false op
-          // Aruba, waar het bedrag niet op een factuur mag staan.
-          tax_lines: (() => {
-            const t = taxForSale(a, taxCfg);
-            return t.byRate.map((r) => ({ rate: r.rate, gross: r.gross, net: r.net, tax: r.tax }));
-          })(),
-          show_tax_line: taxCfg.showTax,
-          tax_items: (() => {
-            const t = taxForSale(a, taxCfg);
-            return t.lines.map((l) => ({ kind: l.kind, name: l.name, qty: l.qty || 1, gross: l.gross, rate: l.rate }));
-          })(),
-          // De factuur volgt de aan/uit-knop "Logo op facturen en rapporten".
-          // Staat hij uit, dan sturen we geen logo mee en valt de mailkop terug
-          // op de bedrijfsnaam. De boekingsbevestiging (hierboven en -onder)
-          // toont het logo altijd — dat is branding naar de klant, geen factuur.
-          salon_logo: salonData.show_logo_on_invoice !== false ? (salonData.logo_url || "") : "",
-          // Currency + tax label from the salon's country → invoice shows $ / ABB
-          // for a Bonaire salon (send-emails defaults to € / BTW if omitted).
-          currency: cur,
-          tax_label: tax.label,
-          tax_id_label: tax.idLabel,
-          // Klantmail in de taal waarin de klant boekte (appointments.lang),
-          // niet in de dashboardtaal van de eigenaar — zoals annuleren en
-          // terugbetalen. Op Bonaire boekt een groot deel in het Engels.
-          // Een kassaverkoop heeft geen boekingstaal: dan de taal van het
-          // scherm aan de balie (zoals de verkoopregel zelf), niet altijd NL.
-          lang: a.lang || (a.is_sale ? lang : salonLangOf(salonData)),
-        });
+        const r = await sendEmails("invoice", { ...buildInvoicePayload(a, profileIdx, invoiceNumber), ...(opts && opts.corrected ? { corrected: true } : {}) });
         // Mislukt de mail, dan is de factuur NIET verstuurd: niet als verzonden
         // markeren (anders verdween de verstuurknop en stond er "Verzonden"
         // terwijl de klant niets kreeg). Het nummer staat al bij de rij en gaat
@@ -11090,33 +11161,55 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           return;
         }
         patchApptLocal(a.id, { invoice_sent: true, invoice_number: invoiceNumber });
+        // De gecorrigeerde versie is weg: een volgende verzending is weer gewoon
+        // "Factuur" (tenzij het bedrag opnieuw verandert).
+        if (correctedIds.has(a.id)) setCorrectedIds(s => { const n = new Set(s); n.delete(a.id); return n; });
+        // Welk bedrag stond er op de verstuurde factuur? Daarmee weet de app na
+        // herladen (of op een ander apparaat) nog dat het bedrag daarna is
+        // aangepast. Los van invoice_sent en zonder melding bij een fout: deze
+        // kolom mag nooit de verstuurstatus zelf laten mislukken.
+        const sentAmt = Math.round((parseFloat(a.service_price || 0) || 0) * 100) / 100;
+        const { error: amtErr } = await supabase.from("appointments").update({ invoice_sent_amount: sentAmt }).eq("id", a.id);
+        if (!amtErr) patchApptLocal(a.id, { invoice_sent_amount: sentAmt });
+        else console.warn("invoice_sent_amount opslaan mislukt:", amtErr);
       }
-      toast.show(t.invoiceSent);
+      toast.show(opts && opts.corrected
+        ? (lang === "nl" ? "Gecorrigeerde factuur verstuurd" : lang === "es" ? "Factura corregida enviada" : "Corrected invoice sent")
+        : t.invoiceSent);
+      return true;
     } finally { setProcessingApptId(null); }
   };
 
   // Rij die met de profielkiezer mee moet (een factuur van buiten het
   // 90-dagenvenster staat niet in salonData).
   const invoicePickerRowRef = useRef(null);
-  const sendInvoice = async (id, row) => {
-    if (processingApptId) return;
-    const a = findApptRow(id) || (row && !row._isSubSlot ? row : null);
+  const invoicePickerOptsRef = useRef(null);
+  // Bij welk factuurprofiel hoort deze rij? null = het hoofdprofiel, een getal
+  // = dat extra profiel, undefined = niet te zeggen (kiezer nodig).
+  const invoiceProfileOf = (a) => {
     const extras = salonData.invoice_profiles || [];
-    // With no extras there's only one profile — send instantly. With extras,
-    // open the picker so the right person invoices the right client.
-    if (extras.length === 0) {
-      return sendInvoiceWith(id, null, a);
-    }
+    if (extras.length === 0) return null;
     // Opnieuw versturen: het bestaande nummer zegt al bij welk profiel de
     // factuur hoort (voorvoegsel + alleen cijfers), dus geen kiezer.
     if (a && a.invoice_number) {
       const num = String(a.invoice_number);
       const owns = (prefix) => num.startsWith(`${prefix || "INV"}-`) && /^\d+$/.test(num.slice(`${prefix || "INV"}-`.length));
       const idx = extras.findIndex(x => owns(x.invoice_prefix));
-      if (idx >= 0) return sendInvoiceWith(id, idx, a);
-      if (owns(salonData.invoice_prefix)) return sendInvoiceWith(id, null, a);
+      if (idx >= 0) return idx;
+      if (owns(salonData.invoice_prefix)) return null;
     }
+    return undefined;
+  };
+  // opts.corrected: "Gecorrigeerde factuur" (zelfde nummer, ander bedrag).
+  const sendInvoice = async (id, row, opts) => {
+    if (processingApptId) return;
+    const a = findApptRow(id) || (row && !row._isSubSlot ? row : null);
+    // With no extras there's only one profile — send instantly. With extras,
+    // open the picker so the right person invoices the right client.
+    const idx = invoiceProfileOf(a);
+    if (idx !== undefined) return sendInvoiceWith(id, idx, a, opts);
     invoicePickerRowRef.current = a;
+    invoicePickerOptsRef.current = opts || null;
     setInvoicePickerFor(id);
   };
 
@@ -11250,6 +11343,192 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         ? (lang === "nl" ? "Op nog niet betaald gezet — staat nu onder Nog te ontvangen" : lang === "es" ? "Marcada como no pagada — ahora en Por cobrar" : "Set to not paid yet — now under To receive")
         : (lang === "nl" ? `Betaalwijze gewijzigd · ${payMethodLabel(pick, lang)}` : lang === "es" ? `Forma de pago cambiada · ${payMethodLabel(pick, lang)}` : `Payment method changed · ${payMethodLabel(pick, lang)}`));
     } finally { setPayMethodBusy(false); }
+  };
+
+  // ── Bedrag corrigeren + factuur bekijken / opnieuw versturen (30-11-2026) ──
+  // TTNB: "if I put the wrong amount I need to be able to change it and send
+  // the invoice again", plus een knop om de factuur te bekijken zoals de klant
+  // hem ziet. Volledig betaald (dezelfde rijen als de betaalwijze-wijziging) =
+  // een tikfout in het bedrag: het geld kwam binnen over het goede bedrag, dus
+  // het betaalde bedrag gaat mee met de correctie. Zonder dit gaf €54 → €45
+  // "Te veel betaald: €9 terug te betalen" en een knop die de klant een
+  // terugbetaalmail stuurt.
+  // Niet bij een open-post-wijze (Later / factuur, betaalverzoek, op rekening):
+  // daar kwam het geld binnen op het GEFACTUREERDE bedrag, dus een lager
+  // bedrag is een echte terugbetaling (zelfde regel als paidAtCounter).
+  const amountFollowsPaid = (a) => !!a && !isSaleRow(a) && canChangePayMethod(a) && !OPEN_PAY_METHODS.has(a.payment_method ?? null);
+  const prodSumOf = (a) => Math.round((Array.isArray(a?.products) ? a.products : [])
+    .reduce((s, it) => s + (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1), 0) * 100) / 100;
+  // Wat mag er met het bedrag van deze rij? { ok, kind, min, paid } of { ok: false, reason }.
+  //  - paidFull: volledig betaald aan de balie → betaald bedrag gaat mee;
+  //  - keepPaid: (vooruit)betaald of deels betaald → het ontvangen geld blijft
+  //    staan, dus nooit lager dan wat er binnen is (terugbetalen loopt via Bewerk);
+  //  - unpaid: alleen de prijs.
+  // Niet hier: een kassaverkoop (bedragen horen bij de bonregels) en een
+  // gedeelde boeking (de correctie zou elk deel en elke stylist verschuiven).
+  const amountFixInfo = (a) => {
+    if (!a) return { ok: false, reason: "gone" };
+    if (a.status !== "completed") return { ok: false, reason: "status" };
+    if (isSaleRow(a)) return { ok: false, reason: "sale" };
+    if (Array.isArray(a.service_breakdown) && a.service_breakdown.length >= 2) return { ok: false, reason: "shared" };
+    const prodSum = prodSumOf(a);
+    if (amountFollowsPaid(a)) return { ok: true, kind: "paidFull", min: prodSum };
+    const paid = paidAmountOf(a);
+    if (paid > 0.005) return { ok: true, kind: "keepPaid", min: Math.max(prodSum, paid), paid };
+    return { ok: true, kind: "unpaid", min: prodSum };
+  };
+  const openInvDesk = (raw, mode) => {
+    const a = findApptRow(raw?.id) || raw;
+    if (!a) return;
+    setInvDesk({ id: a.id, row: a, mode: mode || "actions", amount: (parseFloat(a.service_price || 0) || 0).toFixed(2), paidFollows: null });
+  };
+  const saveAmountFix = async () => {
+    if (!invDesk || invDeskBusy) return;
+    const a = findApptRow(invDesk.id) || invDesk.row;
+    const info = amountFixInfo(a);
+    if (!info.ok) return;
+    const raw = parseFloat(String(invDesk.amount ?? "").replace(",", "."));
+    const newPrice = Math.round(raw * 100) / 100;
+    if (!Number.isFinite(newPrice) || newPrice < 0 || newPrice > 1e6) {
+      toast.show(lang === "nl" ? "Vul een geldig bedrag in" : lang === "es" ? "Introduce un importe válido" : "Enter a valid amount", "error");
+      return;
+    }
+    if (newPrice + 0.005 < info.min) {
+      toast.show(lang === "nl" ? `Minimaal ${fmtAmt(cur, info.min)}` : lang === "es" ? `Mínimo ${fmtAmt(cur, info.min)}` : `At least ${fmtAmt(cur, info.min)}`, "error");
+      return;
+    }
+    const oldPrice = parseFloat(a.service_price || 0) || 0;
+    if (Math.abs(newPrice - oldPrice) <= 0.005) { setInvDesk(d => d ? { ...d, mode: "actions" } : d); return; }
+    // Volledig betaald: tikfout (betaald bedrag gaat mee) of echte
+    // prijswijziging (verschil open / terug te betalen)? De eigenaar kiest.
+    if (info.kind === "paidFull" && invDesk.paidFollows == null) {
+      toast.show(lang === "nl" ? "Kies eerst wat er met de betaling klopt" : lang === "es" ? "Elige primero qué es correcto sobre el pago" : "First choose what's right about the payment", "error");
+      return;
+    }
+    const patch = { service_price: newPrice };
+    if (info.kind === "paidFull" && invDesk.paidFollows === false) {
+      Object.assign(patch, paymentPatchForPrice(a, newPrice));
+    } else if (info.kind === "paidFull") {
+      patch.amount_paid = newPrice;
+      patch.paid_at = a.paid_at;
+      // Contant met "ontvangen" onder het nieuwe bedrag: anders rekent het
+      // kasboek een negatief wisselgeld.
+      if (a.cash_received != null && parseFloat(a.cash_received) + 0.005 < newPrice) patch.cash_received = null;
+    } else if (info.kind === "keepPaid") {
+      Object.assign(patch, paymentPatchForPrice(a, newPrice));
+    }
+    // Eén behandeling met een eigen deelprijs: die gaat mee (behandeling =
+    // totaal min producten), zodat deelprijs en totaal nooit uiteenlopen.
+    const bd = Array.isArray(a.service_breakdown) ? a.service_breakdown : [];
+    if (bd.length === 1 && bd[0] && bd[0].price != null) {
+      patch.service_breakdown = [{ ...bd[0], price: Math.max(0, Math.round((newPrice - prodSumOf(a)) * 100) / 100) }];
+    }
+    // Bevroren belasting opnieuw voor het nieuwe bedrag, met de tarieven van
+    // toen (zoals Bewerk).
+    if (a.tax_snapshot) {
+      const snapCfg = cfgFromSnapshot(a, taxCfg);
+      patch.tax_snapshot = buildSnapshot(
+        computeTax(linesFromSale({ ...a, ...patch }), snapCfg),
+        snapCfg,
+        { country: salonData.country_code, region: salonData.tax_region || null, currency: cur, at: new Date().toISOString() },
+      );
+    }
+    setInvDeskBusy(true);
+    try {
+      const { data: hit, error } = await supabase.from("appointments").update(patch).eq("id", a.id).eq("owner_id", salonData.owner_id).select("id");
+      if (error || !hit || hit.length === 0) {
+        toast.show(lang === "nl" ? "Kon het bedrag niet aanpassen" : lang === "es" ? "No se pudo cambiar el importe" : "Could not change the amount", "error");
+        return;
+      }
+      applyPaymentPatch(a, patch);
+      pinSentAmount(a, oldPrice);
+      if (a.invoice_sent) setCorrectedIds(s => new Set(s).add(a.id));
+      setInvDesk({ id: a.id, row: { ...a, ...patch }, mode: "done", oldPrice });
+    } finally { setInvDeskBusy(false); }
+  };
+
+  // Voorbeeld: dezelfde bouwer als versturen, type invoice_preview. De server
+  // doet alle controles en vult naam, logo en IBAN uit de database, maar
+  // verstuurt niets en telt niet mee voor het mailplafond. Een factuur zonder
+  // nummer krijgt in het voorbeeld het verwachte volgende nummer; er wordt
+  // niets vastgelegd (geen gat in de nummering).
+  // Bedrag gewijzigd nadat de factuur (met nummer) al weg was? Uit de rij zelf
+  // (invoice_sent_amount, sinds 30-11-2026), anders uit deze sessie.
+  // Factuur verstuurd vóór invoice_sent_amount bestond (of door een
+  // medewerker): bij de eerste correctie het oude bedrag alsnog vastleggen,
+  // anders is "gewijzigd" na herladen weg. Los en best-effort: ontbreekt de
+  // kolom nog, dan valt alleen dit stukje weg, de correctie zelf staat al.
+  const pinSentAmount = (a, oldPrice) => {
+    if (!a || !a.invoice_sent || a.invoice_sent_amount != null) return;
+    const amt = Math.round((parseFloat(oldPrice) || 0) * 100) / 100;
+    // Alleen een lege kolom invullen (.is null): verstuurde een ander toestel
+    // intussen al een nieuwe versie, dan staat dat bedrag er en blijft het.
+    supabase.from("appointments").update({ invoice_sent_amount: amt }).eq("id", a.id).eq("owner_id", user.id).is("invoice_sent_amount", null).select("id")
+      .then(({ data, error }) => { if (!error && data && data.length) patchApptLocal(a.id, { invoice_sent_amount: amt }); else if (error) console.warn("invoice_sent_amount vastleggen mislukt:", error); });
+  };
+  const isCorrectedInvoice = (a) => !!a && !!a.invoice_sent && !!a.invoice_number && (
+    a.invoice_sent_amount != null
+      ? Math.abs((parseFloat(a.invoice_sent_amount) || 0) - (parseFloat(a.service_price || 0) || 0)) > 0.005
+      : correctedIds.has(a.id));
+  const previewTokenRef = useRef(null);
+  const expectedInvoiceNumber = (profileIdx) => {
+    const extras = salonData.invoice_profiles || [];
+    const p = profileIdx !== null && profileIdx !== undefined ? extras[profileIdx] : null;
+    const prefix = (p ? p.invoice_prefix : salonData.invoice_prefix) || "INV";
+    const n = parseInt(p ? p.next_invoice_number : salonData.next_invoice_number) || 1;
+    return `${prefix}-${String(n).padStart(4, "0")}`;
+  };
+  const openInvoicePreview = async (raw, profileIdx) => {
+    const a = findApptRow(raw?.id) || raw;
+    if (!a || a._isSubSlot) return;
+    // Profiel niet af te leiden (extra profielen, geen of onbekend nummer):
+    // het voorbeeld toont het hoofdprofiel, maar versturen kan pas na een
+    // uitdrukkelijke keuze, net als bij de gewone verstuurknop (kiezer).
+    let idx = profileIdx !== undefined ? profileIdx : invoiceProfileOf(a);
+    const needPick = idx === undefined;
+    if (idx === undefined) idx = null;
+    const corrected = isCorrectedInvoice(a);
+    const number = a.invoice_number ? String(a.invoice_number) : expectedInvoiceNumber(idx);
+    const canPick = (salonData.invoice_profiles || []).length > 0 && (!a.invoice_number || invoiceProfileOf(a) === undefined);
+    const token = {};
+    previewTokenRef.current = token;
+    setInvPreview({ id: a.id, row: a, profileIdx: idx, canPick, needPick, number, corrected, loading: true, html: "", subject: "", error: "" });
+    // Eigen type: een oudere send-emails kent het niet en weigert (403) in
+    // plaats van de factuur echt te versturen.
+    const r = await sendEmails("invoice_preview", { ...buildInvoicePayload(a, idx, number), ...(corrected ? { corrected: true } : {}) });
+    if (previewTokenRef.current !== token) return;
+    const ok = !!(r && r.success && r.data && r.data.preview === true && typeof r.data.html === "string");
+    // <base target="_blank">: een link in de mail (bv. Betaal online) zou
+    // anders het voorbeeld zelf vervangen. Zonder allow-popups opent hij nu
+    // nergens; het voorbeeld blijft staan.
+    const html = ok ? r.data.html.replace(/<head>/i, '<head><base target="_blank">') : "";
+    setInvPreview(p => (p && p.id === a.id) ? { ...p, loading: false, html, subject:ok ? String(r.data.subject || "") : "", error: ok ? "" : "failed" } : p);
+  };
+  const closeInvoicePreview = () => { previewTokenRef.current = null; setInvPreview(null); };
+  const sendFromPreview = async () => {
+    const p = invPreview;
+    if (!p || p.needPick || processingApptId) return;
+    const ok = await sendInvoiceWith(p.id, p.profileIdx, p.row, p.corrected ? { corrected: true } : undefined);
+    if (ok) { closeInvoicePreview(); setInvDesk(null); }
+  };
+  // "Opnieuw" op de afspraakkaart: eerst bevestigen, dan dezelfde route als
+  // versturen (zelfde nummer). Na een bedragcorrectie heet het "Gecorrigeerde
+  // factuur".
+  const resendInvoiceAsk = async (raw) => {
+    const a = findApptRow(raw?.id) || raw;
+    if (!a || !String(a.client_email || "").trim() || processingApptId) return;
+    const corrected = isCorrectedInvoice(a);
+    const what = corrected
+      ? (lang === "nl" ? "Gecorrigeerde factuur" : lang === "es" ? "Factura corregida" : "Corrected invoice")
+      : (lang === "nl" ? "Factuur" : lang === "es" ? "Factura" : "Invoice");
+    const nr = a.invoice_number ? ` ${a.invoice_number}` : "";
+    const ok = await showConfirm(lang === "nl"
+      ? `${what}${nr} opnieuw versturen naar ${a.client_email}?${a.invoice_number ? "" : " Deze factuur had nog geen nummer en krijgt er nu een."}`
+      : lang === "es"
+      ? `¿Reenviar ${what.toLowerCase()}${nr} a ${a.client_email}?${a.invoice_number ? "" : " Esta factura aún no tenía número y ahora recibe uno."}`
+      : `Send ${what.toLowerCase()}${nr} again to ${a.client_email}?${a.invoice_number ? "" : " This invoice had no number yet and gets one now."}`,
+      { tone: "primary", confirmText: lang === "nl" ? "Versturen" : lang === "es" ? "Enviar" : "Send" });
+    if (ok) sendInvoice(a.id, a, corrected ? { corrected: true } : undefined);
   };
 
   // ── Klantenrekening: (deel)betaling registreren op een open post ─────────
@@ -12085,8 +12364,37 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       )}
       {/* Invoice needs an address to send to — a walk-in sale without a
           captured email simply has no invoice button. */}
-      {a.status === "completed" && !a.invoice_sent && a.client_email && <button className="btn-primary" style={{ fontSize:11, marginTop:4, opacity: processingApptId ? 0.5 : 1 }} disabled={!!processingApptId} onClick={() => sendInvoice(a.id, a)}>{processingApptId === a.id ? "..." : t.sendInvoice}</button>}
-      {a.status === "completed" && a.invoice_sent && <div style={{ fontSize:11, color: c.success, marginTop:6 }}>{t.invoiceSent}</div>}
+      {/* Factuurregel (30-11-2026): versturen, BEKIJKEN zoals de klant hem
+          krijgt, en na versturen OPNIEUW versturen (zelfde nummer). Het bedrag
+          corrigeren loopt via Bewerk; daarna vraagt Vellu of er een
+          gecorrigeerde factuur naar de klant moet. */}
+      {a.status === "completed" && (a.invoice_sent || a.client_email) && (() => {
+        const pill = { display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 9px", borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", fontFamily: "'Jost',sans-serif", whiteSpace: "nowrap", opacity: processingApptId ? 0.5 : 1 };
+        const hasMail = !!String(a.client_email || "").trim();
+        return (
+          <div data-invoice-line style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: a.invoice_sent ? 6 : 4 }}>
+            {!a.invoice_sent
+              ? <button className="btn-primary" style={{ fontSize:11, flex: "1 1 auto", opacity: processingApptId ? 0.5 : 1 }} disabled={!!processingApptId} onClick={() => sendInvoice(a.id, a)}>{processingApptId === a.id ? "..." : t.sendInvoice}</button>
+              : <span style={{ fontSize: 11, color: c.success, display: "inline-flex", alignItems: "center", gap: 5, marginRight: "auto", minWidth: 0 }}>
+                  <NavIcon name="check" size={11} color={c.success} />
+                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.invoiceSent}{a.invoice_number ? ` · ${a.invoice_number}` : ""}</span>
+                  {isCorrectedInvoice(a) && <span data-invoice-changed title={lang === "nl" ? "Het bedrag is gewijzigd nadat de factuur is verstuurd" : lang === "es" ? "El importe cambió después de enviar la factura" : "The amount changed after the invoice was sent"} style={{ color: c.warning, whiteSpace: "nowrap" }}>· {lang === "nl" ? "gewijzigd" : lang === "es" ? "cambiada" : "changed"}</span>}
+                </span>}
+            <button type="button" data-invoice-preview-btn style={pill} disabled={!!processingApptId} onClick={() => openInvoicePreview(fullAppt(a))}
+              title={lang === "nl" ? "Bekijk de factuur zoals de klant hem krijgt" : lang === "es" ? "Ver la factura tal como la recibe el cliente" : "See the invoice as the client gets it"}>
+              <NavIcon name="eye" size={10} color="currentColor" />
+              {lang === "nl" ? "Bekijk" : lang === "es" ? "Ver" : "View"}
+            </button>
+            {a.invoice_sent && hasMail && (
+              <button type="button" data-invoice-resend style={pill} disabled={!!processingApptId} onClick={() => resendInvoiceAsk(fullAppt(a))}
+                title={lang === "nl" ? "Factuur opnieuw versturen (zelfde nummer)" : lang === "es" ? "Reenviar la factura (mismo número)" : "Send the invoice again (same number)"}>
+                <NavIcon name="send" size={10} color="currentColor" />
+                {processingApptId === a.id ? "..." : (lang === "nl" ? "Opnieuw" : lang === "es" ? "Reenviar" : "Resend")}
+              </button>
+            )}
+          </div>
+        );
+      })()}
       {/* Betaalstand. Deels betaald (vooruitbetaling op een behandeling die
           duurder werd): wat er nog openstaat + "Restbetaling ontvangen" +
           WhatsApp-verzoek voor het verschil; te veel betaald: terugbetalen;
@@ -12742,7 +13050,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 : "Pick which profile is sending this invoice. Each has its own numbering."}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
-              <button className="btn-ghost" onClick={() => sendInvoiceWith(invoicePickerFor, null, invoicePickerRowRef.current)}
+              <button className="btn-ghost" onClick={() => sendInvoiceWith(invoicePickerFor, null, invoicePickerRowRef.current, invoicePickerOptsRef.current)}
                 style={{ padding: "12px 14px", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: c.bgCard, border: `1px solid ${c.border}`, color: c.text }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12, fontWeight: 600 }}>{salonData.name}</div>
@@ -12753,7 +13061,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 </div>
               </button>
               {(salonData.invoice_profiles || []).map((p, idx) => (
-                <button key={p.id || idx} className="btn-ghost" onClick={() => sendInvoiceWith(invoicePickerFor, idx, invoicePickerRowRef.current)}
+                <button key={p.id || idx} className="btn-ghost" onClick={() => sendInvoiceWith(invoicePickerFor, idx, invoicePickerRowRef.current, invoicePickerOptsRef.current)}
                   style={{ padding: "12px 14px", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: c.bgCard, border: `1px solid ${c.border}`, color: c.text }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>{p.label || (lang === "nl" ? `Profiel ${idx + 2}` : lang === "es" ? `Perfil ${idx + 2}` : `Profile ${idx + 2}`)}</div>
@@ -13452,6 +13760,38 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   </span>
                 </div>
               )}
+              {/* Volledig betaald en het bedrag verandert: wat betekent dat
+                  voor het geld? Een tikfout (het betaalde bedrag gaat mee) of
+                  een echte prijswijziging (verschil open of terug te betalen).
+                  Geen standaardkeuze: dat moet de eigenaar zeggen (30-11-2026). */}
+              {(() => {
+                const origPrice = parseFloat(editingAppt.service_price || 0) || 0;
+                if (!amountFollowsPaid(editingAppt) || Math.abs(finalPrice - origPrice) <= 0.005) return null;
+                const diff = Math.round(Math.abs(finalPrice - origPrice) * 100) / 100;
+                const up = finalPrice > origPrice;
+                const opts = [
+                  [true, lang === "nl" ? `Verkeerd ingetikt: de klant betaalde ${fmtAmt(cur, finalPrice)}` : lang === "es" ? `Mal escrito: el cliente pagó ${fmtAmt(cur, finalPrice)}` : `Typed wrong: the client paid ${fmtAmt(cur, finalPrice)}`],
+                  [false, up
+                    ? (lang === "nl" ? `De prijs is echt hoger: ${fmtAmt(cur, diff)} nog te ontvangen` : lang === "es" ? `El precio es realmente mayor: faltan ${fmtAmt(cur, diff)}` : `The price really went up: ${fmtAmt(cur, diff)} still to receive`)
+                    : (lang === "nl" ? `De prijs is echt lager: ${fmtAmt(cur, diff)} terug te betalen` : lang === "es" ? `El precio es realmente menor: devolver ${fmtAmt(cur, diff)}` : `The price really went down: ${fmtAmt(cur, diff)} to refund`)],
+                ];
+                return (
+                  <div data-edit-paid-choice style={{ padding: "10px 12px", borderRadius: 12, border: `1px solid ${editApptForm.paidFollows == null ? c.warning + "66" : c.border}`, background: c.bgCard }}>
+                    <div style={{ ...lbl, marginBottom: 8 }}>{lang === "nl" ? `Betaald: ${fmtAmt(cur, paidAmountOf(editingAppt))}. Wat klopt er?` : lang === "es" ? `Pagado: ${fmtAmt(cur, paidAmountOf(editingAppt))}. ¿Qué es correcto?` : `Paid: ${fmtAmt(cur, paidAmountOf(editingAppt))}. Which is right?`}</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {opts.map(([val, label]) => {
+                        const on = editApptForm.paidFollows === val;
+                        return (
+                          <button key={String(val)} type="button" data-edit-paid-opt={String(val)} onClick={() => setEditApptForm(f => ({ ...f, paidFollows: val }))}
+                            style={{ textAlign: "left", padding: "9px 10px", borderRadius: 8, fontSize: 11, fontWeight: 500, lineHeight: 1.4, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${on ? accent : c.inputBorder}`, background: on ? `${accent}14` : "transparent", color: on ? accent : c.textSub }}>
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
             ); })()}
             <div style={{ fontSize: 10, color: c.textMuted, marginBottom: 14, lineHeight: 1.5 }}>
@@ -14462,10 +14802,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     // verkopen én afspraken die contant zijn afgerekend. Zelfde
                     // dagbron als de verkooplijst (kassaDayExtra buiten het venster).
                     const cashRows = [
-                      ...(outOfRange
+                      ...withPaymentsDeducted((outOfRange
                         ? (extraReady ? kassaDayExtra.rows : [])
                         : (salonData.appointments || []).filter(a => a.date === day))
-                        .filter(a => a.payment_method === "cash" && a.status === "completed"),
+                        .filter(a => a.payment_method === "cash" && a.status === "completed"), clientPayments),
                       // Klantenrekening: contante (deel)betalingen op open posten
                       // tellen in de la op de dag van ontvangst.
                       ...paymentsAsCashRows(clientPayments.filter(p => p.paid_on === day), lang, tzFor(salonData)),
@@ -16561,8 +16901,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           letterSpacing: "0.04em"
                         }}>{initials(a.client_name)}</div>
 
-                        {/* Client + service */}
-                        <div style={{ flex: 1, minWidth: 0 }}>
+                        {/* Client + service — tik = het factuurvenster
+                            (bekijken, bedrag aanpassen, versturen). */}
+                        <div data-invoice-open-row role={a.invoice_view_state === "hidden" ? undefined : "button"} tabIndex={a.invoice_view_state === "hidden" ? undefined : 0}
+                          onClick={a.invoice_view_state === "hidden" ? undefined : () => openInvDesk(a)}
+                          onKeyDown={a.invoice_view_state === "hidden" ? undefined : (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInvDesk(a); } }}
+                          style={{ flex: 1, minWidth: 0, cursor: a.invoice_view_state === "hidden" ? "default" : "pointer" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
                             <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.client_name}</span>
                             {invoiceFilter === "receivable" ? (
@@ -16637,9 +16981,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           ) : (
                             <>
                               {a.invoice_sent ? (
-                                <span style={{ fontSize: 10, color: c.success, display: "inline-flex", alignItems: "center", gap: isMobile ? 4 : 5, padding: isMobile ? "6px 9px" : "6px 12px", borderRadius: 8, background: `${c.success}14`, border: `1px solid ${c.success}33`, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0 }}>
+                                // Tik op "Verstuurd" = het factuurvenster: bekijken,
+                                // bedrag aanpassen, opnieuw versturen (30-11-2026).
+                                <button type="button" data-invoice-open onClick={() => openInvDesk(a)}
+                                  title={lang === "nl" ? "Factuur bekijken, bedrag aanpassen of opnieuw versturen" : lang === "es" ? "Ver la factura, cambiar el importe o reenviarla" : "View the invoice, change the amount or send it again"}
+                                  style={{ fontSize: 10, color: c.success, display: "inline-flex", alignItems: "center", gap: isMobile ? 4 : 5, padding: isMobile ? "6px 9px" : "6px 12px", borderRadius: 8, background: `${c.success}14`, border: `1px solid ${c.success}33`, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
                                   <NavIcon name="check" size={10} color={c.success} /> {t.sent}
-                                </span>
+                                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 1 }}><polyline points="9 6 15 12 9 18" /></svg>
+                                </button>
                               ) : !String(a.client_email || "").trim() ? (
                                 // Geen e-mailadres op de rij (inloop of kassaverkoop
                                 // zonder mail): er is niemand om de factuur naar te
@@ -16900,6 +17249,277 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {payMethodBusy ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Guardando…" : "Saving…") : (lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save")}
                   </button>
                   <button className="btn-ghost" onClick={close} disabled={payMethodBusy} style={{ width: "100%", marginTop: 6, fontSize: 11, padding: "10px 14px" }}>{lang === "nl" ? "Annuleren" : lang === "es" ? "Cancelar" : "Cancel"}</button>
+                </div>
+              </div>
+            );
+          })(), document.body)}
+
+          {/* Factuurvenster (30-11-2026): bekijken, bedrag aanpassen, (opnieuw)
+              versturen. Drie standen: actions (vanuit Facturen), amount (bedrag
+              invullen) en done (na een correctie: wil je een gecorrigeerde
+              factuur sturen? Nooit automatisch). Boven de afspraakkaart (320) en
+              de verkoopdetails (400); het voorbeeld ligt er weer boven (420). */}
+          {invDesk && createPortal((() => {
+            const a = findApptRow(invDesk.id) || invDesk.row;
+            const busy = invDeskBusy || processingApptId === a.id;
+            const close = () => { if (!invDeskBusy) setInvDesk(null); };
+            const d = parseDate(a.date);
+            const dLabel = `${d.getDate()} ${(lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN)[d.getMonth()]} ${d.getFullYear()}`;
+            const total = parseFloat(a.service_price || 0) || 0;
+            // Wat er op de verstuurde factuur stond (invoice_sent_amount), niet het
+            // vorige bedrag: na twee correcties zonder versturen heeft de klant nog
+            // steeds de eerste versie.
+            const sentAmt = a.invoice_sent && a.invoice_sent_amount != null && a.invoice_sent_amount !== "" ? (parseFloat(a.invoice_sent_amount) || 0) : null;
+            const paid = paidAmountOf(a);
+            const open = outstandingOf(a);
+            const hasMail = !!String(a.client_email || "").trim();
+            const info = amountFixInfo(a);
+            const corrected = isCorrectedInvoice(a);
+            const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+            const lbl = { fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6, display: "block" };
+            const note = { fontSize: 11, color: c.textMuted, lineHeight: 1.5, marginBottom: 10 };
+            const actBtn = { width: "100%", padding: "11px 14px", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, marginBottom: 6 };
+            const sendLabel = !a.invoice_sent
+              ? L("Factuur versturen", "Send invoice", "Enviar factura")
+              : corrected ? L("Gecorrigeerde factuur versturen", "Send corrected invoice", "Enviar factura corregida")
+              : L("Opnieuw versturen", "Send again", "Reenviar");
+            const sendNow = async () => {
+              const ok = await sendInvoiceWith(a.id, invoiceProfileOf(a) ?? null, a, corrected ? { corrected: true } : undefined);
+              if (ok) setInvDesk(null);
+            };
+            // Profiel onbekend (extra profielen, nog geen nummer): via de
+            // bestaande kiezer, zodat de juiste persoon factureert.
+            const sendBtnClick = () => { if (invoiceProfileOf(a) === undefined) { setInvDesk(null); sendInvoice(a.id, a, corrected ? { corrected: true } : undefined); } else sendNow(); };
+            const tiles = (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
+                {[[L("Totaal", "Total", "Total"), total, c.text], [L("Betaald", "Paid", "Pagado"), paid, c.success], [L("Open", "Open", "Pendiente"), Math.max(0, open), open > 0.005 ? c.warning : c.textMuted]].map(([label, v, color]) => (
+                  <div key={label} style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 10, padding: "8px 6px", textAlign: "center" }}>
+                    <div data-inv-desk-stat={label} style={{ fontSize: 15, fontWeight: 600, color, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, v)}</div>
+                    <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{label}</div>
+                  </div>
+                ))}
+              </div>
+            );
+            const head = (title) => (
+              <>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 2 }}>
+                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, flex: 1, minWidth: 0 }}>{title}</div>
+                  <button type="button" aria-label={L("Sluiten", "Close", "Cerrar")} onClick={close} disabled={invDeskBusy}
+                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <NavIcon name="xmark" size={12} color="currentColor" />
+                  </button>
+                </div>
+                <div style={{ fontSize: 12, color: c.textSub, marginBottom: 4 }}>{a.client_name} · {dLabel}</div>
+                <div style={{ fontSize: 12, color: c.textSub, marginBottom: 12, lineHeight: 1.5 }}>{a.service_name}</div>
+              </>
+            );
+            let body;
+            if (invDesk.mode === "amount") {
+              const amt = Math.round((parseFloat(String(invDesk.amount ?? "").replace(",", ".")) || 0) * 100) / 100;
+              const valid = Number.isFinite(parseFloat(String(invDesk.amount ?? "").replace(",", "."))) && amt >= 0 && info.ok && amt + 0.005 >= info.min;
+              const changed = Math.abs(amt - total) > 0.005;
+              const needChoice = info.ok && info.kind === "paidFull" && changed;
+              const chosen = !needChoice || invDesk.paidFollows != null;
+              const pm = payMethodLabel(a.payment_method, lang);
+              const why = !info.ok ? (
+                info.reason === "sale" ? L("Dit is een kassaverkoop: de bedragen horen bij de regels op de bon, dus die pas je hier niet los aan.", "This is a till sale: the amounts belong to the lines on the receipt, so you can't change the total on its own here.", "Es una venta de caja: los importes pertenecen a las líneas del ticket, así que el total no se cambia aquí por separado.")
+                : info.reason === "shared" ? L("Deze boeking heeft meerdere behandelingen. Pas de prijs per behandeling aan via Bewerk, zodat elke stylist het juiste deel houdt.", "This booking has several treatments. Change the price per treatment via Edit, so each stylist keeps the right share.", "Esta reserva tiene varios servicios. Cambia el precio de cada servicio en Editar, para que cada estilista conserve su parte.")
+                : L("Het bedrag kun je aanpassen zodra de afspraak is afgerond.", "You can change the amount once the appointment is completed.", "Puedes cambiar el importe cuando la cita esté completada.")
+              ) : null;
+              body = (
+                <>
+                  {head(L("Bedrag aanpassen", "Change amount", "Cambiar importe"))}
+                  {!info.ok ? (
+                    <>
+                      <div data-amount-fix-refused style={{ ...note, color: c.textSub, fontSize: 12 }}>{why}</div>
+                      {info.reason === "shared" && (
+                        <button className="btn-primary" onClick={() => { setInvDesk(null); openEditAppt(fullAppt(a)); }} style={{ ...actBtn }}>{L("Open Bewerk", "Open Edit", "Abrir Editar")}</button>
+                      )}
+                      <button className="btn-ghost" onClick={() => setInvDesk(x => ({ ...x, mode: "actions" }))} style={{ ...actBtn, marginBottom: 0 }}>{L("Terug", "Back", "Volver")}</button>
+                    </>
+                  ) : (
+                    <>
+                      <label style={lbl}>{L("Nieuw totaalbedrag", "New total", "Nuevo total")} <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500, color: c.textMuted }}>· {L("nu", "now", "ahora")} {fmtAmt(cur, total)}</span></label>
+                      <input data-amount-fix-input className="input-field" type="number" inputMode="decimal" min={info.min} step="0.01" autoFocus value={invDesk.amount}
+                        onChange={e => setInvDesk(x => ({ ...x, amount: e.target.value }))}
+                        onKeyDown={e => { if (e.key === "Enter" && valid && changed && chosen) saveAmountFix(); }}
+                        style={{ width: "100%", fontSize: 16, textAlign: "right", marginBottom: 8 }} />
+                      <div data-amount-fix-note style={note}>
+                        {info.kind === "paidFull"
+                          ? L(`Betaald: ${fmtAmt(cur, total)}${pm ? ` (${pm})` : ""}.`, `Paid: ${fmtAmt(cur, total)}${pm ? ` (${pm})` : ""}.`, `Pagado: ${fmtAmt(cur, total)}${pm ? ` (${pm})` : ""}.`)
+                          : info.kind === "keepPaid"
+                          ? L(`Er is al ${fmtAmt(cur, info.paid)} ontvangen; dat blijft staan. Een hoger bedrag komt als verschil open te staan.`, `${fmtAmt(cur, info.paid)} has already been received and stays. A higher amount leaves the difference open.`, `Ya se recibieron ${fmtAmt(cur, info.paid)} y se mantienen. Un importe mayor deja la diferencia pendiente.`)
+                          : L("Nog niet betaald: het nieuwe bedrag is wat de klant moet betalen.", "Not paid yet: the new amount is what the client owes.", "Aún no pagado: el nuevo importe es lo que debe el cliente.")}
+                        {info.min > 0.005 && <> {L(`Minimaal ${fmtAmt(cur, info.min)}${prodSumOf(a) > 0.005 && info.min <= prodSumOf(a) + 0.005 ? " (de producten op deze afspraak)" : ""}.`, `At least ${fmtAmt(cur, info.min)}${prodSumOf(a) > 0.005 && info.min <= prodSumOf(a) + 0.005 ? " (the products on this appointment)" : ""}.`, `Mínimo ${fmtAmt(cur, info.min)}${prodSumOf(a) > 0.005 && info.min <= prodSumOf(a) + 0.005 ? " (los productos de esta cita)" : ""}.`)}</>}
+                        {info.kind === "paidFull" && a.payment_method === "cash" && changed && invDesk.paidFollows === true && <> {L(`Het kasboek van ${dLabel} verandert mee.`, `The cash book of ${dLabel} changes with it.`, `El libro de caja del ${dLabel} cambia también.`)}</>}
+                      </div>
+                      {needChoice && (() => {
+                        const diff = Math.round(Math.abs(amt - total) * 100) / 100;
+                        const opts = [
+                          [true, L(`Verkeerd ingetikt: de klant betaalde ${fmtAmt(cur, amt)}`, `Typed wrong: the client paid ${fmtAmt(cur, amt)}`, `Mal escrito: el cliente pagó ${fmtAmt(cur, amt)}`)],
+                          [false, amt > total
+                            ? L(`De prijs is echt hoger: ${fmtAmt(cur, diff)} nog te ontvangen`, `The price really went up: ${fmtAmt(cur, diff)} still to receive`, `El precio es realmente mayor: faltan ${fmtAmt(cur, diff)}`)
+                            : L(`De prijs is echt lager: ${fmtAmt(cur, diff)} terug te betalen`, `The price really went down: ${fmtAmt(cur, diff)} to refund`, `El precio es realmente menor: devolver ${fmtAmt(cur, diff)}`)],
+                        ];
+                        return (
+                          <div data-amount-fix-choice style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+                            {opts.map(([val, label]) => {
+                              const on = invDesk.paidFollows === val;
+                              return (
+                                <button key={String(val)} type="button" data-amount-fix-opt={String(val)} onClick={() => setInvDesk(x => ({ ...x, paidFollows: val }))}
+                                  style={{ textAlign: "left", padding: "9px 10px", borderRadius: 8, fontSize: 11, fontWeight: 500, lineHeight: 1.4, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${on ? accent : c.inputBorder}`, background: on ? `${accent}14` : "transparent", color: on ? accent : c.textSub }}>
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                      {a.invoice_sent && (
+                        <div style={note}>{L(`De klant heeft al een factuur van ${fmtAmt(cur, sentAmt ?? total)}. Na opslaan kun je een gecorrigeerde factuur sturen; er gaat niets vanzelf weg.`, `The client already has an invoice for ${fmtAmt(cur, sentAmt ?? total)}. After saving you can send a corrected invoice; nothing goes out by itself.`, `El cliente ya tiene una factura de ${fmtAmt(cur, sentAmt ?? total)}. Después de guardar puedes enviar una factura corregida; no se envía nada automáticamente.`)}</div>
+                      )}
+                      <button className="btn-primary" data-amount-fix-save disabled={busy || !valid || !changed || !chosen} onClick={saveAmountFix} style={{ ...actBtn, opacity: (busy || !valid || !changed || !chosen) ? 0.5 : 1 }}>
+                        {invDeskBusy ? L("Bezig…", "Saving…", "Guardando…") : L("Opslaan", "Save", "Guardar")}
+                      </button>
+                      <button className="btn-ghost" onClick={() => setInvDesk(x => ({ ...x, mode: "actions" }))} disabled={invDeskBusy} style={{ ...actBtn, marginBottom: 0 }}>{L("Annuleren", "Cancel", "Cancelar")}</button>
+                    </>
+                  )}
+                </>
+              );
+            } else if (invDesk.mode === "done") {
+              body = (
+                <>
+                  {head(L("Bedrag aangepast", "Amount changed", "Importe cambiado"))}
+                  <div data-amount-fix-done style={{ fontSize: 13, color: c.text, marginBottom: 10, lineHeight: 1.5 }}>
+                    {L(`Van ${fmtAmt(cur, invDesk.oldPrice)} naar ${fmtAmt(cur, total)}.`, `From ${fmtAmt(cur, invDesk.oldPrice)} to ${fmtAmt(cur, total)}.`, `De ${fmtAmt(cur, invDesk.oldPrice)} a ${fmtAmt(cur, total)}.`)}
+                  </div>
+                  {a.invoice_sent ? (
+                    <div style={note}>{a.invoice_number
+                      ? L(`De klant heeft nog factuur ${a.invoice_number} van ${fmtAmt(cur, sentAmt ?? invDesk.oldPrice)}. De gecorrigeerde versie houdt hetzelfde nummer en zegt dat hij de vorige vervangt.`, `The client still has invoice ${a.invoice_number} for ${fmtAmt(cur, sentAmt ?? invDesk.oldPrice)}. The corrected version keeps the same number and says it replaces the earlier one.`, `El cliente aún tiene la factura ${a.invoice_number} de ${fmtAmt(cur, sentAmt ?? invDesk.oldPrice)}. La versión corregida mantiene el mismo número e indica que sustituye a la anterior.`)
+                      : L(`De klant heeft nog een factuur van ${fmtAmt(cur, invDesk.oldPrice)}. Die had nog geen nummer; opnieuw versturen geeft hem er een.`, `The client still has an invoice for ${fmtAmt(cur, invDesk.oldPrice)}. It had no number yet; sending it again gives it one.`, `El cliente aún tiene una factura de ${fmtAmt(cur, invDesk.oldPrice)}. No tenía número; al reenviarla recibe uno.`)}</div>
+                  ) : hasMail ? (
+                    <div style={note}>{L("De factuur is nog niet verstuurd.", "The invoice hasn't been sent yet.", "La factura aún no se ha enviado.")}</div>
+                  ) : null}
+                  {hasMail && (
+                    <>
+                      <button className="btn-ghost" data-inv-desk-preview onClick={() => openInvoicePreview(a)} disabled={busy} style={actBtn}>
+                        <NavIcon name="eye" size={12} color="currentColor" /> {L("Bekijk factuur", "View invoice", "Ver factura")}
+                      </button>
+                      <button className="btn-primary" data-inv-desk-send onClick={sendBtnClick} disabled={busy} style={{ ...actBtn, opacity: busy ? 0.5 : 1 }}>
+                        <NavIcon name="send" size={12} color="currentColor" /> {processingApptId === a.id ? "..." : sendLabel}
+                      </button>
+                    </>
+                  )}
+                  <button className="btn-ghost" onClick={close} disabled={busy} style={{ ...actBtn, marginBottom: 0 }}>{hasMail ? L("Niet nu", "Not now", "Ahora no") : L("Klaar", "Done", "Listo")}</button>
+                </>
+              );
+            } else {
+              body = (
+                <>
+                  {head(L("Factuur", "Invoice", "Factura"))}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                    {a.invoice_number && <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 6, background: `${accent}14`, color: accent, border: `1px solid ${accent}33`, letterSpacing: "0.04em" }}>{a.invoice_number}</span>}
+                    <span style={{ fontSize: 11, color: a.invoice_sent ? c.success : c.warning, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                      {a.invoice_sent && <NavIcon name="check" size={11} color={c.success} />}
+                      {a.invoice_sent ? L("Verstuurd", "Sent", "Enviada") : L("Nog niet verstuurd", "Not sent yet", "Aún no enviada")}
+                    </span>
+                    {corrected && <span style={{ fontSize: 10, color: c.warning }}>· {L("bedrag gewijzigd na versturen", "amount changed after sending", "importe cambiado tras el envío")}</span>}
+                  </div>
+                  {tiles}
+                  <button className="btn-ghost" data-inv-desk-preview onClick={() => openInvoicePreview(a)} disabled={busy} style={actBtn}>
+                    <NavIcon name="eye" size={12} color="currentColor" /> {L("Bekijk factuur", "View invoice", "Ver factura")}
+                  </button>
+                  <button className="btn-ghost" data-inv-desk-amount onClick={() => setInvDesk(x => ({ ...x, mode: "amount", amount: total.toFixed(2), paidFollows: null }))} disabled={busy} style={actBtn}>
+                    <NavIcon name="edit" size={12} color="currentColor" /> {L("Bedrag aanpassen", "Change amount", "Cambiar importe")}
+                  </button>
+                  {hasMail ? (
+                    <button className="btn-primary" data-inv-desk-send onClick={sendBtnClick} disabled={busy} style={{ ...actBtn, marginBottom: 0, opacity: busy ? 0.5 : 1 }}>
+                      <NavIcon name="send" size={12} color="currentColor" /> {processingApptId === a.id ? "..." : sendLabel}
+                    </button>
+                  ) : (
+                    <div style={{ ...note, marginBottom: 0 }}>{L("Geen e-mailadres bekend: deze factuur kan niet per mail worden verstuurd.", "No email address on file: this invoice cannot be emailed.", "No hay correo electrónico: esta factura no se puede enviar por correo.")}</div>
+                  )}
+                </>
+              );
+            }
+            return (
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 405, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+                <div data-inv-desk={invDesk.mode} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 22, maxWidth: 420, width: "100%", color: c.text, maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+                  {body}
+                </div>
+              </div>
+            );
+          })(), document.body)}
+
+          {/* Factuurvoorbeeld: de echte mail van de server (send-emails, preview),
+              in een afgeschermd iframe zonder scripts zodat de opmaak van de
+              mail de app niet raakt. Versturen kan vanaf hier.
+              sandbox="allow-same-origin" en niet een leeg sandbox: met een
+              eigen (opaque) origin bleef het iframe in de app-webview wit
+              (01-12-2026). Zonder allow-scripts draait er nog steeds niets. */}
+          {invPreview && createPortal((() => {
+            const p = invPreview;
+            const a = findApptRow(p.id) || p.row;
+            const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+            const hasMail = !!String(a.client_email || "").trim();
+            const extras = salonData.invoice_profiles || [];
+            const sendLabel = !a.invoice_sent
+              ? L("Versturen", "Send", "Enviar")
+              : p.corrected ? L("Gecorrigeerde factuur versturen", "Send corrected invoice", "Enviar factura corregida")
+              : L("Opnieuw versturen", "Send again", "Reenviar");
+            const close = () => { if (processingApptId !== a.id) closeInvoicePreview(); };
+            const chip = (on) => ({ padding: "6px 10px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${on ? accent : c.inputBorder}`, background: on ? `${accent}14` : "transparent", color: on ? accent : c.textSub, whiteSpace: "nowrap" });
+            return (
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 420, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 10 : 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+                <div data-invoice-preview style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: isMobile ? 14 : 20, maxWidth: 680, width: "100%", color: c.text, height: isMobile ? "94vh" : "min(92vh, 860px)", display: "flex", flexDirection: "column" }} onClick={(e) => e.stopPropagation()}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 6 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400, lineHeight: 1.15 }}>{L("Voorbeeld factuur", "Invoice preview", "Vista previa de la factura")}</div>
+                      <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>{L("Zo krijgt de klant hem. Er is nog niets verstuurd.", "This is what the client gets. Nothing has been sent.", "Así la recibe el cliente. Aún no se ha enviado nada.")}</div>
+                    </div>
+                    <button type="button" aria-label={L("Sluiten", "Close", "Cerrar")} onClick={close}
+                      style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      <NavIcon name="xmark" size={12} color="currentColor" />
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 11, color: c.textSub, lineHeight: 1.6, marginBottom: 8 }}>
+                    {hasMail && <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><span style={{ color: c.textMuted }}>{L("Aan", "To", "Para")}:</span> {a.client_email}</div>}
+                    {p.subject && <div data-invoice-preview-subject style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><span style={{ color: c.textMuted }}>{L("Onderwerp", "Subject", "Asunto")}:</span> {p.subject}</div>}
+                    {!a.invoice_number && <div style={{ color: c.textMuted }}>{L(`Het nummer (${p.number}) wordt pas vastgelegd bij versturen.`, `The number (${p.number}) is only assigned when you send it.`, `El número (${p.number}) se asigna solo al enviarla.`)}</div>}
+                    {a.invoice_sent && a.invoice_number && <div style={{ color: c.textMuted }}>{L("Opnieuw versturen houdt hetzelfde nummer; de factuurdatum wordt vandaag.", "Sending again keeps the same number; the invoice date becomes today.", "Al reenviarla mantiene el mismo número; la fecha de factura pasa a ser hoy.")}</div>}
+                  </div>
+                  {p.canPick && (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+                      {p.needPick && <span data-invoice-preview-pick-hint style={{ fontSize: 11, color: c.warning, width: "100%" }}>{L("Kies namens welk profiel deze factuur gaat:", "Choose which profile sends this invoice:", "Elige con qué perfil se envía esta factura:")}</span>}
+                      {[[null, salonData.name || L("Salon", "Salon", "Salón")], ...extras.map((x, i) => [i, x.label || x.invoice_prefix || `#${i + 1}`])].map(([idx, label]) => (
+                        <button key={idx === null ? "main" : idx} type="button" data-invoice-preview-profile onClick={() => openInvoicePreview(a, idx)} style={chip(!p.needPick && p.profileIdx === idx)}>{label}</button>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ flex: 1, minHeight: 0, borderRadius: 10, border: `1px solid ${c.border}`, overflow: "hidden", background: "#faf8f5", position: "relative" }}>
+                    {p.loading ? (
+                      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: "#8a837a", fontSize: 12 }}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" style={{ animation: "spin 1s linear infinite" }}><path d="M21 12a9 9 0 11-6.219-8.56" /></svg>
+                        {L("Factuur laden…", "Loading invoice…", "Cargando factura…")}
+                      </div>
+                    ) : p.error ? (
+                      <div data-invoice-preview-error style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 20, color: "#6b655e", fontSize: 12, textAlign: "center" }}>
+                        {L("Het voorbeeld kon niet geladen worden.", "The preview could not be loaded.", "No se pudo cargar la vista previa.")}
+                        <button className="btn-ghost" onClick={() => openInvoicePreview(a, p.needPick ? undefined : p.profileIdx)} style={{ fontSize: 11, padding: "8px 14px" }}>{L("Opnieuw proberen", "Try again", "Reintentar")}</button>
+                      </div>
+                    ) : (
+                      <iframe title={L("Voorbeeld factuur", "Invoice preview", "Vista previa de la factura")} data-invoice-preview-frame sandbox="allow-same-origin" srcDoc={p.html} style={{ width: "100%", height: "100%", border: 0, display: "block", background: "#faf8f5" }} />
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: isMobile ? "wrap" : "nowrap" }}>
+                    {hasMail && (
+                      <button className="btn-primary" data-invoice-preview-send disabled={p.loading || !!p.error || p.needPick || !!processingApptId} onClick={sendFromPreview}
+                        style={{ flex: "1 1 auto", padding: "12px 16px", fontSize: 12, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, opacity: (p.loading || p.error || p.needPick || processingApptId) ? 0.5 : 1 }}>
+                        <NavIcon name="send" size={12} color="currentColor" /> {processingApptId === a.id ? "..." : sendLabel}
+                      </button>
+                    )}
+                    <button className="btn-ghost" onClick={close} style={{ flex: hasMail ? "0 0 auto" : "1 1 auto", padding: "12px 16px", fontSize: 12 }}>{L("Sluiten", "Close", "Cerrar")}</button>
+                  </div>
                 </div>
               </div>
             );
@@ -22140,17 +22760,19 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     >{hrs === 0 ? t.reminderNone : `${hrs}${lang === "nl" ? "u" : "h"} ${t.reminderBefore}`}</div>
                   ))}
                 </div>
-                {/* Eerlijk over de werking: de cron draait sinds kort elk uur
-                    ('0 * * * *') in plaats van één keer per dag, en
-                    send-reminders rekent uur-precies. De marge is dus hooguit
-                    een uur — de oude tekst beloofde veel minder dan het
-                    systeem nu waarmaakt. */}
+                {/* Eerlijk over de werking: de cron draait elk uur
+                    ('0 * * * *') en send-reminders kiest de LAATSTE ronde op
+                    of vóór het gekozen moment (dueAt / next.at), dus hooguit
+                    een uur eerder. Alleen wat na die ronde pas geboekt of
+                    verzet wordt gaat met de eerstvolgende ronde, en alleen als
+                    de afspraak dan nog niet begonnen is. Tot 01-12-2026 stond
+                    hier "binnen het uur na het gekozen moment". */}
                 <div style={{ fontSize: 10, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
                   {lang === "nl"
-                    ? "De herinnering gaat mee met de eerstvolgende uurlijkse ronde — in de praktijk binnen het uur na het gekozen moment."
+                    ? "De herinnering gaat mee met de laatste uurlijkse ronde op of vóór het gekozen moment, dus hooguit een uur eerder (bij 24 uur: 24 tot 25 uur van tevoren). Wordt de afspraak pas daarna geboekt of verzet, dan gaat hij mee met de eerstvolgende ronde, als de afspraak dan nog niet begonnen is."
                     : lang === "es"
-                    ? "El recordatorio sale con la siguiente ronda cada hora — en la práctica, dentro de la hora posterior al momento elegido."
-                    : "The reminder goes out with the next hourly run — in practice within the hour after the chosen moment."}
+                    ? "El recordatorio sale con la última ronda horaria en el momento elegido o antes, así que como mucho una hora antes (con 24 horas: entre 24 y 25 horas antes). Si la cita se reserva o se cambia después, sale con la siguiente ronda, si la cita aún no ha empezado."
+                    : "The reminder goes out with the last hourly run at or before the chosen moment, so up to an hour earlier (with 24 hours: 24 to 25 hours ahead). If the appointment is booked or moved after that, it goes out with the next run, as long as the appointment hasn't started yet."}
                 </div>
               </div>
 

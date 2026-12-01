@@ -152,7 +152,17 @@ const gL=`style="border-top:1px solid #e8e0d5;"`;
 const gA=`style="padding:12px 0 4px;font-weight:600;color:#c9a96e;"`;
 const gR=`style="padding:12px 0 4px;font-weight:600;color:#c9a96e;text-align:right;"`;
 try{
-const{type,booking:b}=await req.json();US=isUsCc(b?.country_code);
+const body=await req.json();let type=body?.type;const b=body?.booking;US=isUsCc(b?.country_code);
+// VOORBEELD (30-11-2026): de app toont de factuur precies zoals de klant hem
+// krijgt, zonder hem te versturen. Alleen voor de factuur en alleen met een
+// login: dezelfde controles als versturen (salon uit de database, afspraak van
+// deze salon, medewerkersrechten), maar geen mailplafond-telling en geen mail.
+// Het antwoord bevat alleen onderwerp + HTML, nooit het adres van de klant.
+// Een EIGEN type (invoice_preview) en geen vlag naast "invoice": een oudere
+// versie van deze functie kent dat type niet en weigert het (403), in plaats
+// van een vlag te negeren en de factuur echt naar de klant te sturen.
+const isPreview=type==="invoice_preview";
+if(isPreview){if(!callerId)return new Response(JSON.stringify({error:"preview_not_supported"}),{status:400,headers:{...headers,"Content-Type":"application/json"}});type="invoice";}
 // Een ingelogde gebruiker (eigenaar of medewerker in de app) mag alleen de mails
 // versturen die de app zelf verstuurt (src/shared.jsx sendEmails). Alleen van de
 // server, met x-internal-secret: de platformmails die als "Vellu" uitgaan
@@ -200,6 +210,10 @@ const deny=(code,status=403)=>new Response(JSON.stringify({error:code}),{status,
 const enc=encodeURIComponent;
 const me=(await rest(`staff_members?user_id=eq.${enc(callerId)}&owner_id=neq.${enc(callerId)}&active=eq.true&select=id,owner_id,name,email,address,kvk_number,btw_id,iban,iban_holder,payment_link&limit=1`))?.[0]||null;
 const salonId=me?me.owner_id:callerId;
+// Voorbeeld alleen voor de eigenaar: het antwoord bevat de factuur-HTML met
+// bedragen, en een medewerker met staff_view_revenue=false mag die niet lezen
+// (01-12-2026). Alleen de eigenaar-app gebruikt het voorbeeld.
+if(isPreview&&me)return deny("preview_owner_only");
 const pr=(await rest(`profiles?id=eq.${enc(salonId)}&select=business_name,salon_email,email,logo_url,accent_color,slug,country_code,timezone,iban,iban_holder,payment_link,address,kvk_number,btw_id,invoice_profiles,show_logo_on_invoice,staff_view_client_contact,staff_view_revenue,staff_see_all,deactivated_at`))?.[0];
 if(!pr)return deny("no_salon");
 // Gedeactiveerde salon (23-10-2026): ook met een nog geldige login geen mails
@@ -323,7 +337,7 @@ if(["nl","en","es"].includes(w.lang))b.lang=w.lang;
 // uur (salon jonger dan 7 dagen: 30 / 100). Server-aanroepen tellen niet mee.
 // Lukt de telling zelf niet, dan gaat de mail gewoon uit: liever een gemiste
 // telling dan een gemiste bevestiging.
-try{
+if(!isPreview)try{
 const lr=await fetch(`${SU}/rest/v1/rpc/claim_salon_email`,{method:"POST",headers:{"apikey":SK,"Authorization":`Bearer ${SK}`,"Content-Type":"application/json"},body:JSON.stringify({p_owner:salonId,p_kind:String(type||"")})});
 if(lr.ok){const v=await lr.json();if(v==="hour"||v==="day")return deny("mail_limit",429);}
 else console.error("claim_salon_email failed:",lr.status,(await lr.text().catch(()=>"")).slice(0,200));
@@ -724,7 +738,16 @@ const paidRows=paidInFull&&paidAmt<=0.005
 // opbouw zelf staat in payBlockHtml, gedeeld met Vooruitbetalen. Nooit als
 // alles al betaald is (paid_in_full).
 const payBlock=!paidInFull&&(b.payment_request||paidAmt>0)&&openAmt>0.005?payBlockHtml(openAmt,String(b.invoice_number||`${b.salon_name||"Vellu"} ${b.date||""}`).slice(0,100)):"";
-await send(plainText(b.client_email),plainText(`${txt(lang,"Factuur","Invoice","Factura")} ${b.invoice_number||""} - ${b.salon_name}`),nMail(`${nHead("hreceipt",txt(lang,"Factuur","Invoice","Factura"),eS)}${b.invoice_number?`<div style="text-align:center;margin:-8px 0 24px;"><span class="vl-badge" style="display:inline-block;background:${acMix(AC,0.1)};color:${AC};border-radius:6px;padding:6px 12px;font-family:${SANS};font-size:12px;font-weight:600;letter-spacing:0.04em;">${eIN}</span></div>`:""}${bSec}${nCard([["calendar",nLab(txt(lang,"Datum afspraak","Appointment date","Fecha de la cita"))+nVal(eD)+nKV(txt(lang,"Factuurdatum","Invoice date","Fecha de factura"),invDate,0,1)+nKV(txt(lang,"Klant","Client","Cliente"),eC,0,1)],["scissors",nLab(items.length>=2?txt(lang,"Specificatie","Items","Detalle"):txt(lang,"Behandeling","Treatment","Servicio"))+itemRows],(vatRows||paidRows)?["tag",nLab(totLabel)+nBig(fP(gross))+vatRows+paidRows]:["tag",nLab(totLabel),fP(gross)]])}${noVatNote}${payBlock}${nFoot(txt(lang,"Bedankt voor je bezoek!","Thank you for your visit!","¡Gracias por tu visita!"))}`));}
+// Gecorrigeerde factuur (30-11-2026): de salon paste het bedrag aan en stuurt
+// dezelfde factuur (zelfde nummer) opnieuw. Onderwerp en een regel bovenaan
+// zeggen dat deze versie de eerder verstuurde vervangt, zodat de klant niet
+// twee facturen met één nummer en verschillende bedragen naast elkaar heeft.
+const corrected=b.corrected===true;
+const invSubj=plainText(corrected?`${txt(lang,"Gecorrigeerde factuur","Corrected invoice","Factura corregida")} ${b.invoice_number||""} - ${b.salon_name}`:`${txt(lang,"Factuur","Invoice","Factura")} ${b.invoice_number||""} - ${b.salon_name}`);
+const corrNote=corrected?nNote(txt(lang,"Deze factuur vervangt de eerder verstuurde factuur met hetzelfde nummer.","This invoice replaces the one sent earlier with the same number.","Esta factura sustituye a la enviada anteriormente con el mismo número.")):"";
+const invHtml=nMail(`${nHead("hreceipt",corrected?txt(lang,"Gecorrigeerde factuur","Corrected invoice","Factura corregida"):txt(lang,"Factuur","Invoice","Factura"),eS)}${b.invoice_number?`<div style="text-align:center;margin:-8px 0 24px;"><span class="vl-badge" style="display:inline-block;background:${acMix(AC,0.1)};color:${AC};border-radius:6px;padding:6px 12px;font-family:${SANS};font-size:12px;font-weight:600;letter-spacing:0.04em;">${eIN}</span></div>`:""}${corrNote}${bSec}${nCard([["calendar",nLab(txt(lang,"Datum afspraak","Appointment date","Fecha de la cita"))+nVal(eD)+nKV(txt(lang,"Factuurdatum","Invoice date","Fecha de factura"),invDate,0,1)+nKV(txt(lang,"Klant","Client","Cliente"),eC,0,1)],["scissors",nLab(items.length>=2?txt(lang,"Specificatie","Items","Detalle"):txt(lang,"Behandeling","Treatment","Servicio"))+itemRows],(vatRows||paidRows)?["tag",nLab(totLabel)+nBig(fP(gross))+vatRows+paidRows]:["tag",nLab(totLabel),fP(gross)]])}${noVatNote}${payBlock}${nFoot(txt(lang,"Bedankt voor je bezoek!","Thank you for your visit!","¡Gracias por tu visita!"))}`);
+if(isPreview)return new Response(JSON.stringify({preview:true,subject:invSubj,html:invHtml}),{headers:{...headers,"Content-Type":"application/json"}});
+await send(plainText(b.client_email),invSubj,invHtml);}
 if(type==="appointment_reminder"){
 // Deze mail zei altijd "morgen", maar de salon kiest zelf hoeveel uur van
 // tevoren de herinnering vertrekt (profiles.reminder_hours): bij 1, 2, 4 of 12

@@ -627,11 +627,29 @@ serve(async (req) => {
       let emailOk = false;
       if (emailValid) {
         emailAttempts++;
+        // Annuleerlink meesturen als er nog een open token is (zelfde regel als
+        // reschedule-appointment). send-emails bouwt daaruit de knoppen Google
+        // Agenda en Apple / Outlook (calBlock); zonder token bleef dat blok in
+        // de herinnering altijd leeg (01-12-2026). Mislukt het opzoeken, dan
+        // gaat de herinnering gewoon zonder knoppen.
+        let cancelUrl: string | null = null;
+        try {
+          const { data: tok } = await supabase.from("cancellation_tokens")
+            .select("token")
+            .eq("appointment_id", apt.id)
+            .not("used", "is", true)
+            .gt("expires_at", now.toISOString())
+            .limit(1)
+            .maybeSingle();
+          if (tok?.token) cancelUrl = `https://vellu.cc/cancel/${tok.token}`;
+        } catch (e) {
+          console.error("reminder cancel token lookup failed:", apt.id, e);
+        }
         try {
           const res = await fetch(`${SUPABASE_URL}/functions/v1/send-emails`, {
             method: "POST",
             headers: INTERNAL_HEADERS,
-            body: JSON.stringify({ type: "appointment_reminder", booking }),
+            body: JSON.stringify({ type: "appointment_reminder", booking: { ...booking, cancel_url: cancelUrl } }),
           });
           emailOk = res.ok;
           if (!res.ok) console.error("reminder email failed:", apt.id, res.status, await res.text().catch(() => ""));

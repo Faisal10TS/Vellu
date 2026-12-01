@@ -14,6 +14,40 @@
 
 export const RELEASES = [
   {
+    // 30-11-2026: factuur bekijken, bedrag corrigeren en opnieuw versturen
+    // (TTNB: "if I put the wrong amount I need to be able to change it and send
+    // the invoice again" + een knop om de factuur te bekijken).
+    id: "2026-12-01b",
+    date: "2026-12-01",
+    title: { nl: "Factuur bekijken, aanpassen en opnieuw sturen", en: "View, correct and resend invoices", es: "Ver, corregir y reenviar facturas" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Bij een afgeronde afspraak staat nu Bekijk: je ziet de factuur precies zoals de klant hem krijgt, zonder dat er iets wordt verstuurd.",
+          en: "A completed appointment now has View: you see the invoice exactly as the client gets it, without sending anything.",
+          es: "Una cita completada ahora tiene Ver: ves la factura exactamente como la recibe el cliente, sin enviar nada.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Verkeerd bedrag? Tik in Facturen op een factuur en kies Bedrag aanpassen (of gebruik Bewerk op de afspraak). Was het al betaald, dan kies je of het een tikfout was (de klant betaalde het juiste bedrag) of dat er echt nog iets open staat of terug moet. Daarna stuur je een gecorrigeerde factuur met hetzelfde nummer.",
+          en: "Wrong amount? In Invoices, tap an invoice and choose Change amount (or use Edit on the appointment). If it was already paid, you choose whether it was a typo (the client paid the right amount) or whether something is really still due or to be refunded. Then send a corrected invoice with the same number.",
+          es: "¿Importe equivocado? En Facturas, toca una factura y elige Cambiar importe (o usa Editar en la cita). Si ya estaba pagada, eliges si fue un error al escribir (el cliente pagó el importe correcto) o si de verdad queda algo pendiente o por devolver. Después envías una factura corregida con el mismo número.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Een verstuurde factuur kun je opnieuw versturen, met hetzelfde nummer: met Opnieuw op de afspraak, of in Facturen.",
+          en: "You can send an invoice again with the same number: with Resend on the appointment, or in Invoices.",
+          es: "Puedes reenviar una factura con el mismo número: con Reenviar en la cita, o en Facturas.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026 (avond): hetzelfde weekrooster in de medewerkers-app, en
     // pijltjes boven de week voor een smal computervenster (Faisal: "there is
     // nothing for someone to swipe left and right on a computer").
