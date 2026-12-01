@@ -6358,6 +6358,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       locations: [], day_overrides: {}, account_type: user.account_type || "joint",
       min_advance_hours: 0, max_advance_days: 60, cancel_deadline_hours: 0,
       reminder_hours: 24,
+      reminder_hours_2: null,
       rebook_nudge_days: 28,
       google_calendar_connected: false,
       google_place_id: "",
@@ -7258,6 +7259,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           cancel_deadline_hours: data.cancel_deadline_hours || 0,
           max_advance_days: data.max_advance_days || 60,
           reminder_hours: data.reminder_hours ?? 24,
+          reminder_hours_2: data.reminder_hours_2 ?? null,
           rebook_nudge_days: data.rebook_nudge_days ?? 28,
           google_calendar_connected: data.google_calendar_connected || false,
           calendar_feed_token: data.calendar_feed_token || null,
@@ -22748,7 +22750,12 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     7 chips = 3+3+1 met de wees links. */}
                 <div style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 } : { display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {[0, 1, 2, 4, 12, 24, 48].map(hrs => (
-                    <div key={hrs} onClick={() => update(d => { d.reminder_hours = hrs; return d; })}
+                    <div key={hrs} onClick={() => update(d => {
+                      d.reminder_hours = hrs;
+                      // De tweede moet korter van tevoren blijven dan de eerste.
+                      if (!(d.reminder_hours_2 > 0 && d.reminder_hours_2 < hrs)) d.reminder_hours_2 = null;
+                      return d;
+                    })}
                       style={{
                         padding: isMobile ? "10px 4px" : "10px 16px", borderRadius: 12, cursor: "pointer", transition: "all 0.2s",
                         textAlign: isMobile ? "center" : undefined,
@@ -22760,6 +22767,43 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     >{hrs === 0 ? t.reminderNone : `${hrs}${lang === "nl" ? "u" : "h"} ${t.reminderBefore}`}</div>
                   ))}
                 </div>
+                {/* Tweede herinnering (01-12-2026, Beauty by Eydy: 24 uur van
+                    tevoren én nog een op de dag zelf). Alleen keuzes die korter
+                    zijn dan de eerste; bij "Geen herinnering" of 1 uur is er
+                    niets korter, dan staat dit blok er niet. Opslaan via de
+                    gewone Opslaan-knop, net als de eerste. */}
+                {(() => {
+                  const first = salonData.reminder_hours ?? 24;
+                  const opts = [1, 2, 4, 12, 24].filter(h => h < first);
+                  if (first <= 0 || opts.length === 0) return null;
+                  const cur = salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < first ? salonData.reminder_hours_2 : 0;
+                  return (
+                    <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid " + c.border }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 4 }}>
+                        {lang === "nl" ? "Tweede herinnering" : lang === "es" ? "Segundo recordatorio" : "Second reminder"}
+                      </div>
+                      <div style={{ fontSize: 11, color: c.textLabel, marginBottom: 12 }}>
+                        {lang === "nl" ? "Nog een herinnering dichter bij de afspraak, bijvoorbeeld op de dag zelf."
+                          : lang === "es" ? "Otro recordatorio más cerca de la cita, por ejemplo el mismo día."
+                          : "One more reminder closer to the appointment, for example on the day itself."}
+                      </div>
+                      <div style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 } : { display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {[0, ...opts].map(hrs => (
+                          <div key={hrs} onClick={() => update(d => { d.reminder_hours_2 = hrs > 0 ? hrs : null; return d; })}
+                            style={{
+                              padding: isMobile ? "10px 4px" : "10px 16px", borderRadius: 12, cursor: "pointer", transition: "all 0.2s",
+                              textAlign: isMobile ? "center" : undefined,
+                              background: cur === hrs ? `${accent}18` : c.inputBg,
+                              border: `1px solid ${cur === hrs ? accent : c.inputBorder}`,
+                              color: cur === hrs ? accent : c.textSub,
+                              fontSize: isMobile ? 11 : 12, fontWeight: 500, whiteSpace: "nowrap"
+                            }}
+                          >{hrs === 0 ? (lang === "nl" ? "Geen" : lang === "es" ? "Ninguno" : "None") : `${hrs}${lang === "nl" ? "u" : "h"} ${t.reminderBefore}`}</div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {/* Eerlijk over de werking: de cron draait elk uur
                     ('0 * * * *') en send-reminders kiest de LAATSTE ronde op
                     of vóór het gekozen moment (dueAt / next.at), dus hooguit
@@ -22773,6 +22817,19 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     : lang === "es"
                     ? "El recordatorio sale con la última ronda horaria en el momento elegido o antes, así que como mucho una hora antes (con 24 horas: entre 24 y 25 horas antes). Si la cita se reserva o se cambia después, sale con la siguiente ronda, si la cita aún no ha empezado."
                     : "The reminder goes out with the last hourly run at or before the chosen moment, so up to an hour earlier (with 24 hours: 24 to 25 hours ahead). If the appointment is booked or moved after that, it goes out with the next run, as long as the appointment hasn't started yet."}
+                  {/* Met een tweede herinnering vervalt de eerste als de
+                      afspraak pas na zijn moment geboekt of verzet is, of als
+                      hij vlak vóór de tweede zou komen (send-reminders:
+                      reminders_from, LATE_FIRST_GAP_MS). Een mislukte ronde
+                      gaat alsnog, behalve als de tweede dan binnen anderhalf
+                      uur volgt (4 + 2, 2 + 1): dat is "vlak vóór de tweede". */}
+                  {(salonData.reminder_hours ?? 24) > 0 && salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < (salonData.reminder_hours ?? 24)
+                    ? " " + (lang === "nl"
+                      ? "Dat geldt voor allebei, met één uitzondering: wordt de afspraak pas geboekt of verzet als het moment van de eerste herinnering al voorbij is, of zou de eerste vlak vóór de tweede komen, dan krijgt de klant alleen de tweede."
+                      : lang === "es"
+                      ? "Esto vale para los dos, con una excepción: si la cita se reserva o se cambia cuando ya pasó el momento del primer recordatorio, o si el primero llegaría justo antes del segundo, el cliente solo recibe el segundo."
+                      : "This applies to both, with one exception: if the appointment is booked or moved after the moment for the first reminder has passed, or the first would arrive just before the second, the client only gets the second.")
+                    : ""}
                 </div>
               </div>
 
@@ -25474,6 +25531,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   max_advance_days: salonData.max_advance_days || 60,
                   cancel_deadline_hours: salonData.cancel_deadline_hours || 0,
                   reminder_hours: salonData.reminder_hours ?? 24,
+                  // Tweede herinnering alleen opslaan als die korter is dan de
+                  // eerste; anders leeg (send-reminders negeert hem dan ook).
+                  reminder_hours_2: (salonData.reminder_hours ?? 24) > 0 && salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < (salonData.reminder_hours ?? 24) ? salonData.reminder_hours_2 : null,
                   rebook_nudge_days: salonData.rebook_nudge_days ?? 28,
                   google_place_id: salonData.google_place_id || null,
                   auto_block_no_show_threshold: salonData.auto_block_no_show_threshold ?? 0
@@ -26000,7 +26060,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       // pakt alleen rijen met reminder_sent=false, dus zonder
                       // deze vlag zou hij elke run opnieuw naar een leeg adres
                       // proberen te mailen en blijven falen.
-                      ...(email ? {} : { reminder_sent: true }),
+                      ...(email ? {} : { reminder_sent: true, reminder_2_sent: true }),
                       staff_id: primaryStaff?.id || null,
                       staff_name: staffNames.length > 0 ? staffNames.join(", ") : null,
                       staff_assignments: staffAssignments,

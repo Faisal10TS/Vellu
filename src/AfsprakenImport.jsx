@@ -8,7 +8,7 @@
 //                  deze import aanmaakte)
 // Het lezen zit in afsprakenImport.js (puur, getest met node). Klanten krijgen
 // GEEN bevestiging: hun afspraak stond al in het oude systeem. De gewone
-// herinnering vóór de afspraak wel, tenzij de salon dat uitzet.
+// herinnering(en) vóór de afspraak wel, tenzij de salon dat uitzet.
 
 import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -239,7 +239,11 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
           payment_method: "on-arrival", status: "confirmed", invoice_sent: false,
           lang: apptLang,
           // Zonder e-mailadres geen herinnering (zelfde regel als "+ Afspraak").
-          ...((!remind || !a.email) ? { reminder_sent: true } : {}),
+          // Koos de salon "geen herinneringen", dan ook reminders_off: anders
+          // zette een later toegevoegd e-mailadres ze alsnog aan (trigger
+          // tg_appointments_reminder_flags). Verzetten zet ze wel weer aan.
+          ...(!remind ? { reminder_sent: true, reminder_2_sent: true, reminders_off: true }
+            : !a.email ? { reminder_sent: true, reminder_2_sent: true } : {}),
           staff_id: first?.id || null,
           staff_name: staffNames.length ? staffNames.join(", ") : null,
           staff_assignments: Object.fromEntries(a.rparts.filter((p) => p.svc && p.st).map((p) => [p.svc.id, p.st.id])),
@@ -341,7 +345,7 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
               {[
                 L("Exporteer in je huidige systeem de lijst met afspraken vanaf vandaag, als Excel of CSV. Je vindt die meestal onder Rapporten, Verkoop of Exporteren.", "In your current system, export the list of appointments from today onwards, as Excel or CSV. It's usually under Reports, Sales or Export.", "En tu sistema actual, exporta la lista de citas desde hoy, en Excel o CSV. Suele estar en Informes, Ventas o Exportar."),
                 L("Kies het bestand hieronder. Je ziet eerst alles terug; er wordt pas iets opgeslagen als je op Importeren drukt.", "Pick the file below. You'll see everything first; nothing is saved until you press Import.", "Elige el archivo abajo. Primero lo verás todo; no se guarda nada hasta que pulses Importar."),
-                L("Je klanten krijgen geen bevestiging, want hun afspraak stond al. De gewone herinnering vóór de afspraak krijgen ze wel (dat kun je uitzetten).", "Your clients don't get a confirmation, because their appointment already existed. They do get the usual reminder before the appointment (you can turn that off).", "Tus clientes no reciben confirmación, porque su cita ya existía. Sí reciben el recordatorio habitual antes de la cita (puedes desactivarlo)."),
+                L("Je klanten krijgen geen bevestiging, want hun afspraak stond al. De gewone herinnering(en) vóór de afspraak krijgen ze wel (dat kun je uitzetten).", "Your clients don't get a confirmation, because their appointment already existed. They do get the usual reminder(s) before the appointment (you can turn that off).", "Tus clientes no reciben confirmación, porque su cita ya existía. Sí reciben los recordatorios habituales antes de la cita (puedes desactivarlo)."),
               ].map((t, i) => (
                 <div key={i} style={{ display: "flex", gap: 12, marginBottom: 12, fontSize: 13, lineHeight: 1.55 }}>
                   <span style={{ width: 24, height: 24, borderRadius: "50%", background: `${accent}1a`, color: accent, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600, flexShrink: 0 }}>{i + 1}</span>
@@ -458,7 +462,7 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
                 <>
                   <label data-appt-import-remind style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 18, fontSize: 12, lineHeight: 1.5, cursor: "pointer" }}>
                     <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} style={{ marginTop: 2, accentColor: accent }} />
-                    <span>{L("Stuur klanten met een e-mailadres de gewone herinnering vóór hun afspraak", "Send clients with an email address the usual reminder before their appointment", "Enviar a los clientes con correo el recordatorio habitual antes de su cita")}</span>
+                    <span>{L("Stuur klanten met een e-mailadres de gewone herinnering(en) vóór hun afspraak", "Send clients with an email address the usual reminder(s) before their appointment", "Enviar a los clientes con correo los recordatorios habituales antes de su cita")}</span>
                   </label>
 
                   <div style={sectionTitle}>{L("Dit komt in je agenda", "This goes into your calendar", "Esto entra en tu agenda")}</div>

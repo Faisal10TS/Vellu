@@ -68,6 +68,15 @@
 //   een rij bij ≥1 digest" gaf daardoor vals alarm op elke dag zonder afspraken
 //   voor morgen (zaterdag 22-08: nul afspraken voor zondag → geen rij → mail
 //   "stale, 27.0h"). Zie DIGEST_JOB_NAME.
+//
+// 01-12-2026: de herinnering geeft de annuleerlink mee (agendaknoppen), en er
+//   is een optionele TWEEDE herinnering (profiles.reminder_hours_2, vlag
+//   appointments.reminder_2_sent; een trigger zet beide vlaggen terug bij
+//   verzetten of als er een e-mailadres bijkomt). Zie de lus: nooit twee in
+//   één ronde, een eerste vervalt als de afspraak pas na zijn moment geboekt
+//   is (appointments.reminders_from) of als hij vlak vóór de tweede zou komen.
+//   Een mislukte of gemiste ronde gaat alsnog, tenzij de tweede dan binnen
+//   anderhalf uur volgt (4 + 2, 2 + 1 uur: dan alleen de tweede).
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -241,6 +250,20 @@ const RUN_TIMES_UTC_MIN = Array.from({ length: 24 }, (_, h) => h * 60);
 // uitlopen en dus niet als vangnet mocht dienen; met een punctuele run per uur
 // is dat onderscheid vervallen.
 const RUN_BACKSTOP_MARGIN_MS = 10 * 60 * 1000;
+
+// Alleen van belang met een tweede herinnering (zie de lus).
+// LATE_FIRST_MARGIN_MS: hoe ver `now` voorbij het moment van de eerste mag
+//   liggen voordat die als "te laat" geldt. Ruim genoeg voor een run die een
+//   paar seconden na het hele uur start.
+// LATE_FIRST_GAP_MS: een te late eerste vervalt als de tweede binnen deze tijd
+//   volgt (bij 4 + 2 uur zouden ze anders een uur na elkaar komen).
+// OFF_SCHEDULE_GAP_MS: elke eerste vervalt als de tweede binnen deze tijd
+//   volgt. Een punctuele uurronde heeft altijd minstens 59:55 tot de ronde van
+//   de tweede, dus dit raakt alleen de Vercel-run (09:07-09:47) bij 2 + 1 uur.
+const HOUR_MS = 60 * 60 * 1000;
+const LATE_FIRST_MARGIN_MS = 2 * 60 * 1000;
+const LATE_FIRST_GAP_MS = 90 * 60 * 1000;
+const OFF_SCHEDULE_GAP_MS = 55 * 60 * 1000;
 
 // Hoogste instelbare reminder_hours (48) + ruime marge. Het grootste gat
 // tussen twee runs is met de uurlijst nog maar één uur, dus dit MAG krapper —
@@ -427,7 +450,7 @@ type DigestRow = {
 // liet daarop haar eigen belrondje vallen (E2-17). Nu staat er wat er werkelijk
 // gebeurt: "{n} uur van tevoren". Bij 0 (geen herinneringen) geen zin.
 async function sendOwnerDigest(owner: {
-  email: string; salon_name: string; lang: string; date: string; reminderHours: number;
+  email: string; salon_name: string; lang: string; date: string; reminderHours: number; reminderHours2?: number;
   country_code?: string | null;
   appts: { time: string; client_name: string; service_name: string; staff_name?: string | null }[];
 }) {
@@ -451,7 +474,13 @@ async function sendOwnerDigest(owner: {
       ? `${dateLabel} — ${owner.appts.length} ${owner.appts.length === 1 ? "afspraak" : "afspraken"} bij <strong>${esc(owner.salon_name)}</strong>.`
       : `${dateLabel} — ${owner.appts.length} appointment${owner.appts.length === 1 ? "" : "s"} at <strong>${esc(owner.salon_name)}</strong>.`}</p>
     <div style="background:#f9f7f4;border-radius:12px;padding:16px 24px;margin-bottom:28px;"><table style="width:100%;border-collapse:collapse;">${rows}</table></div>
-    ${owner.reminderHours > 0 ? `<p style="color:#888;font-size:12px;text-align:center;">${owner.lang === "es"
+    ${owner.reminderHours > 0 ? `<p style="color:#888;font-size:12px;text-align:center;">${(owner.reminderHours2 || 0) > 0
+      ? (owner.lang === "es"
+        ? `Tus clientes reciben automáticamente un recordatorio ${owner.reminderHours} horas antes y otro ${owner.reminderHours2} ${owner.reminderHours2 === 1 ? "hora" : "horas"} antes.`
+        : nl
+        ? `Je klanten krijgen automatisch een herinnering ${owner.reminderHours} uur en nog een ${owner.reminderHours2} uur van tevoren.`
+        : `Your clients automatically get a reminder ${owner.reminderHours} hours and another ${owner.reminderHours2} ${owner.reminderHours2 === 1 ? "hour" : "hours"} in advance.`)
+      : owner.lang === "es"
       ? `Tus clientes reciben automáticamente un recordatorio ${owner.reminderHours} ${owner.reminderHours === 1 ? "hora" : "horas"} antes.`
       : nl
       ? `Je klanten krijgen automatisch een herinnering ${owner.reminderHours} uur van tevoren.`
@@ -503,18 +532,27 @@ serve(async (req) => {
     const todayStr = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().split("T")[0];
     const horizonStr = new Date(now.getTime() + REMINDER_MAX_LOOKAHEAD_MS).toISOString().split("T")[0];
 
-    const { data: appointments, error } = await supabase
-      .from("appointments")
-      .select("*, profiles!owner_id(business_name, slug, accent_color, logo_url, email, salon_email, country_code, timezone, salon_lang, reminder_hours, deactivated_at)")
-      .gte("date", todayStr)
-      .lte("date", horizonStr)
-      .eq("status", "confirmed")
-      // IS NOT TRUE: de kolom mag NULL zijn (default false); een NULL-rij is
-      // ook nog niet herinnerd.
-      .not("reminder_sent", "is", true)
-      .is("cancelled_at", null);
-
-    if (error) throw error;
+    // Sinds 01-12-2026 twee herinneringen per afspraak (profiles.reminder_hours
+    // en reminder_hours_2): kandidaat is elke afspraak waarvan de eerste OF de
+    // tweede nog niet weg is. reminder_sent mag NULL zijn (IS NOT TRUE),
+    // reminder_2_sent is NOT NULL. Per 1000 rijen ophalen (PostgREST-plafond),
+    // anders zou een drukke dag stilletjes herinneringen missen.
+    const appointments: any[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: page, error } = await supabase
+        .from("appointments")
+        .select("*, profiles!owner_id(business_name, slug, accent_color, logo_url, email, salon_email, country_code, timezone, salon_lang, reminder_hours, reminder_hours_2, deactivated_at)")
+        .gte("date", todayStr)
+        .lte("date", horizonStr)
+        .eq("status", "confirmed")
+        .or("reminder_sent.not.is.true,reminder_2_sent.eq.false")
+        .is("cancelled_at", null)
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw error;
+      appointments.push(...(page || []));
+      if (!page || page.length < 1000) break;
+    }
 
     let sentCount = 0;
     // Verzendpogingen per e-mail en hoeveel daarvan mislukten. Alles mislukt =
@@ -526,6 +564,9 @@ serve(async (req) => {
     // Afspraken die we overslaan omdat de salon "geen herinnering" heeft gekozen —
     // puur voor de logging/health, zodat zichtbaar is dát er bewust niets ging.
     let skippedOff = 0;
+    // Eerste herinneringen die vervielen omdat ze te laat waren en er nog een
+    // tweede volgt (zie hieronder). Alleen voor de logging.
+    let skippedLateFirst = 0;
     // Eén keer bepalen, niet per afspraak: de planning hangt alleen van `now` af.
     const next = nextRun(now);
     for (const apt of appointments || []) {
@@ -541,6 +582,15 @@ serve(async (req) => {
       // liever zwijgen dan een klant mailen namens een salon die er niet om vroeg.
       const reminderHours = Number(p.reminder_hours);
       if (!Number.isFinite(reminderHours) || reminderHours <= 0) { skippedOff++; continue; }
+      // Tweede herinnering (01-12-2026, Beauty by Eydy: "24 uur van tevoren en
+      // nog een op de dag zelf"). Optioneel en altijd korter van tevoren dan de
+      // eerste (bijv. 24 + 2 uur). Leeg, 0 of niet korter dan de eerste = uit;
+      // de app laat geen andere keuze toe, maar de server vertrouwt daar niet op.
+      const h2raw = Number(p.reminder_hours_2);
+      const reminderHours2 = Number.isFinite(h2raw) && h2raw > 0 && h2raw < reminderHours ? h2raw : 0;
+      const firstPending = apt.reminder_sent !== true;
+      const secondPending = reminderHours2 > 0 && apt.reminder_2_sent !== true;
+      if (!firstPending && !secondPending) continue;
 
       // De afspraaktijd staat zonder tijdzone in de database: dat is de klok van
       // de salon, niet UTC. Sinds het venster ook afspraken van VANDAAG oppakt
@@ -575,8 +625,60 @@ serve(async (req) => {
       //     run van 10:00 begint zijn herinnering al een dag eerder krijgt.
       // Omdat reminderHours > 0 geldt altijd dueAt < start, dus de eerste
       // voorwaarde kan nooit tot een mail ná de starttijd leiden.
-      const dueAt = start.getTime() - reminderHours * 60 * 60 * 1000;
-      if (next.at <= dueAt && next.by < start.getTime()) continue;
+      // Dezelfde regel geldt voor de tweede herinnering, met haar eigen uren.
+      const dueAtOf = (h: number) => start.getTime() - h * 60 * 60 * 1000;
+      const isDue = (h: number) => !(next.at <= dueAtOf(h) && next.by < start.getTime());
+      const firstDue = firstPending && isDue(reminderHours);
+      const secondDue = secondPending && isDue(reminderHours2);
+      if (!firstDue && !secondDue) continue;
+
+      // Welke herinnering nu? Nooit twee in één ronde, en geen twee vlak na
+      // elkaar:
+      //  - Is de tweede aan de beurt, dan alleen de tweede. Staat de eerste dan
+      //    nog open, dan vervalt die; beide vlaggen gaan in één update om.
+      //  - Is alleen de eerste aan de beurt en volgt er nog een tweede, dan
+      //    vervalt de eerste in drie gevallen:
+      //    a. De afspraak staat pas sinds NA het moment van de eerste in deze
+      //       vorm (geboekt, verzet, e-mailadres erbij of vooruitbetaling
+      //       bevestigd; reminders_from, anders created_at). Dan was er nooit
+      //       een eerste te versturen: iemand die vandaag om 15:00 boekt voor
+      //       morgen 10:30 krijgt bij 24 + 2 uur alleen die van 2 uur.
+      //    b. De tweede volgt binnen anderhalf uur en de eerste is al te laat
+      //       (now voorbij zijn moment + LATE_FIRST_MARGIN_MS). Anders kreeg
+      //       iemand die om 09:05 boekt voor 13:10 (4 + 2 uur) om 10:00 én om
+      //       11:00 een herinnering.
+      //    c. De tweede volgt binnen 55 minuten (alleen de Vercel-run kan dat).
+      //    Een eerste die alleen te laat is omdat de vorige ronde mislukte
+      //    (claim teruggezet) of gemist werd, valt niet onder a: die gaat
+      //    alsnog, zoals zonder tweede herinnering, tenzij b of c geldt (bij
+      //    4 + 2 en 2 + 1 uur dus niet: dan alleen de tweede). Het eerste
+      //    ontwerp liet hem altijd vallen, en dan kreeg de klant bij 24 + 2 uur
+      //    na één Resend-storing niets tot 2 uur van tevoren (review 01-12-2026).
+      //  - Zonder tweede herinnering gaat een late eerste gewoon, zoals altijd.
+      // De ronde die de tweede verstuurt is de uurronde op of vóór haar moment
+      // (zie isDue; RUN_TIMES_UTC_MIN = elk heel uur).
+      const which: 1 | 2 = secondDue ? 2 : 1;
+      if (which === 1 && secondPending) {
+        const dueAt1 = dueAtOf(reminderHours);
+        const secondRunAt = Math.floor(dueAtOf(reminderHours2) / HOUR_MS) * HOUR_MS;
+        const gapToSecond = secondRunAt - now.getTime();
+        const fromMs = Date.parse(String(apt.reminders_from || apt.created_at || ""));
+        const bookedAfterMoment = Number.isFinite(fromMs) && fromMs > dueAt1;
+        const late = now.getTime() > dueAt1 + LATE_FIRST_MARGIN_MS;
+        if (bookedAfterMoment || (late && gapToSecond < LATE_FIRST_GAP_MS) || gapToSecond < OFF_SCHEDULE_GAP_MS) {
+          // Bewust NIET opgeslagen: de eerste blijft open. Zolang de
+          // instellingen gelijk blijven worden a/b/c alleen maar sterker
+          // (reminders_from schuift alleen naar later, `late` blijft waar, het
+          // gat wordt kleiner), dus deze eerste gaat nooit alsnog zolang de
+          // tweede nog komt; de claim van de tweede zet hem mee dicht. Zet de
+          // salon de tweede uit (of de eerste korter), dan valt de rij terug op
+          // de gewone weg en gaat de eerste alsnog. Met reminder_sent=true kon
+          // dat niet: een overgeslagen eerste leek dan verstuurd en de klant
+          // kreeg niets (review 01-12-2026). Telt dus per ronde opnieuw.
+          skippedLateFirst++;
+          continue;
+        }
+      }
 
       // Prefer the client's chosen booking language (stored on the appointment);
       // fall back to the salon's country language for older/legacy rows.
@@ -614,12 +716,24 @@ serve(async (req) => {
       // vlag zelf en alleen wie hem omzette mag mailen — dat is het slot tegen
       // dubbele herinneringen, ook tussen de uurlijkse pg_cron en de Vercel-run
       // van ±09:07-09:47. Mislukt de mail, dan gaat de vlag terug (zie onder).
-      const { data: claimed, error: claimErr } = await supabase
-        .from("appointments")
-        .update({ reminder_sent: true })
-        .eq("id", apt.id)
-        .not("reminder_sent", "is", true)
-        .select("id");
+      // Tweede herinnering: claimen op reminder_2_sent, en een eerste die nog
+      // openstond (zie hierboven) gaat in dezelfde update mee dicht.
+      // De claim eist ook dezelfde datum en tijd als gelezen. Verzet de salon
+      // de afspraak terwijl deze ronde nog bezig is, dan zet de trigger de
+      // vlaggen terug en zou de claim anders alsnog lukken: de klant kreeg dan
+      // de OUDE tijd gemaild en de herinnering voor de nieuwe tijd was op.
+      const claimPatch: Record<string, boolean> = which === 2
+        ? { reminder_2_sent: true, ...(firstPending ? { reminder_sent: true } : {}) }
+        : { reminder_sent: true };
+      const rollbackPatch: Record<string, boolean> = which === 2
+        ? { reminder_2_sent: false, ...(firstPending ? { reminder_sent: false } : {}) }
+        : { reminder_sent: false };
+      const claimQ = supabase.from("appointments").update(claimPatch)
+        .eq("id", apt.id).eq("date", apt.date).eq("time", apt.time);
+      const { data: claimed, error: claimErr } = await (which === 2
+        ? claimQ.eq("reminder_2_sent", false)
+        : claimQ.not("reminder_sent", "is", true)
+      ).select("id");
       if (claimErr) { console.error("reminder claim failed:", apt.id, claimErr.message); continue; }
       if (!claimed || claimed.length === 0) continue; // een andere run was eerder
 
@@ -681,8 +795,10 @@ serve(async (req) => {
         sentCount++;
       } else if (emailValid) {
         // Niets aangekomen: claim teruggeven, dan probeert de volgende uurrun
-        // het opnieuw (zolang de afspraak nog niet begonnen is).
-        await supabase.from("appointments").update({ reminder_sent: false }).eq("id", apt.id);
+        // het opnieuw (zolang de afspraak nog niet begonnen is). Ook met een
+        // tweede herinnering: een eerste die zo te laat raakt gaat alsnog,
+        // tenzij de tweede binnen anderhalf uur volgt (zie hierboven).
+        await supabase.from("appointments").update(rollbackPatch).eq("id", apt.id);
       }
       // Geen bruikbaar adres en geen SMS: de vlag blijft staan. Opnieuw proberen
       // levert elk uur dezelfde weigering op en verder niets.
@@ -723,7 +839,7 @@ serve(async (req) => {
       for (const z of usDigestZones) digestDates.add(addDaysYmd(localDateStr(now, z), 1));
       const { data: dayAppts } = await supabase
         .from("appointments")
-        .select("owner_id, date, time, client_name, service_name, staff_name, profiles!owner_id(business_name, email, salon_email, country_code, timezone, salon_lang, reminder_hours, deactivated_at)")
+        .select("owner_id, date, time, client_name, service_name, staff_name, profiles!owner_id(business_name, email, salon_email, country_code, timezone, salon_lang, reminder_hours, reminder_hours_2, deactivated_at)")
         .in("date", [...digestDates])
         .eq("status", "confirmed")
         .is("cancelled_at", null);
@@ -783,6 +899,8 @@ serve(async (req) => {
           lang: salonLangOf(p) === "nl" ? "nl" : "en",
           date: forDate,
           reminderHours: Number(p.reminder_hours) || 0,
+          // Tweede herinnering alleen als die echt meedoet (korter dan de eerste).
+          reminderHours2: (Number(p.reminder_hours_2) > 0 && Number(p.reminder_hours_2) < (Number(p.reminder_hours) || 0)) ? Number(p.reminder_hours_2) : 0,
           country_code: p.country_code || null,
           appts: mine,
         });
@@ -817,6 +935,7 @@ serve(async (req) => {
         reminders_sent: sentCount,
         reminder_emails_failed: emailFailures,
         reminders_off: skippedOff,
+        late_first_skipped: skippedLateFirst,
         owner_digests: digests,
         // Zichtbaar in de logs waaróm er nul digests waren: buiten het
         // 09/10-UTC-venster proberen we het niet eens; binnen het venster

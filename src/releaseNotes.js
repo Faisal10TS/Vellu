@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 01-12-2026: tweede herinnering (Beauty by Eydy: 24 uur van tevoren en nog
+    // een op de dag zelf).
+    id: "2026-12-01d",
+    date: "2026-12-01",
+    title: { nl: "Een tweede herinnering voor je klanten", en: "A second reminder for your clients", es: "Un segundo recordatorio para tus clientes" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Naast de herinnering van bijvoorbeeld 24 uur van tevoren kun je nu een tweede kiezen, zoals 2 of 4 uur van tevoren, zodat je klant ook op de dag zelf nog een seintje krijgt. Je vindt het bij Instellingen → Planning & boekingen → Herinnering timing.",
+          en: "Next to the reminder of, say, 24 hours ahead, you can now choose a second one, like 2 or 4 hours ahead, so your client gets a nudge on the day itself too. Find it in Settings → Schedule & bookings → Reminder timing.",
+          es: "Además del recordatorio de, por ejemplo, 24 horas antes, ahora puedes elegir un segundo, como 2 o 4 horas antes, para que tu cliente reciba un aviso también el mismo día. Lo encuentras en Ajustes → Horario y reservas → Momento del recordatorio.",
+        },
+      },
+    ],
+  },
+  {
     // 01-12-2026: agendaknoppen in de herinneringsmail (send-reminders gaf de
     // annuleerlink niet mee) en in de prijswijzigingsmail uit de
     // medewerkers-app; uitleg onder Herinnering timing rechtgezet.
