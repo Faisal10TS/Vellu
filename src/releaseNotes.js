@@ -14,6 +14,40 @@
 
 export const RELEASES = [
   {
+    // 01-12-2026: agendaknoppen in de herinneringsmail (send-reminders gaf de
+    // annuleerlink niet mee) en in de prijswijzigingsmail uit de
+    // medewerkers-app; uitleg onder Herinnering timing rechtgezet.
+    id: "2026-12-01c",
+    date: "2026-12-01",
+    title: { nl: "Agendaknoppen ook in de herinnering", en: "Calendar buttons in the reminder too", es: "Botones de calendario también en el recordatorio" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De herinneringsmail aan je klant heeft nu ook de knoppen Google Agenda en Apple / Outlook, net als de bevestiging.",
+          en: "The reminder email to your client now also has the Google Calendar and Apple / Outlook buttons, just like the confirmation.",
+          es: "El correo de recordatorio a tu cliente ahora también tiene los botones Google Calendar y Apple / Outlook, igual que la confirmación.",
+        },
+      },
+      {
+        kind: "fix", audience: ["staff"],
+        text: {
+          nl: "Pas je een prijs aan, dan staan in de mail aan de klant nu ook de agendaknoppen.",
+          en: "When you change a price, the email to your client now has the calendar buttons too.",
+          es: "Cuando cambias un precio, el correo a tu cliente ahora también tiene los botones de calendario.",
+        },
+      },
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "De uitleg onder Herinnering timing klopt nu: de herinnering gaat tot een uur vóór het moment dat je kiest de deur uit.",
+          en: "The explanation under Reminder timing is now correct: the reminder goes out up to an hour before the moment you choose.",
+          es: "La explicación en Momento del recordatorio ahora es correcta: el recordatorio sale hasta una hora antes del momento que eliges.",
+        },
+      },
+    ],
+  },
+  {
     // 30-11-2026: factuur bekijken, bedrag corrigeren en opnieuw versturen
     // (TTNB: "if I put the wrong amount I need to be able to change it and send
     // the invoice again" + een knop om de factuur te bekijken).
