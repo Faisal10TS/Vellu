@@ -71,6 +71,11 @@ const MONITORED = [
   // alerts me". De waakhond draait om 12:00, dus de vorige run is dan 22 uur
   // oud — binnen de 25.
   { name: "send-activation-nudges", schedule: "daily 14:00 UTC", maxAgeHours: 25 },
+  // Voorbije blokkades opruimen (sinds 02-12-2026, pg_cron
+  // past-blocks-cleanup-hourly op :40 → purge_past_blocks_cron): schrijft elk
+  // uur een hartslag, ook als geen salon de schakelaar aan heeft; 'degraded'
+  // als het bij een deel van de salons mislukte (salon-id's in error_message).
+  { name: "past-blocks-cleanup", schedule: "hourly at :40 (pg_cron)", maxAgeHours: 3 },
 ];
 
 // Alleen de planner (pg_cron met x-cron-secret uit de vault, of Vercel's

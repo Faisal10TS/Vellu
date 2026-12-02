@@ -6354,6 +6354,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       booking_policy: "", booking_policy_en: "", booking_policy_es: "", salon_phone: "", salon_instagram: "", salon_email: "", phone_required: false, logo_url: "", cover_image_url: "", discount_codes: [],
       new_clients_paused: false,
       staff_may_set_client_stop: true,
+      auto_delete_past_blocks: false,
       btw_rate: 21,
       locations: [], day_overrides: {}, account_type: user.account_type || "joint",
       min_advance_hours: 0, max_advance_days: 60, cancel_deadline_hours: 0,
@@ -6389,6 +6390,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const staffMaySetSavingRef = useRef(false);
   const [staffModeSaving, setStaffModeSaving] = useState(null);
   const staffModeSavingRef = useRef(false);
+  // Eerdere blokkades / uitzonderingsdagen in één keer verwijderen, en de
+  // schakelaar "Voorbije blokkades automatisch verwijderen" (02-12-2026).
+  // pastPurging = "blocks" | "exceptions" | "" (bezig); de ref vangt een
+  // dubbele tik af.
+  const [pastPurging, setPastPurging] = useState("");
+  const pastPurgingRef = useRef(false);
+  const [autoDeleteSaving, setAutoDeleteSaving] = useState(false);
+  const autoDeleteSavingRef = useRef(false);
+  // prunePastBlocks (verderop) voor de inhaalslag bij terugkeer naar het scherm;
+  // pastBlockedListCountRef = hoeveel eerdere blokkades de lijst nu toont (voor
+  // de vraag bij de schakelaar).
+  const prunePastBlocksRef = useRef(null);
+  const pastBlockedListCountRef = useRef(0);
 
   // iOS Safari: URL bar overlaps content on initial load but collapses once user interacts.
   // We can't force collapse from JS, but we can DETECT whether the URL bar is expanded by
@@ -7209,6 +7223,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           // eigen keuze (open / alleen salonklanten / alleen eigen klanten)
           // zelf zetten? Standaard ja; een oude rij zonder de kolom telt als ja.
           staff_may_set_client_stop: data.staff_may_set_client_stop !== false,
+          // Voorbije blokkades elke nacht automatisch weg (02-12-2026,
+          // pg_cron past-blocks-cleanup-hourly → purge_past_blocks_cron). Standaard uit.
+          auto_delete_past_blocks: data.auto_delete_past_blocks === true,
           birthday_email_enabled: data.birthday_email_enabled || false,
           birthday_email_discount_pct: data.birthday_email_discount_pct ?? null,
           birthday_email_code_prefix: data.birthday_email_code_prefix || "",
@@ -7468,6 +7485,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         d.appointments = added.length ? [...added, ...kept] : kept;
         return d;
       });
+      // Ook voorbije blokkades/uitzonderingsdagen die intussen op de server weg
+      // zijn (opruimronde van de schakelaar, ander apparaat) uit het scherm halen.
+      prunePastBlocksRef.current?.();
     };
     resyncApptsRef.current = resync;
     const onVisible = () => { if (document.visibilityState === "visible") resync(); };
@@ -7661,6 +7681,157 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (onSalonUpdate) onSalonUpdate(updated);
     return updated;
   });
+
+  // Eerdere blokkades (what = "blocks") of uitzonderingsdagen ("exceptions")
+  // in één keer verwijderen via de RPC delete_my_past_blocks (02-12-2026,
+  // TTNB: 85 stuks één voor één). Wat "eerder" is rekent de database uit met
+  // precies de regel van de lijst hieronder (laatste dag van de reeks vóór
+  // vandaag, salontijd; uitzonderingsdag: de datum) en neemt ook oudere rijen
+  // mee die de app niet laadt (alleen 30 dagen terug). Eerst tellen, dan
+  // vragen, dan verwijderen; daarna precies de teruggegeven rijen en
+  // JSON-sleutels uit de staat halen. opts.listCount = wat de lijst toont;
+  // opts.confirm === false slaat tellen en vragen over (de schakelaar vroeg
+  // het al); opts.quiet = geen eigen melding. Geeft het aantal verwijderde
+  // (0 = niets te doen) of false als het mislukte of werd afgebroken.
+  // Voorbije blokkades en uitzonderingsdagen die op de server niet meer
+  // bestaan, uit het scherm halen. Alleen weghalen en alleen vóór vandaag
+  // (salontijd); wekelijkse rijen nooit. Zonder dit bleef een open tabblad ze
+  // na de opruimronde van auto_delete_past_blocks of na verwijderen op een
+  // ander apparaat tonen tot herladen ("Toon eerdere blokkades (12)" terwijl de
+  // knop zei dat er niets meer was). Rijen van de laatste 2 minuten blijven
+  // staan: die kan de ophaalactie nog gemist hebben (net opgeslagen).
+  // Alleen wat hier vooraf als voorbij in beeld stond wordt nagekeken, op id
+  // (in stukken van 100): een rij die op een ander apparaat is verzet of
+  // wekelijks gemaakt bestaat nog en blijft dus staan.
+  const prunePastBlocks = async () => {
+    const ownerId = salonData.owner_id;
+    if (!ownerId) return;
+    const startedAt = Date.now();
+    const today = fmt(salonNow(salonData));
+    // Alleen echte rij-id's (uuid): één tijdelijke id zou de hele query laten
+    // mislukken en dan werd er nooit meer iets nagekeken.
+    const pastRows = [...(salonData.staff_blocks || []), ...(salonData.staff_exceptions || [])]
+      .filter(r => r && typeof r.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r.id)
+        && r.date && r.date < today && r.weekday == null);
+    const pastKeys = Object.keys(salonData.day_overrides || {}).filter(k => k < today);
+    if (!pastRows.length && !pastKeys.length) return;
+    const ids = [...new Set(pastRows.map(r => r.id))];
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    const [rowsResList, profRes] = await Promise.all([
+      Promise.all(chunks.map(c => supabase.from("staff_day_overrides").select("id").eq("owner_id", ownerId).in("id", c))),
+      pastKeys.length
+        ? supabase.from("profiles").select("day_overrides").eq("id", ownerId).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (rowsResList.some(x => x.error || !x.data)) return;
+    let keysOnServer = null; // null = sleutels niet nagekeken
+    if (pastKeys.length) {
+      if (profRes.error || !profRes.data) return;
+      const ov = profRes.data.day_overrides;
+      if (ov !== null && (typeof ov !== "object" || Array.isArray(ov))) return;
+      keysOnServer = ov || {};
+    }
+    const checkedIds = new Set(pastRows.map(r => r.id));
+    const checkedKeys = new Set(pastKeys);
+    const onServer = new Set(rowsResList.flatMap(x => x.data.map(r => r.id)));
+    const recent = (r) => { const ms = Date.parse(r.created_at || ""); return Number.isFinite(ms) && ms > startedAt - 120000; };
+    // Op de HUIDIGE rij nog eens: intussen naar een latere datum verzet = blijft.
+    const gone = (r) => r && checkedIds.has(r.id) && r.date && r.date < today && r.weekday == null && !onServer.has(r.id) && !recent(r);
+    const plan = (d) => ({
+      blocks: (d.staff_blocks || []).filter(r => !gone(r)),
+      exceptions: (d.staff_exceptions || []).filter(r => !gone(r)),
+      keys: keysOnServer ? Object.keys(d.day_overrides || {}).filter(k => checkedKeys.has(k) && k < today && !(k in keysOnServer)) : [],
+    });
+    // Eerst kijken of er iets weg moet: dan geen nieuwe staat (en geen
+    // onSalonUpdate) bij elke terugkeer naar het scherm.
+    const p0 = plan(salonData);
+    if (p0.blocks.length === (salonData.staff_blocks || []).length && p0.exceptions.length === (salonData.staff_exceptions || []).length && !p0.keys.length) return;
+    update(d => {
+      const p = plan(d);
+      d.staff_blocks = p.blocks;
+      d.staff_exceptions = p.exceptions;
+      if (p.keys.length) {
+        const o = { ...(d.day_overrides || {}) };
+        for (const k of p.keys) delete o[k];
+        d.day_overrides = o;
+      }
+      return d;
+    });
+  };
+  prunePastBlocksRef.current = prunePastBlocks;
+
+  const purgePastEntries = async (what, opts = {}) => {
+    // Eén slot voor de knoppen en de schakelaar: twee vragen tegelijk
+    // overschreven elkaar (de eerste bleef dan eeuwig "bezig"). De schakelaar
+    // roept dit zelf aan met fromSwitch.
+    if (pastPurgingRef.current || (autoDeleteSavingRef.current && !opts.fromSwitch)) return false;
+    pastPurgingRef.current = true;
+    setPastPurging(what);
+    const isBlocks = what === "blocks";
+    try {
+      const args = { p_owner: salonData.owner_id, p_what: what };
+      if (opts.confirm !== false) {
+        const { data: dry, error: dryErr } = await supabase.rpc("delete_my_past_blocks", { ...args, p_dry_run: true });
+        if (dryErr || !dry) { if (!opts.quiet) toast.show(t.somethingWrong, "error"); return false; }
+        const n = Number(dry.groups) || 0;
+        if (n === 0) {
+          toast.show(isBlocks
+            ? (lang === "nl" ? "Er zijn geen eerdere blokkades meer" : lang === "es" ? "Ya no hay bloqueos anteriores" : "There are no earlier blocks left")
+            : (lang === "nl" ? "Er zijn geen eerdere uitzonderingsdagen meer" : lang === "es" ? "Ya no hay días excepcionales anteriores" : "There are no earlier exception days left"));
+          // Het scherm kan nog oude tonen (opruimronde, ander apparaat).
+          prunePastBlocks();
+          return 0;
+        }
+        const more = n > (opts.listCount || 0);
+        const one = n === 1, two = n === 2;
+        const msg = isBlocks
+          ? (lang === "nl"
+              ? `${one ? "De eerdere blokkade" : two ? "Beide eerdere blokkades" : `Alle ${n} eerdere blokkades`} verwijderen?${more ? (one ? " Die staat niet meer in deze lijst, omdat hij ouder is." : " Daar zitten ook oudere bij die deze lijst niet meer toont.") : ""} ${one ? "Hij verdwijnt" : "Ze verdwijnen"} ook uit de agenda. Dit kan niet ongedaan worden gemaakt.`
+              : lang === "es"
+              ? `¿Eliminar ${one ? "el bloqueo anterior" : `los ${n} bloqueos anteriores`}?${more ? (one ? " Ya no aparece en esta lista porque es más antiguo." : " Se incluyen otros más antiguos que esta lista ya no muestra.") : ""} ${one ? "También desaparece" : "También desaparecen"} de la agenda. No se puede deshacer.`
+              : `Delete ${one ? "the earlier block" : two ? "both earlier blocks" : `all ${n} earlier blocks`}?${more ? (one ? " It's no longer in this list because it's older." : " This includes older ones this list no longer shows.") : ""} ${one ? "It also disappears" : "They also disappear"} from the calendar. This can't be undone.`)
+          : (lang === "nl"
+              ? `${one ? "De eerdere uitzonderingsdag" : two ? "Beide eerdere uitzonderingsdagen" : `Alle ${n} eerdere uitzonderingsdagen`} verwijderen?${more ? (one ? " Die staat niet meer in deze lijst, omdat hij ouder is." : " Daar zitten ook oudere bij die deze lijst niet meer toont.") : ""} Dit kan niet ongedaan worden gemaakt.`
+              : lang === "es"
+              ? `¿Eliminar ${one ? "el día excepcional anterior" : `los ${n} días excepcionales anteriores`}?${more ? (one ? " Ya no aparece en esta lista porque es más antiguo." : " Se incluyen otros más antiguos que esta lista ya no muestra.") : ""} No se puede deshacer.`
+              : `Delete ${one ? "the earlier exception day" : two ? "both earlier exception days" : `all ${n} earlier exception days`}?${more ? (one ? " It's no longer in this list because it's older." : " This includes older ones this list no longer shows.") : ""} This can't be undone.`);
+        if (!(await showConfirm(msg, {
+          tone: "danger",
+          confirmText: lang === "nl" ? "Verwijderen" : lang === "es" ? "Eliminar" : "Delete",
+          cancelText: lang === "nl" ? "Terug" : lang === "es" ? "Volver" : "Back",
+        }))) return false;
+      }
+      const { data: res, error } = await supabase.rpc("delete_my_past_blocks", { ...args, p_dry_run: false });
+      // quiet: de aanroeper (schakelaar) meldt zelf wat er misging; anders twee
+      // rode meldingen tegelijk, waarvan één klinkt alsof aanzetten mislukte.
+      if (error || !res) { if (!opts.quiet) toast.show(t.somethingWrong, "error"); return false; }
+      const ids = new Set(res.row_ids || []);
+      const keys = res.json_keys || [];
+      update(d => {
+        if (isBlocks) d.staff_blocks = (d.staff_blocks || []).filter(r => !ids.has(r.id));
+        else d.staff_exceptions = (d.staff_exceptions || []).filter(r => !ids.has(r.id));
+        if (keys.length) {
+          const o = { ...(d.day_overrides || {}) };
+          for (const k of keys) delete o[k];
+          d.day_overrides = o;
+        }
+        return d;
+      });
+      // Ook wat intussen elders al weg was (opruimronde, ander apparaat).
+      prunePastBlocks();
+      const g = Number(res.groups) || 0;
+      if (g > 0 && !opts.quiet) {
+        toast.show(isBlocks
+          ? (lang === "nl" ? (g === 1 ? "1 eerdere blokkade verwijderd" : `${g} eerdere blokkades verwijderd`) : lang === "es" ? (g === 1 ? "1 bloqueo anterior eliminado" : `${g} bloqueos anteriores eliminados`) : (g === 1 ? "1 earlier block deleted" : `${g} earlier blocks deleted`))
+          : (lang === "nl" ? (g === 1 ? "1 eerdere uitzonderingsdag verwijderd" : `${g} eerdere uitzonderingsdagen verwijderd`) : lang === "es" ? (g === 1 ? "1 día excepcional anterior eliminado" : `${g} días excepcionales anteriores eliminados`) : (g === 1 ? "1 earlier exception day deleted" : `${g} earlier exception days deleted`)));
+      }
+      return g;
+    } finally {
+      pastPurgingRef.current = false;
+      setPastPurging("");
+    }
+  };
 
   // Terugkeer uit de Google-agenda-koppeling: die stuurt de eigenaar terug met
   // ?google=connected in de URL.
@@ -23022,6 +23193,19 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           : (lang === "nl" ? `Toon eerdere uitzonderingsdagen (${past.length})` : lang === "es" ? `Mostrar días excepcionales anteriores (${past.length})` : `Show earlier exception days (${past.length})`)}
                       </button>
                     )}
+                    {/* Alles in één keer weg (02-12-2026), bovenaan zodat je
+                        niet eerst langs de hele lijst hoeft. */}
+                    {showPastExceptions && past.length > 0 && (
+                      <button type="button" className="btn-ghost" data-delete-past-exceptions
+                        disabled={!!pastPurging || autoDeleteSaving} aria-busy={pastPurging === "exceptions" || undefined}
+                        onClick={() => purgePastEntries("exceptions", { listCount: past.length })}
+                        style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: c.danger, borderColor: `${c.danger}33`, opacity: pastPurging || autoDeleteSaving ? 0.6 : 1 }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+                        {pastPurging === "exceptions"
+                          ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Eliminando…" : "Deleting…")
+                          : (lang === "nl" ? "Verwijder alle eerdere uitzonderingsdagen" : lang === "es" ? "Eliminar todos los días excepcionales anteriores" : "Delete all earlier exception days")}
+                      </button>
+                    )}
                     {showPastExceptions && past.map(x => row(x, true))}
                   </>);
                 })()}
@@ -23079,14 +23263,37 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                             if (error || !row) { toast.show(t.somethingWrong, "error"); return; }
                             const nextOverrides = { ...(salonData.day_overrides || {}) };
                             delete nextOverrides[editingException.date];
-                            await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
+                            // Opslaan stuurt day_overrides niet meer mee (02-12-2026),
+                            // dus deze schrijfactie moet zelf lukken. Mislukt hij, dan
+                            // staat de dag dubbel (rij + oude sleutel): de rij laten
+                            // staan en de oude sleutel lokaal houden, zodat het scherm
+                            // gelijk blijft aan de database.
+                            const { error: ovErr } = await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
+                            if (ovErr) {
+                              update(d => { d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
+                              // Nogmaals Opslaan werkt dan de nieuwe rij bij in plaats
+                              // van er nog een te maken.
+                              setEditingException({ legacy: false, id: row.id, date: row.date });
+                              toast.show(t.somethingWrong, "error");
+                              return;
+                            }
                             update(d => { d.day_overrides = nextOverrides; d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
                           } else {
-                            const { error } = await supabase.from("staff_day_overrides").update({
+                            // .select: is de rij intussen weg (bv. "Verwijder alle
+                            // eerdere uitzonderingsdagen" op een ander apparaat),
+                            // dan werkt de update 0 rijen bij zonder fout. Dan niet
+                            // "bijgewerkt" melden, maar zeggen dat hij weg is.
+                            const { data: saved, error } = await supabase.from("staff_day_overrides").update({
                               staff_id: newException.staff_id || null, date: newException.date,
                               block_time_start: newException.open, block_time_end: newException.close, reason,
-                            }).eq("id", editingException.id).eq("owner_id", salonData.owner_id);
+                            }).eq("id", editingException.id).eq("owner_id", salonData.owner_id).select("id");
                             if (error) { toast.show(t.somethingWrong, "error"); return; }
+                            if (!saved || saved.length === 0) {
+                              update(d => { d.staff_exceptions = (d.staff_exceptions || []).filter(r => r.id !== editingException.id); return d; });
+                              setNewException({ date: "", open: "09:00", close: "17:30", staff_id: "" }); setEditingException(null); setShowExceptionForm(false);
+                              toast.show(lang === "nl" ? "Deze uitzonderingsdag bestaat niet meer. Voeg hem opnieuw toe als je hem nodig hebt." : lang === "es" ? "Este día de excepción ya no existe. Añádelo de nuevo si lo necesitas." : "This exception day no longer exists. Add it again if you need it.", "error");
+                              return;
+                            }
                             update(d => { d.staff_exceptions = (d.staff_exceptions || []).map(r => r.id === editingException.id ? { ...r, staff_id: newException.staff_id || null, date: newException.date, block_time_start: newException.open, block_time_end: newException.close, reason } : r); return d; });
                           }
                           toast.show(lang === "nl" ? "Uitzonderingsdag bijgewerkt" : lang === "es" ? "Día de excepción actualizado" : "Exception day updated");
@@ -23178,6 +23385,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   const todayDs = fmt(salonNow(salonData));
                   const upcoming = all.filter(g => g.dates[g.dates.length - 1] >= todayDs);
                   const past = all.filter(g => g.dates[g.dates.length - 1] < todayDs).reverse();
+                  // Voor de vraag bij de schakelaar hieronder (zelfde kaart).
+                  pastBlockedListCountRef.current = past.length;
                   const row = (g, isPast) => {
                   const v = g.v;
                   const date = g.dates[0];
@@ -23263,6 +23472,17 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         {showPastBlocked
                           ? (lang === "nl" ? "Verberg eerdere blokkades" : lang === "es" ? "Ocultar bloqueos anteriores" : "Hide earlier blocks")
                           : (lang === "nl" ? `Toon eerdere blokkades (${past.length})` : lang === "es" ? `Mostrar bloqueos anteriores (${past.length})` : `Show earlier blocks (${past.length})`)}
+                      </button>
+                    )}
+                    {showPastBlocked && past.length > 0 && (
+                      <button type="button" className="btn-ghost" data-delete-past-blocks
+                        disabled={!!pastPurging || autoDeleteSaving} aria-busy={pastPurging === "blocks" || undefined}
+                        onClick={() => purgePastEntries("blocks", { listCount: past.length })}
+                        style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: c.danger, borderColor: `${c.danger}33`, opacity: pastPurging || autoDeleteSaving ? 0.6 : 1 }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+                        {pastPurging === "blocks"
+                          ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Eliminando…" : "Deleting…")
+                          : (lang === "nl" ? "Verwijder alle eerdere blokkades" : lang === "es" ? "Eliminar todos los bloqueos anteriores" : "Delete all earlier blocks")}
                       </button>
                     )}
                     {showPastBlocked && past.map(g => row(g, true))}
@@ -23440,6 +23660,88 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   <button className="btn-ghost" style={{ width: "100%", marginTop: 8, fontSize: 10, borderStyle: "dashed", borderColor: `${c.danger}33`, color: c.danger }}
                     onClick={() => { setEditingBlocked(null); setNewBlocked({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: "" }); setShowBlockedForm(true); }}>{t.addBlocked}</button>
                 )}
+                {/* Voorbije blokkades automatisch verwijderen (02-12-2026, TTNB).
+                    profiles.auto_delete_past_blocks, standaard uit. Slaat direct
+                    op (staat daarom NIET in updateData van Opslaan). Aanzetten
+                    vraagt eerst, en ruimt meteen op wat er nu al voorbij is; daarna
+                    doet pg_cron past-blocks-cleanup-hourly (:40) de rest, kort na
+                    middernacht salontijd (purge_past_blocks_cron, zelfde regel als
+                    de knop). */}
+                {(() => {
+                  const on = salonData.auto_delete_past_blocks === true;
+                  const busy = autoDeleteSaving || !!pastPurging;
+                  const label = lang === "nl" ? "Voorbije blokkades automatisch verwijderen" : lang === "es" ? "Eliminar automáticamente los bloqueos pasados" : "Delete past blocks automatically";
+                  return (
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 14, paddingTop: 12, borderTop: "1px solid " + c.border }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 500, color: c.text }}>{label}</div>
+                        <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>
+                          {lang === "nl"
+                            ? "Aan: elke nacht gaan blokkades die voorbij zijn vanzelf weg, ook uit de agenda. Uit: ze blijven staan tot je ze zelf verwijdert. Wekelijkse blokkades en blokkades van één behandeling gaan nooit vanzelf weg."
+                            : lang === "es"
+                            ? "Activado: cada noche se eliminan solos los bloqueos que ya pasaron, también de la agenda. Desactivado: se quedan hasta que los elimines tú. Los bloqueos semanales y los de un solo tratamiento nunca se eliminan solos."
+                            : "On: every night, blocks that are over are removed automatically, also from the calendar. Off: they stay until you delete them yourself. Weekly blocks and blocks for a single treatment are never removed automatically."}
+                        </div>
+                      </div>
+                      <button type="button" role="switch" aria-checked={on} aria-label={label}
+                        data-auto-delete-past-blocks={on ? "on" : "off"}
+                        aria-disabled={busy || undefined} aria-busy={autoDeleteSaving || undefined}
+                        onClick={async () => {
+                          if (autoDeleteSavingRef.current || pastPurgingRef.current) return;
+                          autoDeleteSavingRef.current = true;
+                          setAutoDeleteSaving(true);
+                          try {
+                            const next = !on;
+                            if (next) {
+                              // Eerst tellen wat er nu al voorbij is, zodat de vraag
+                              // zegt wat er meteen gebeurt.
+                              const { data: dry, error: dryErr } = await supabase.rpc("delete_my_past_blocks", { p_owner: salonData.owner_id, p_what: "blocks", p_dry_run: true });
+                              if (dryErr || !dry) { toast.show(t.somethingWrong, "error"); return; }
+                              const n = Number(dry.groups) || 0;
+                              // De server telt ook oudere dan de app laadt: zeg dat,
+                              // anders klopt het getal niet met "Toon eerdere (N)".
+                              const more = n > (pastBlockedListCountRef.current || 0);
+                              const msg = lang === "nl"
+                                ? `Blokkades die voorbij zijn, gaan dan elke nacht vanzelf weg, ook uit de agenda. Dat kan niet ongedaan worden gemaakt.${n === 1 ? ` De eerdere blokkade die er nu staat, gaat meteen weg.${more ? " Die staat niet meer in de lijst, omdat hij ouder is." : ""}` : n > 1 ? ` De ${n} eerdere blokkades die er nu staan, gaan meteen weg.${more ? " Daar zitten ook oudere bij die de lijst niet meer toont." : ""}` : ""} Wekelijkse blokkades en blokkades van één behandeling blijven altijd staan.`
+                                : lang === "es"
+                                ? `Los bloqueos que ya pasaron se eliminarán solos cada noche, también de la agenda. No se puede deshacer.${n === 1 ? ` El bloqueo anterior que hay ahora se elimina enseguida.${more ? " Ya no aparece en la lista porque es más antiguo." : ""}` : n > 1 ? ` Los ${n} bloqueos anteriores que hay ahora se eliminan enseguida.${more ? " Se incluyen otros más antiguos que la lista ya no muestra." : ""}` : ""} Los bloqueos semanales y los de un solo tratamiento siempre se quedan.`
+                                : `Blocks that are over will then be removed automatically every night, also from the calendar. This can't be undone.${n === 1 ? ` The earlier block that's there now is removed right away.${more ? " It's no longer in the list because it's older." : ""}` : n > 1 ? ` The ${n} earlier blocks that are there now are removed right away.${more ? " This includes older ones the list no longer shows." : ""}` : ""} Weekly blocks and blocks for a single treatment always stay.`;
+                              if (!(await showConfirm(msg, {
+                                tone: "danger",
+                                confirmText: lang === "nl" ? "Aanzetten" : lang === "es" ? "Activar" : "Turn on",
+                                cancelText: lang === "nl" ? "Terug" : lang === "es" ? "Volver" : "Back",
+                              }))) return;
+                            }
+                            // .select: zonder bijgewerkte rij (RLS, verkeerde id) geen "staat aan".
+                            const { data: saved, error } = await supabase.from("profiles").update({ auto_delete_past_blocks: next }).eq("id", salonData.owner_id).select("id");
+                            if (error || !saved || saved.length === 0) { toast.show(t.somethingWrong, "error"); return; }
+                            update(d => { d.auto_delete_past_blocks = next; return d; });
+                            if (!next) {
+                              toast.show(lang === "nl" ? "Staat uit: blokkades blijven staan tot je ze zelf verwijdert" : lang === "es" ? "Desactivado: los bloqueos se quedan hasta que los elimines" : "Off: blocks stay until you delete them");
+                              return;
+                            }
+                            // fromSwitch: de knoppen wachten zolang de schakelaar bezig
+                            // is (autoDeleteSavingRef), deze aanroep hoort daar zelf bij.
+                            const g = await purgePastEntries("blocks", { confirm: false, quiet: true, fromSwitch: true });
+                            if (g === false) {
+                              // De schakelaar staat wel aan; de opruimronde (elk uur) doet het alsnog.
+                              toast.show(lang === "nl" ? "Staat aan, maar opruimen lukte nu niet. Dat gebeurt later vanzelf alsnog." : lang === "es" ? "Activado, pero ahora no se pudo limpiar. Se hará solo más tarde." : "On, but cleaning up didn't work just now. It will happen automatically later.", "error");
+                            } else {
+                              toast.show(g > 0
+                                ? (lang === "nl" ? `Staat aan. ${g === 1 ? "1 eerdere blokkade" : `${g} eerdere blokkades`} verwijderd.` : lang === "es" ? `Activado. ${g === 1 ? "1 bloqueo anterior eliminado" : `${g} bloqueos anteriores eliminados`}.` : `On. ${g === 1 ? "1 earlier block" : `${g} earlier blocks`} deleted.`)
+                                : (lang === "nl" ? "Staat aan: voorbije blokkades gaan voortaan vanzelf weg" : lang === "es" ? "Activado: los bloqueos pasados se eliminarán solos" : "On: past blocks will be removed automatically"), "success");
+                            }
+                          } finally {
+                            autoDeleteSavingRef.current = false;
+                            setAutoDeleteSaving(false);
+                          }
+                        }}
+                        style={{ width: 36, height: 20, borderRadius: 10, background: on ? accent : c.inputBorder, cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1, position: "relative", transition: "background 0.2s, opacity 0.2s", flexShrink: 0, border: "none", padding: 0, display: "block" }}>
+                        <span style={{ display: "block", width: 16, height: 16, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: on ? 18 : 2, transition: "left 0.2s" }} />
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Google Calendar Sync. Koppelen staat sinds 05-10-2026 uit: de
@@ -25635,7 +25937,12 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   page_font: salonData.page_font || "classic",
                   booking_theme: ["auto", "light", "dark"].includes(salonData.booking_theme) ? salonData.booking_theme : "dark",
                   discount_codes: salonData.discount_codes || [],
-                  day_overrides: salonData.day_overrides || {},
+                  // day_overrides staat hier sinds 02-12-2026 bewust NIET meer
+                  // in: elke wijziging (blokkeren, deblokkeren, uitzonderingsdag)
+                  // schrijft al direct naar profiles. Meesturen liet een oud
+                  // tabblad blokkades terugzetten die intussen verwijderd waren
+                  // (knop "Verwijder alle eerdere blokkades", de opruimronde van
+                  // auto_delete_past_blocks of een ander apparaat). Niet toevoegen.
                   account_type: salonData.account_type || "joint",
                   show_owner_on_booking: !!salonData.show_owner_on_booking,
                   directory_visible: salonData.directory_visible !== false,
@@ -25652,7 +25959,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   // ook direct op. Niet toevoegen. Hetzelfde geldt voor
                   // staff_may_set_client_stop ("Medewerkers mogen dit zelf
                   // instellen", 26-11-2026) en voor staff_members.new_clients_mode
-                  // (Team-tab): ook die slaan direct op.
+                  // (Team-tab): ook die slaan direct op. En voor
+                  // auto_delete_past_blocks ("Voorbije blokkades automatisch
+                  // verwijderen", 02-12-2026).
                   min_advance_hours: salonData.min_advance_hours || 0,
                   max_advance_days: salonData.max_advance_days || 60,
                   cancel_deadline_hours: salonData.cancel_deadline_hours || 0,

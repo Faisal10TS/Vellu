@@ -14,6 +14,32 @@
 
 export const RELEASES = [
   {
+    // 02-12-2026: eerdere blokkades in één keer verwijderen + schakelaar om
+    // voorbije blokkades elke nacht vanzelf te laten verwijderen (TTNB moest
+    // er 85 één voor één weghalen).
+    id: "2026-12-02a",
+    date: "2026-12-02",
+    title: { nl: "Eerdere blokkades in één keer weg", en: "Clear earlier blocks in one go", es: "Elimina los bloqueos anteriores de una vez" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Je hoeft eerdere blokkades niet meer één voor één weg te halen. Tik bij Instellingen → Planning & boekingen op Toon eerdere blokkades en daarna op Verwijder alle eerdere blokkades. Bij de uitzonderingsdagen kan hetzelfde.",
+          en: "You no longer have to remove earlier blocks one by one. In Settings → Schedule & bookings, tap Show earlier blocks and then Delete all earlier blocks. You can do the same for exception days.",
+          es: "Ya no tienes que eliminar los bloqueos anteriores uno por uno. En Ajustes → Horario y reservas, toca Mostrar bloqueos anteriores y luego Eliminar todos los bloqueos anteriores. Con los días excepcionales puedes hacer lo mismo.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Liever helemaal niet meer naar omkijken? Zet daar Voorbije blokkades automatisch verwijderen aan. Dan gaan blokkades die voorbij zijn elke nacht vanzelf weg, ook uit de agenda. Wekelijkse blokkades en blokkades van één behandeling blijven staan. Hij staat uit tot je hem zelf aanzet.",
+          en: "Rather not think about it at all? Turn on Delete past blocks automatically there. Blocks that are over are then removed every night, also from the calendar. Weekly blocks and blocks for a single treatment stay. It stays off until you turn it on.",
+          es: "¿Prefieres olvidarte del tema? Activa ahí Eliminar automáticamente los bloqueos pasados. Así, cada noche se eliminan solos los bloqueos que ya pasaron, también de la agenda. Los bloqueos semanales y los de un solo tratamiento se quedan. Está desactivado hasta que lo actives.",
+        },
+      },
+    ],
+  },
+  {
     // 01-12-2026: tweede herinnering met een eigen aantal uren (salonverzoek:
     // bijvoorbeeld 3 uur van tevoren).
     id: "2026-12-01f",
