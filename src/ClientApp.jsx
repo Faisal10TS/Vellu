@@ -1,7 +1,7 @@
 // NOTE: the PWA install prompt (src/InstallAppPrompt.jsx) is deliberately
 // NOT shown on the customer-facing salon page anymore — clients just use the
 // link; the installable app is for salon owners (see OwnerApp).
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { salonJsonLd, jsonLdText } from "./salonSchema.js";
@@ -277,6 +277,59 @@ function MonthJumpBar({ months, activeKey, onPick, c, accent }) {
   );
 }
 
+// Reviews per medewerker (02-12-2026). public_reviews.staff is [{id, rating}],
+// of null bij een anonieme review, als de salon het uit heeft gezet of als er
+// niemand aan de afspraak hing. Sterren van één teamlid, of null.
+const staffRatingOf = (review, staffId) => {
+  if (!Array.isArray(review?.staff)) return null;
+  const n = Number(review.staff.find(p => p && p.id === staffId)?.rating);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+};
+// Gemiddelde per teamlid pas vanaf 3 reviews: één of twee zeggen weinig en
+// wijzen al snel naar één klant.
+const STAFF_RATING_MIN = 3;
+
+// Eén rij sterren als echte radiogroep (toetsenbord + schermlezer): pijltjes
+// verschuiven de keuze, Home/End springen naar 1/5, Spatie/Enter kiest.
+// Inline SVG i.p.v. het sterteken, dat iOS als emoji kan tekenen. Een eigen
+// component (02-12-2026) zodat elke medewerker op het formulier haar eigen
+// hover- en focusstaat heeft; het label via aria-labelledby.
+function StarPicker({ value, onChange, label, lang, accent, c, size = 26 }) {
+  const labelId = useId();
+  const [hover, setHover] = useState(0);
+  const refs = useRef([]);
+  return (
+    <>
+      <span id={labelId} hidden>{label}</span>
+      <div role="radiogroup" aria-labelledby={labelId} style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+        {[1,2,3,4,5].map(s => {
+          const on = s <= (hover || value);
+          const pick = (n) => { onChange(n); refs.current[n - 1]?.focus(); };
+          return (
+            <button key={s} type="button" role="radio" aria-checked={value === s}
+              aria-label={lang === "nl" ? `${s} ${s === 1 ? "ster" : "sterren"}` : lang === "es" ? `${s} ${s === 1 ? "estrella" : "estrellas"}` : `${s} ${s === 1 ? "star" : "stars"}`}
+              tabIndex={(value || 1) === s ? 0 : -1}
+              ref={el => { refs.current[s - 1] = el; }}
+              onClick={() => onChange(s)}
+              onKeyDown={e => {
+                if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); pick(Math.min(5, s + 1)); }
+                else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); pick(Math.max(1, s - 1)); }
+                else if (e.key === "Home") { e.preventDefault(); pick(1); }
+                else if (e.key === "End") { e.preventDefault(); pick(5); }
+              }}
+              onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(0)}
+              style={{ background: "none", border: "none", padding: 4, margin: 0, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: size + 10, minHeight: size + 10, transition: "transform 0.15s", transform: on ? "scale(1.1)" : "none" }}>
+              <svg width={size} height={size} viewBox="0 0 20 20" fill={on ? accent : c.textMuted} aria-hidden="true">
+                <path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" />
+              </svg>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 // Een review kan alleen worden opgeslagen met de token uit de
 // uitnodigingsmail: die token is het enige bewijs dat deze bezoeker écht de
 // klant van een afgeronde afspraak is. De oude directe insert op `reviews`
@@ -293,7 +346,8 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
   const { colors: c } = useTheme();
   const ink = accentTextOn(accent, c.bg);
   const [rating, setRating] = useState(0);
-  const [hoverRating, setHoverRating] = useState(0);
+  // Sterren per medewerker bij een afspraak met 2+ teamleden: { [staff_id]: 1..5 }.
+  const [staffRatings, setStaffRatings] = useState({});
   const [comment, setComment] = useState("");
   const [anonymous, setAnonymous] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -301,8 +355,9 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
   const [reviewError, setReviewError] = useState("");
   const [reqEmail, setReqEmail] = useState("");
   const [reqState, setReqState] = useState("idle"); // idle | sending | sent | error
-  // Sterren als radiogroep: pijltjestoetsen verplaatsen de focus mee.
-  const starRefs = useRef([]);
+  // Antwoord van review_token_info: null = nog aan het laden, "fallback" = geen
+  // (bruikbaar) antwoord, anders { status, staff }.
+  const [info, setInfo] = useState(null);
 
   const requestLink = async () => {
     const email = reqEmail.trim();
@@ -323,17 +378,56 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
   // formulier dat toch zou falen maar één nette uitleg.
   const staleLink = token === "true";
   const canSubmit = !!token && !staleLink;
+  const usedText = lang === "nl"
+    ? "Je hebt via deze link al een review achtergelaten. Bedankt!"
+    : lang === "es"
+      ? "Ya has dejado una reseña con este enlace. ¡Gracias!"
+      : "You've already left a review with this link. Thank you!";
+
+  // Vooraf vragen of de link nog werkt en wie de klant hielp (02-12-2026), zodat
+  // een gebruikte of verlopen link meteen uitleg krijgt i.p.v. pas na het
+  // invullen. Hooguit 3 seconden wachten: geen of een onbekend antwoord (ook als
+  // de functie er nog niet is) = het gewone formulier met één rij sterren.
+  useEffect(() => {
+    if (!canSubmit) return;
+    let off = false;
+    let timer;
+    setInfo(null);
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); });
+    Promise.race([supabase.rpc("review_token_info", { p_token: token }), timeout])
+      .then(res => {
+        if (off) return;
+        const d = res && !res.error ? res.data : null;
+        if (d && (d.status === "used" || d.status === "expired" || d.status === "invalid")) setInfo({ status: d.status, staff: [] });
+        else if (d && d.status === "ok" && Array.isArray(d.staff)) setInfo({ status: "ok", staff: d.staff.filter(s => s && typeof s.id === "string" && typeof s.name === "string" && s.name.trim()) });
+        else setInfo("fallback");
+      })
+      .catch(() => { if (!off) setInfo("fallback"); })
+      .finally(() => clearTimeout(timer));
+    return () => { off = true; clearTimeout(timer); };
+  }, [token, canSubmit]);
+
+  const tokenStaff = info && info !== "fallback" && info.status === "ok" ? info.staff : [];
+  // 2+ medewerkers: een rij sterren per persoon; het salongetal is het
+  // afgeronde gemiddelde (de server rekent het zelf ook zo uit).
+  const multiStaff = tokenStaff.length >= 2 ? tokenStaff : null;
+  const multiDone = !!multiStaff && multiStaff.every(s => staffRatings[s.id] >= 1);
+  const overallRating = multiStaff
+    ? (multiDone ? Math.round(multiStaff.reduce((sum, s) => sum + staffRatings[s.id], 0) / multiStaff.length) : 0)
+    : rating;
+  const ready = overallRating > 0;
 
   const submit = async () => {
-    if (rating === 0 || submitting || !canSubmit) return;
+    if (!ready || submitting || !canSubmit) return;
     setSubmitting(true);
     setReviewError("");
     try {
       const { error } = await supabase.rpc("submit_review", {
         p_token: token,
-        p_rating: rating,
+        p_rating: overallRating,
         p_comment: comment.trim() || null,
         p_anonymous: anonymous,
+        ...(multiStaff ? { p_staff_ratings: Object.fromEntries(multiStaff.map(s => [s.id, staffRatings[s.id]])) } : {}),
       });
       if (error) {
         // De RPC weigert met een exception waarvan de tekst de code bevat
@@ -342,11 +436,7 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
         // gebruikte link precies het verkeerde advies.
         const code = (error.message || "").toLowerCase();
         if (code.includes("token_used")) {
-          setReviewError(lang === "nl"
-            ? "Je hebt via deze link al een review achtergelaten. Bedankt!"
-            : lang === "es"
-              ? "Ya has dejado una reseña con este enlace. ¡Gracias!"
-              : "You've already left a review with this link. Thank you!");
+          setReviewError(usedText);
         } else if (code.includes("token_expired")) {
           setReviewError(lang === "nl"
             ? "Deze reviewlink is verlopen. Vraag de salon gerust om een nieuwe uitnodiging."
@@ -376,34 +466,38 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
   // Zonder bruikbare token geen sterren: dan is er niets om op te slaan. Een
   // verouderde link krijgt uitleg; zonder link vragen we om het boekingsadres
   // en sturen we de persoonlijke reviewlink toe (zie requestLink).
+  const noteCard = { background: c.bgCard, border: "1px solid " + c.border, borderRadius: 20, padding: 16, textAlign: "center", fontSize: 12.5, color: c.textSub, lineHeight: 1.5 };
+  // Link opvragen: zonder token, en sinds 02-12-2026 ook na een verlopen of
+  // onbekende link (request-review-link geeft een verlopen token opnieuw uit).
+  const renderRequestLink = () => reqState === "sent" ? (
+    <div style={{ color: c.text }}>
+      <div style={{ marginBottom: 8, display: "flex", justifyContent: "center" }}><NavIcon name="mail" size={22} color={ink} /></div>
+      {t.reviewRequestSent}
+    </div>
+  ) : (
+    <>
+      <div style={{ marginBottom: 12 }}>{t.reviewRequestIntro}</div>
+      <input className="input-field" type="email" inputMode="email" autoComplete="email" placeholder={t.reviewRequestEmail}
+        value={reqEmail} onChange={e => { setReqEmail(e.target.value); if (reqState === "error") setReqState("idle"); }}
+        onKeyDown={e => { if (e.key === "Enter") requestLink(); }}
+        style={{ width: "100%", marginBottom: 8, fontSize: 13, textAlign: "center" }} />
+      {reqState === "error" && <div style={{ fontSize: 11, color: "#f87171", marginBottom: 8 }}>{t.reviewRequestFailed}</div>}
+      <button className="btn-ghost" onClick={requestLink} disabled={reqState === "sending" || !reqEmail.trim()}
+        style={{ width: "100%", color: reqEmail.trim() ? ink : undefined, borderColor: reqEmail.trim() ? `${accent}44` : undefined, opacity: reqState === "sending" ? 0.5 : 1 }}>
+        {reqState === "sending" ? "..." : t.reviewRequestSend}
+      </button>
+    </>
+  );
   if (!canSubmit) {
     return (
-      <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 20, padding: 16, textAlign: "center", fontSize: 12.5, color: c.textSub, lineHeight: 1.5 }}>
+      <div style={noteCard}>
         {staleLink ? (
           lang === "nl"
             ? "Deze reviewlink is verouderd en werkt niet meer. Je krijgt na je volgende bezoek een nieuwe uitnodiging per e-mail."
             : lang === "es"
               ? "Este enlace de reseña es antiguo y ya no funciona. Después de tu próxima visita recibirás una nueva invitación por correo."
               : "This review link is out of date and no longer works. You'll get a new invitation by email after your next visit."
-        ) : reqState === "sent" ? (
-          <div style={{ color: c.text }}>
-            <div style={{ marginBottom: 8, display: "flex", justifyContent: "center" }}><NavIcon name="mail" size={22} color={ink} /></div>
-            {t.reviewRequestSent}
-          </div>
-        ) : (
-          <>
-            <div style={{ marginBottom: 12 }}>{t.reviewRequestIntro}</div>
-            <input className="input-field" type="email" inputMode="email" autoComplete="email" placeholder={t.reviewRequestEmail}
-              value={reqEmail} onChange={e => { setReqEmail(e.target.value); if (reqState === "error") setReqState("idle"); }}
-              onKeyDown={e => { if (e.key === "Enter") requestLink(); }}
-              style={{ width: "100%", marginBottom: 8, fontSize: 13, textAlign: "center" }} />
-            {reqState === "error" && <div style={{ fontSize: 11, color: "#f87171", marginBottom: 8 }}>{t.reviewRequestFailed}</div>}
-            <button className="btn-ghost" onClick={requestLink} disabled={reqState === "sending" || !reqEmail.trim()}
-              style={{ width: "100%", color: reqEmail.trim() ? ink : undefined, borderColor: reqEmail.trim() ? `${accent}44` : undefined, opacity: reqState === "sending" ? 0.5 : 1 }}>
-              {reqState === "sending" ? "..." : t.reviewRequestSend}
-            </button>
-          </>
-        )}
+        ) : renderRequestLink()}
       </div>
     );
   }
@@ -416,48 +510,79 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
     );
   }
 
+  // Nog geen antwoord van review_token_info: geen sterren die straks
+  // verspringen naar rijen per medewerker.
+  if (info === null) {
+    return (
+      <div style={{ ...noteCard, color: c.textMuted }} role="status">
+        {lang === "nl" ? "Even laden…" : lang === "es" ? "Cargando…" : "Loading…"}
+      </div>
+    );
+  }
+  if (info !== "fallback" && info.status === "used") {
+    return <div style={{ ...noteCard, color: c.text }}>{usedText}</div>;
+  }
+  if (info !== "fallback" && (info.status === "expired" || info.status === "invalid")) {
+    return (
+      <div style={noteCard}>
+        <div style={{ color: c.text, fontWeight: 500, marginBottom: 8 }}>
+          {info.status === "expired"
+            ? (lang === "nl" ? "Deze reviewlink is verlopen." : lang === "es" ? "Este enlace de reseña ha caducado." : "This review link has expired.")
+            : (lang === "nl" ? "Deze reviewlink werkt niet." : lang === "es" ? "Este enlace de reseña no funciona." : "This review link doesn't work.")}
+        </div>
+        {renderRequestLink()}
+      </div>
+    );
+  }
+
   return (
     <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 20, padding: 16, textAlign: "left" }}>
       <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 10 }}>{t.writeReview}</div>
-      {/* Sterren als echte radiogroep (toetsenbord + schermlezer): pijltjes
-          verschuiven de keuze, Home/End springen naar 1/5, Spatie/Enter kiest.
-          Inline SVG i.p.v. het sterteken, dat iOS als emoji kan tekenen. */}
-      <div role="radiogroup" aria-label={lang === "nl" ? "Beoordeling" : lang === "es" ? "Valoración" : "Rating"} style={{ display: "flex", gap: 2, marginBottom: 12 }}>
-        {[1,2,3,4,5].map(s => {
-          const on = s <= (hoverRating || rating);
-          const pick = (n) => { setRating(n); starRefs.current[n - 1]?.focus(); };
-          return (
-            <button key={s} type="button" role="radio" aria-checked={rating === s}
-              aria-label={lang === "nl" ? `${s} ${s === 1 ? "ster" : "sterren"}` : lang === "es" ? `${s} ${s === 1 ? "estrella" : "estrellas"}` : `${s} ${s === 1 ? "star" : "stars"}`}
-              tabIndex={(rating || 1) === s ? 0 : -1}
-              ref={el => { starRefs.current[s - 1] = el; }}
-              onClick={() => setRating(s)}
-              onKeyDown={e => {
-                if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); pick(Math.min(5, s + 1)); }
-                else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); pick(Math.max(1, s - 1)); }
-                else if (e.key === "Home") { e.preventDefault(); pick(1); }
-                else if (e.key === "End") { e.preventDefault(); pick(5); }
-              }}
-              onMouseEnter={() => setHoverRating(s)} onMouseLeave={() => setHoverRating(0)}
-              style={{ background: "none", border: "none", padding: 4, margin: 0, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 36, minHeight: 36, transition: "transform 0.15s", transform: on ? "scale(1.1)" : "none" }}>
-              <svg width={26} height={26} viewBox="0 0 20 20" fill={on ? accent : c.textMuted} aria-hidden="true">
-                <path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" />
-              </svg>
-            </button>
-          );
-        })}
-      </div>
+      {multiStaff ? (
+        // Eén rij per medewerker: naam links, sterren rechts; op een smal
+        // scherm schuiven de sterren onder de naam.
+        <div style={{ marginBottom: 12 }}>
+          {multiStaff.map(s => (
+            <div key={s.id} data-review-staff-row style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", columnGap: 8, marginBottom: 2 }}>
+              <span style={{ fontSize: 13, fontWeight: 500, color: c.text, flex: "1 1 72px", minWidth: 0, overflowWrap: "anywhere" }}>{s.name}</span>
+              <StarPicker value={staffRatings[s.id] || 0} onChange={n => setStaffRatings(r => ({ ...r, [s.id]: n }))}
+                label={lang === "nl" ? `Beoordeling voor ${s.name}` : lang === "es" ? `Valoración para ${s.name}` : `Rating for ${s.name}`}
+                lang={lang} accent={accent} c={c} size={22} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          {tokenStaff.length === 1 && (
+            <div style={{ fontSize: 13, color: c.text, marginBottom: 4 }}>
+              {lang === "nl" ? `Je afspraak bij ${tokenStaff[0].name}` : lang === "es" ? `Tu cita con ${tokenStaff[0].name}` : `Your appointment with ${tokenStaff[0].name}`}
+            </div>
+          )}
+          <div style={{ marginBottom: 12 }}>
+            <StarPicker value={rating} onChange={setRating}
+              label={lang === "nl" ? "Beoordeling" : lang === "es" ? "Valoración" : "Rating"}
+              lang={lang} accent={accent} c={c} />
+          </div>
+        </>
+      )}
       <textarea className="input-field" placeholder={t.reviewComment} value={comment} maxLength={1000} onChange={e => setComment(e.target.value.slice(0, 1000))}
         style={{ minHeight: 70, resize: "vertical", marginBottom: 10, fontSize: 12 }} />
-      {/* Anoniem: de review blijft aan de afspraak hangen (bewijs van bezoek),
-          maar de naam verschijnt nergens — niet op de pagina, niet bij de salon. */}
+      {/* Anoniem: de review blijft aan de afspraak hangen (bewijs van bezoek).
+          De naam staat dan niet op de pagina en niet in de medewerkers-app, en
+          op de pagina hangt de review aan geen medewerker. De salon heeft de
+          rij zelf wel, dus "niet bij de salon" klopte niet (02-12-2026). */}
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: c.textSub, marginBottom: 12, cursor: "pointer", lineHeight: 1.3 }}>
         <input type="checkbox" checked={anonymous} onChange={e => setAnonymous(e.target.checked)} style={{ accentColor: accent, width: 15, height: 15, margin: 0, flexShrink: 0 }} />
         {t.reviewAnonymous}
       </label>
       {reviewError && <div style={{ fontSize: 11, color: "#f87171", marginBottom: 8, textAlign: "center" }}>{reviewError}</div>}
-      <button className="btn-ghost" style={{ width: "100%", color: rating > 0 ? ink : undefined, borderColor: rating > 0 ? `${accent}44` : undefined, opacity: submitting ? 0.5 : 1 }}
-        onClick={submit} disabled={rating === 0 || submitting}>{submitting ? "..." : t.submitReview}</button>
+      {multiStaff && !multiDone && (
+        <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 8, textAlign: "center" }}>
+          {lang === "nl" ? "Geef iedereen sterren" : lang === "es" ? "Valora a todos" : "Rate everyone"}
+        </div>
+      )}
+      <button className="btn-ghost" style={{ width: "100%", color: ready ? ink : undefined, borderColor: ready ? `${accent}44` : undefined, opacity: submitting ? 0.5 : 1 }}
+        onClick={submit} disabled={!ready || submitting}>{submitting ? "..." : t.submitReview}</button>
     </div>
   );
 }
@@ -1478,6 +1603,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // "Toon alle"-knop — zelfde patroon als de galerij (Faisal, 29-08).
   const [servicesExpanded, setServicesExpanded] = useState(false);
   const [reviewsExpanded, setReviewsExpanded] = useState(false);
+  // Chip boven de reviews (02-12-2026): null = iedereen, anders een staff-id.
+  const [reviewStaffFilter, setReviewStaffFilter] = useState(null);
   const [expandedPolicy, setExpandedPolicy] = useState(false);
   // Share popover — only used on desktop / browsers without navigator.share.
   const [shareOpen, setShareOpen] = useState(false);
@@ -3845,6 +3972,46 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   const avgRating = initialSalon.reviews?.length > 0
     ? (initialSalon.reviews.reduce((s, r) => s + r.rating, 0) / initialSalon.reviews.length).toFixed(1)
     : null;
+  // Cijfer met komma waar dat hoort (nl/es 4,8; en 4.8).
+  const fmtRating = (n) => Number(n).toLocaleString(dateLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // Reviews per medewerker (02-12-2026): alleen bij 2+ actieve teamleden
+  // (initialSalon.staff is al alleen actief). Een id dat niet meer in het team
+  // staat telt niet mee; reviews zonder staff (anoniem, schakelaar uit,
+  // niemand) tellen alleen in het salongetal.
+  const staffReviewsOn = (initialSalon.staff || []).length >= 2;
+  const staffReviewStats = useMemo(() => {
+    const out = {};
+    if (!staffReviewsOn) return out;
+    for (const m of initialSalon.staff) {
+      let sum = 0, count = 0;
+      for (const r of initialSalon.reviews || []) {
+        const n = staffRatingOf(r, m.id);
+        if (n != null) { sum += n; count += 1; }
+      }
+      if (count > 0) out[m.id] = { sum, count, avg: sum / count };
+    }
+    return out;
+  }, [staffReviewsOn, initialSalon.staff, initialSalon.reviews]);
+  // Kleine beoordelingsregel onder de rol (teamkaart, teamvenster, kiezer):
+  // één ster + gemiddelde + (aantal), pas vanaf STAFF_RATING_MIN reviews.
+  // reserve: lege regel van dezelfde hoogte, zodat chips in één rij gelijk blijven.
+  const renderStaffRating = (id, { size = 11, fontSize = 11.5, justify = "flex-start", reserve = false } = {}) => {
+    const st = staffReviewStats[id];
+    const h = Math.round(Math.max(size, fontSize) * 1.3);
+    if (!st || st.count < STAFF_RATING_MIN) return reserve ? <div aria-hidden="true" style={{ height: h, marginTop: 2 }} /> : null;
+    const avg = fmtRating(st.avg);
+    return (
+      <div data-staff-rating role="img"
+        aria-label={lang === "nl" ? `${avg} van 5 sterren, ${st.count} reviews` : lang === "es" ? `${avg} de 5 estrellas, ${st.count} reseñas` : `${avg} out of 5 stars, ${st.count} reviews`}
+        style={{ display: "flex", alignItems: "center", justifyContent: justify, gap: 4, height: h, marginTop: 2, fontSize, color: c.textSub, whiteSpace: "nowrap" }}>
+        <svg width={size} height={size} viewBox="0 0 20 20" fill={accent} aria-hidden="true" style={{ flexShrink: 0 }}>
+          <path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" />
+        </svg>
+        <span aria-hidden="true"><span style={{ fontWeight: 600, color: c.text }}>{avg}</span> ({st.count})</span>
+      </div>
+    );
+  };
+  const staffHasRatingLine = (id) => (staffReviewStats[id]?.count || 0) >= STAFF_RATING_MIN;
   // Gestructureerde gegevens voor Google (punt 7, 12-11-2026): één
   // <script type="application/ld+json"> in de <head> met precies wat de pagina
   // toont: naam, adres, uren (urenkaart), telefoon, prijsbereik (dienstenlijst)
@@ -3893,15 +4060,39 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     el.textContent = salonLd;
     return () => { el.remove(); };
   }, [salonLd, salonLdOn]);
+  // Chips boven de reviews alleen als 2+ teamleden minstens één review aan
+  // hun naam hebben (teamvolgorde). Met een chip gekozen tonen de tegel, de
+  // balken, de sortering en de kaarten háár sterren.
+  const reviewChipStaff = staffReviewsOn ? initialSalon.staff.filter(m => staffReviewStats[m.id]) : [];
+  const reviewStaffId = reviewChipStaff.length >= 2 && reviewChipStaff.some(m => m.id === reviewStaffFilter) ? reviewStaffFilter : null;
+  const shownRatingOf = (r) => (reviewStaffId ? staffRatingOf(r, reviewStaffId) : r.rating);
+  const shownReviews = reviewStaffId
+    ? (initialSalon.reviews || []).filter(r => staffRatingOf(r, reviewStaffId) != null)
+    : (initialSalon.reviews || []);
+  // Eerst op één decimaal, net als avgRating: cijfer en sterren lopen dan gelijk.
+  const shownAvg = reviewStaffId
+    ? Number(staffReviewStats[reviewStaffId].avg.toFixed(1))
+    : (avgRating ? Number(avgRating) : 0);
   const ratingBreakdown = [5, 4, 3, 2, 1].map(r => ({
     stars: r,
-    count: (initialSalon.reviews || []).filter(rv => rv.rating === r).length,
+    count: shownReviews.filter(rv => shownRatingOf(rv) === r).length,
   }));
 
-  const sortedReviews = [...(initialSalon.reviews || [])].sort((a, b) => {
-    if (reviewSort === "rating") return b.rating - a.rating;
+  const sortedReviews = [...shownReviews].sort((a, b) => {
+    if (reviewSort === "rating") return shownRatingOf(b) - shownRatingOf(a);
     return new Date(b.created_at) - new Date(a.created_at);
   });
+  // "bij Esther" / "bij Esther en Lady" op een reviewkaart, in teamvolgorde.
+  const reviewStaffLine = (r) => {
+    if (!staffReviewsOn) return "";
+    const names = initialSalon.staff.filter(m => staffRatingOf(r, m.id) != null).map(m => m.name).filter(Boolean);
+    if (names.length === 0) return "";
+    const last = names[names.length - 1];
+    // Spaans: "y" wordt "e" vóór een i-klank (Esther e Isabel).
+    const and = lang === "nl" ? " en " : lang === "es" ? (/^h?i(?![aeouáéóú])/i.test(last) ? " e " : " y ") : " and ";
+    const list = names.length === 1 ? last : names.slice(0, -1).join(", ") + and + last;
+    return `${lang === "nl" ? "bij" : lang === "es" ? "con" : "with"} ${list}`;
+  };
 
   const getRelativeTime = (dateStr) => {
     const diff = Date.now() - new Date(dateStr).getTime();
@@ -4131,7 +4322,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <svg width={13} height={13} viewBox="0 0 20 20" fill={accent} aria-hidden="true">
                     <path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" />
                   </svg>
-                  <span>{avgRating} · {initialSalon.reviews.length} {t.reviews.toLowerCase()}</span>
+                  <span>{fmtRating(avgRating)} · {initialSalon.reviews.length} {t.reviews.toLowerCase()}</span>
                 </span>
               );
               // Aantal diensten alleen op desktop: op mobiel houdt de regel
@@ -4333,6 +4524,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                             )}
                           </div>
                           {member.role && <div style={{ fontSize: 11.5, color: c.textLabel, marginTop: 2 }}>{member.role}</div>}
+                          {/* Beoordeling per teamlid (02-12-2026). */}
+                          {renderStaffRating(member.id)}
                           {/* Klantenstop per medewerker (26-11-2026). */}
                           {renderKsStaffModeLabel(member, { fontSize: 11 })}
                           {member.bio && (
@@ -4436,19 +4629,43 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     <option value="rating">{t.sortBy}: {t.highestRated}</option>
                   </select>
                 </h2>
-                
+
+                {/* Reviews per teamlid (02-12-2026): Iedereen | Esther | Lady. */}
+                {reviewChipStaff.length >= 2 && (
+                  <div role="group" data-review-staff-chips aria-label={lang === "nl" ? "Reviews per teamlid" : lang === "es" ? "Reseñas por persona del equipo" : "Reviews per team member"}
+                    style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+                    {[{ id: null, name: t.everyone }, ...reviewChipStaff].map(m => {
+                      const on = reviewStaffId === m.id;
+                      return (
+                        <button key={m.id || "all"} type="button" aria-pressed={on}
+                          onClick={() => { setReviewStaffFilter(m.id); setReviewsExpanded(false); }}
+                          style={{
+                            padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontFamily: "inherit",
+                            fontSize: 12, fontWeight: 500, whiteSpace: "nowrap",
+                            background: on ? `${accent}18` : "transparent",
+                            border: `1px solid ${on ? accent : c.border}`,
+                            color: on ? accentText : c.textSub,
+                            transition: "all 0.15s",
+                          }}>
+                          {m.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {/* Beoordelingstegel links, reviewkaarten rechts (15-09, mockup). */}
                 <div className="profile-reviews-grid">
                   <div className="profile-rating-tile" data-rating-tile>
-                    <div className="profile-rating-score">{avgRating}</div>
-                    <StarRow rating={Math.round(parseFloat(avgRating))} size={16} />
-                    <div style={{ fontSize: 12, color: c.textLabel, marginTop: 4 }}>{initialSalon.reviews.length} {t.reviews.toLowerCase()}</div>
+                    <div className="profile-rating-score">{fmtRating(shownAvg)}</div>
+                    <StarRow rating={Math.round(shownAvg)} size={16} />
+                    <div style={{ fontSize: 12, color: c.textLabel, marginTop: 4 }}>{shownReviews.length} {t.reviews.toLowerCase()}</div>
                     <div className="profile-rating-bars">
                       {ratingBreakdown.map(rb => (
                         <div key={rb.stars} className="profile-rating-bar-row">
                           <span style={{ width: 8, textAlign: "right" }}>{rb.stars}</span>
                           <div className="profile-rating-bar-track">
-                            <div className="profile-rating-bar-fill" style={{ width: `${initialSalon.reviews.length > 0 ? (rb.count / initialSalon.reviews.length) * 100 : 0}%` }} />
+                            <div className="profile-rating-bar-fill" style={{ width: `${shownReviews.length > 0 ? (rb.count / shownReviews.length) * 100 : 0}%` }} />
                           </div>
                           <span style={{ width: 18, textAlign: "right" }}>{rb.count}</span>
                         </div>
@@ -4459,6 +4676,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <div className="profile-review-cards">
                     {(reviewsExpanded ? sortedReviews : sortedReviews.slice(0, isMobile ? 4 : 6)).map(review => {
                       const naam = review.anonymous ? t.anonymousClient : (review.client_name?.split(" ")[0] || t.client);
+                      const bij = reviewStaffLine(review);
                       return (
                         <div key={review.id} className="profile-review-card" data-review-card>
                           <div className="profile-review-head">
@@ -4468,9 +4686,13 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                             <div className="profile-review-meta">
                               <div style={{ fontWeight: 600, fontSize: 13, color: review.anonymous ? c.textSub : c.text, fontStyle: review.anonymous ? "italic" : "normal" }}>{naam}</div>
                               <div className="profile-review-stars">
-                                <StarRow rating={review.rating} size={11} />
-                                <span className="profile-review-when" style={{ fontSize: 11, color: c.textMuted }}>· {getRelativeTime(review.created_at)}</span>
+                                <StarRow rating={shownRatingOf(review)} size={11} />
+                                {/* Anoniem: alleen maand + jaar (02-12-2026). De view geeft dan het
+                                    maandbegin (UTC); met de dag erbij kon een teamlid haar anonieme
+                                    review uit de medewerkers-app aan een afspraak koppelen. */}
+                                <span className="profile-review-when" style={{ fontSize: 11, color: c.textMuted }}>· {review.anonymous ? new Date(review.created_at).toLocaleDateString(dateLocale(lang), { month: "long", year: "numeric", timeZone: "UTC" }) : getRelativeTime(review.created_at)}</span>
                               </div>
+                              {bij && <div data-review-staff style={{ fontSize: 11, color: c.textLabel, marginTop: 2 }}>{bij}</div>}
                             </div>
                           </div>
                           {review.comment && <p style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, margin: "8px 0 0" }}>{review.comment}</p>}
@@ -4672,7 +4894,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
               
               {avgRating && (
                 <div className="profile-sidebar-rating">
-                  <span style={{ fontWeight: 600, color: c.text }}>{avgRating}</span>
+                  <span style={{ fontWeight: 600, color: c.text }}>{fmtRating(avgRating)}</span>
                   <StarRow rating={Math.round(parseFloat(avgRating))} size={13} />
                   <span>{initialSalon.reviews.length} {t.reviews.toLowerCase()}</span>
                 </div>
@@ -4787,6 +5009,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 16, color: c.text }}>{m.name}</div>
                     {m.role && <div style={{ fontSize: 12, color: c.textLabel, marginTop: 2 }}>{m.role}</div>}
+                    {/* Beoordeling per teamlid (02-12-2026). */}
+                    {renderStaffRating(m.id, { size: 12, fontSize: 12 })}
                     {/* Klantenstop per medewerker (26-11-2026). */}
                     {renderKsStaffModeLabel(m, { fontSize: 11.5 })}
                   </div>
@@ -4806,10 +5030,13 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         {/* Gallery overlay — zelfde lightbox als in de boekingsflow (GalleryLightbox onderaan) */}
         {gallery && <GalleryLightbox gallery={gallery} setGallery={setGallery} accent={accent} lang={lang} t={t} />}
 
-        {/* Review overlay */}
+        {/* Review overlay. De achtergrond zelf scrolt en margin:auto centreert
+            (02-12-2026): met rijen per medewerker en het toetsenbord open is
+            het venster op een kleine telefoon hoger dan het scherm, en
+            justifyContent:center sneed dan de bovenkant af. */}
         {showReviewForm && (
-          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 250, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }} onClick={() => setShowReviewForm(false)}>
-            <div style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 24, padding: 28, maxWidth: 420, width: "100%" }} onClick={e => e.stopPropagation()}>
+          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 250, display: "flex", flexDirection: "column", overflowY: "auto", overscrollBehavior: "contain", padding: 24 }} onClick={() => setShowReviewForm(false)}>
+            <div style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 24, padding: 28, maxWidth: 420, width: "100%", margin: "auto", flexShrink: 0 }} onClick={e => e.stopPropagation()}>
               <div style={{ textAlign: "center", marginBottom: 20 }}>
                 <div style={{ marginBottom: 12, opacity: 0.5 }}><NavIcon name="star2" size={34} color={c.textMuted} /></div>
                 <div style={{ fontFamily: displayFont, fontSize: 24, fontWeight: 300 }}>
@@ -5542,6 +5769,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                   }}>
                                   <div style={{ fontSize: 12, fontWeight: 500, color: item?.staff?.id === m.id ? accentText : c.text }}>{m.name}</div>
                                   {m.role && <div style={{ fontSize: 10, color: c.textLabel }}>{m.role}</div>}
+                                  {/* Beoordeling per teamlid (02-12-2026); heeft een
+                                      collega er een, dan een lege regel zodat de rij gelijk blijft. */}
+                                  {renderStaffRating(m.id, { size: 9, fontSize: 10, justify: "center", reserve: staffPickable.some(x => staffHasRatingLine(x.id)) })}
                                   {chipPrice != null && Number.isFinite(chipPrice) && (
                                     <div style={{ fontSize: 10, color: item?.staff?.id === m.id ? accentText : c.textSub, fontWeight: 600, marginTop: 2 }}>{fmtPrice(cur, chipPrice)}</div>
                                   )}
@@ -5604,11 +5834,11 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 {/* Reviews */}
                 {initialSalon.reviews?.length > 0 && (
                   <div style={{ marginTop: 24, paddingTop: 20, borderTop: "1px solid " + c.border }}>
-                    <SL>{t.reviews} ({initialSalon.reviews.length}) · {(initialSalon.reviews.reduce((s,r) => s + r.rating, 0) / initialSalon.reviews.length).toFixed(1)} <span style={{ color: accentText }}><FlowGlyph name="star" size={11} /></span></SL>
+                    <SL>{t.reviews} ({initialSalon.reviews.length}) · {fmtRating(avgRating)} <span style={{ color: accentText }}><FlowGlyph name="star" size={11} /></span></SL>
                     {initialSalon.reviews.slice(0, 3).map(r => (
                       <div key={r.id} style={{ marginBottom: 12, paddingBottom: 12, borderBottom: "1px solid " + c.border }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
-                          <span style={{ fontWeight: 500, fontSize: 12 }}>{r.client_name?.split(" ")[0] || (t.client)}</span>
+                          <span style={{ fontWeight: 500, fontSize: 12, fontStyle: r.anonymous ? "italic" : "normal" }}>{r.anonymous ? t.anonymousClient : (r.client_name?.split(" ")[0] || t.client)}</span>
                           <StarRow rating={r.rating} size={12} />
                         </div>
                         {r.comment && <div style={{ fontSize: 11, color: c.textSub, lineHeight: 1.5 }}>{r.comment}</div>}
@@ -6289,6 +6519,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                 <div key={m.id} className={`service-card ${item?.staff?.id === m.id ? "sel" : ""}`} role="radio" tabIndex={0} aria-checked={item?.staff?.id === m.id} style={{ padding: "10px 14px", flex: "0 0 auto", minHeight: 40, display: "flex", flexDirection: "column", justifyContent: "center" }} onClick={() => updateServiceItem(s.id, { staff: m })} onKeyDown={chipKeys(() => updateServiceItem(s.id, { staff: m }))}>
                                   <div style={{ fontSize: 12, fontWeight: 500 }}>{m.name}</div>
                                   {m.role && <div style={{ fontSize: 11, color: c.textLabel }}>{m.role}</div>}
+                                  {/* Beoordeling per teamlid (02-12-2026), zelfde regel als op desktop. */}
+                                  {renderStaffRating(m.id, { size: 10, fontSize: 10.5, reserve: staffPickable.some(x => staffHasRatingLine(x.id)) })}
                                   {chipPrice != null && Number.isFinite(chipPrice) && (
                                     <div style={{ fontSize: 10, color: c.textSub, fontWeight: 600, marginTop: 2 }}>{fmtPrice(cur, chipPrice)}</div>
                                   )}
@@ -6581,11 +6813,11 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   {/* Reviews on mobile step 1 */}
                   {step === 1 && initialSalon.reviews?.length > 0 && (
                     <div style={{ marginTop: 24, paddingTop: 20, borderTop: "1px solid " + c.border }}>
-                      <SL>{t.reviews} ({initialSalon.reviews.length}) · {(initialSalon.reviews.reduce((s,r) => s + r.rating, 0) / initialSalon.reviews.length).toFixed(1)} <span style={{ color: accentText }}><FlowGlyph name="star" size={11} /></span></SL>
+                      <SL>{t.reviews} ({initialSalon.reviews.length}) · {fmtRating(avgRating)} <span style={{ color: accentText }}><FlowGlyph name="star" size={11} /></span></SL>
                       {initialSalon.reviews.slice(0, 3).map(r => (
                         <div key={r.id} style={{ marginBottom: 12, paddingBottom: 12, borderBottom: "1px solid " + c.border }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
-                            <span style={{ fontWeight: 500, fontSize: 12 }}>{r.client_name?.split(" ")[0] || (t.client)}</span>
+                            <span style={{ fontWeight: 500, fontSize: 12, fontStyle: r.anonymous ? "italic" : "normal" }}>{r.anonymous ? t.anonymousClient : (r.client_name?.split(" ")[0] || t.client)}</span>
                             <StarRow rating={r.rating} size={12} />
                           </div>
                           {r.comment && <div style={{ fontSize: 11, color: c.textSub, lineHeight: 1.5 }}>{r.comment}</div>}
@@ -6642,10 +6874,10 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         )}
 
 
-                {/* Review mode overlay (from follow-up email link) */}
+                {/* Review mode overlay (from follow-up email link); scrolt zelf, zie het profiel-venster. */}
         {showReviewForm && (
-          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 250, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }} onClick={() => setShowReviewForm(false)}>
-            <div style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 24, padding: 28, maxWidth: 420, width: "100%" }} onClick={e => e.stopPropagation()}>
+          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 250, display: "flex", flexDirection: "column", overflowY: "auto", overscrollBehavior: "contain", padding: 24 }} onClick={() => setShowReviewForm(false)}>
+            <div style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 24, padding: 28, maxWidth: 420, width: "100%", margin: "auto", flexShrink: 0 }} onClick={e => e.stopPropagation()}>
               <div style={{ textAlign: "center", marginBottom: 20 }}>
                 <div style={{ marginBottom: 12, opacity: 0.5 }}><NavIcon name="star2" size={34} color={c.textMuted} /></div>
                 <div style={{ fontFamily: displayFont, fontSize: 24, fontWeight: 300 }}>

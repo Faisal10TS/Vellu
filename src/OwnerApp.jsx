@@ -1446,6 +1446,24 @@ const apptInvolvesStaff = (a, id) =>
   Object.values(a.staff_assignments || {}).includes(id) ||
   (Array.isArray(a.service_breakdown) && a.service_breakdown.some(b => b.staff_id === id));
 
+// Reviews per medewerker (02-12-2026): de sterren per teamlid komen uit
+// review_staff (mee ingeladen als r.review_staff). Met een medewerker alleen de
+// reviews waarin zij beoordeeld is, met HAAR sterren als rating; zonder
+// medewerker (null) de lijst ongewijzigd, met het salongetal.
+const reviewsOfStaff = (reviews, staffId) => {
+  const list = reviews || [];
+  if (!staffId) return list;
+  const out = [];
+  for (const r of list) {
+    const row = (Array.isArray(r.review_staff) ? r.review_staff : []).find(x => x.staff_id === staffId);
+    if (row) out.push({ ...r, rating: row.rating });
+  }
+  return out;
+};
+// Gemiddelde beoordeling met één decimaal in de schrijfwijze van de taal
+// (nl/es 4,8; en 4.8). toFixed gaf overal een punt.
+const fmtRatingAvg = (avg, lang) => Number(avg).toLocaleString(dateLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 // Laadt het salonlogo als data-URL voor in een PDF. jsPDF kan geen externe URL
 // tekenen — het beeld moet als base64 mee. Geeft {dataUrl, w, h} terug (w/h
 // nodig voor de juiste verhouding), of null als er geen logo is, de vlag uit
@@ -6930,6 +6948,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const INVOICES_FOLD = 6, INVOICES_STEP = 25;
   const [invoicesShown, setInvoicesShown] = useState(INVOICES_FOLD);
   const [analyticsReviewsExpanded, setAnalyticsReviewsExpanded] = useState(false);
+  // Teamlid-filter boven de reviewlijst in Analytics (null = iedereen).
+  const [analyticsReviewsStaff, setAnalyticsReviewsStaff] = useState(null);
   // Multi-service structure: services is an array of {id, service_id,
   // variant_id, staff_id}. The owner can add or remove rows to build a
   // combined booking (nails with X + toes with Y, one client, one row).
@@ -7136,7 +7156,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           // pagina's ophalen (PostgREST stopt anders stil bij 1000 rijen), op
           // een vaste volgorde (datum + id) zodat de pagina's niet schuiven.
           fetchAllRows(() => supabase.from("appointments").select("*").eq("owner_id", data.id).gte("date", loadedWindowFrom()).order("date", { ascending: false }).order("id")),
-          supabase.from("reviews").select("*").eq("owner_id", data.id).order("created_at", { ascending: false }),
+          // Met de sterren per teamlid (review_staff, 02-12-2026).
+          supabase.from("reviews").select("*, review_staff(staff_id, rating)").eq("owner_id", data.id).order("created_at", { ascending: false }),
           supabase.from("staff_members").select("*, staff_services(service_id), staff_service_prices(service_id, variant_id, price)").eq("owner_id", data.id).order("position"),
           supabase.from("service_categories").select("*").eq("owner_id", data.id).order("position"),
           supabase.from("locations").select("*").eq("owner_id", data.id).order("position"),
@@ -7271,6 +7292,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           account_type: data.account_type || "joint",
           show_owner_on_booking: data.show_owner_on_booking || false,
           show_staff_services_on_booking: data.show_staff_services_on_booking !== false,
+          // Beoordeling per teamlid op de boekingspagina; DB-default true.
+          staff_reviews_public: data.staff_reviews_public !== false,
           // Opt-out: visible in the landing-page salon finder unless
           // explicitly switched off (DB default is true).
           directory_visible: data.directory_visible !== false,
@@ -14266,8 +14289,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
               {/* Staff scope — same chips as the agenda. Everything below
                   (today's list, expected revenue, week/month/year KPIs, the
-                  8-week chart and the popular services) follows it so the numbers always match the
-                  appointments shown. */}
+                  rating tile, the 8-week chart and the popular services)
+                  follows it so the numbers always match the appointments
+                  shown. The rating tile then uses her own stars per review
+                  (review_staff, 02-12-2026). */}
               {(salonData.staff || []).length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
                   <div onClick={() => setDashStaff(null)} style={{
@@ -14311,7 +14336,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 const prevWeekRevenue = dashAppts.filter(a => a.status === "completed" && a.date >= prevWeekStartStr && a.date < weekAgoStr).reduce((s, a) => s + dashPrice(a), 0);
                 const monthRevenue = dashAppts.filter(a => a.status === "completed" && a.date >= monthAgoStr && a.date <= todayStr).reduce((s, a) => s + dashPrice(a), 0);
                 const weekChange = prevWeekRevenue > 0 ? Math.round(((weekRevenue - prevWeekRevenue) / prevWeekRevenue) * 100) : 0;
-                const avgRating = salonData.reviews?.length > 0 ? (salonData.reviews.reduce((s, r) => s + r.rating, 0) / salonData.reviews.length).toFixed(1) : "—";
+                // Met een stylist-chip aan: alleen de reviews waarin zij
+                // beoordeeld is, met haar eigen sterren (02-12-2026).
+                const dashReviews = reviewsOfStaff(salonData.reviews, dashStaff);
+                const avgRating = dashReviews.length > 0 ? fmtRatingAvg(dashReviews.reduce((s, r) => s + r.rating, 0) / dashReviews.length, lang) : "—";
 
                 // Daily revenue for sparklines — key by the LOCAL-time date string to match a.date.
                 const revByDay = {};
@@ -14412,8 +14440,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
                 // Rating breakdown for the rating card
                 const ratingDist = [5, 4, 3, 2, 1].map(r => {
-                  const count = (salonData.reviews || []).filter(rv => rv.rating === r).length;
-                  const pct = salonData.reviews?.length > 0 ? (count / salonData.reviews.length) * 100 : 0;
+                  const count = dashReviews.filter(rv => rv.rating === r).length;
+                  const pct = dashReviews.length > 0 ? (count / dashReviews.length) * 100 : 0;
                   return { rating: r, count, pct };
                 });
                 const todayRevenue = todayAppts.reduce((s, a) => s + dashPrice(a), 0);
@@ -14463,9 +14491,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       body: <div style={{ minHeight: 44 }}>{sparkline(monthDaily, accent, { labels: monthLabels })}</div> })}
                     {tile({ key: "year", icon: "calendar", label: isMobile ? (lang === "nl" ? "Dit jaar" : lang === "es" ? "Este año" : "This year") : t.yearlyRevenue, sub: todayStr.slice(0, 4), value: yearRevTile ? `${fmtAmt(cur, yearRevTile.totaal)}` : "…",
                       body: <div style={{ minHeight: 44 }}>{sparkline(yearRevTile ? yearRevTile.perMaand : Array(12).fill(0), accent, { labels: (lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN).map(mn => mn[0].toUpperCase()) })}</div> })}
-                    {tile({ key: "rating", icon: "star2", label: t.avgRating, sub: `${salonData.reviews?.length || 0} ${t.reviews?.toLowerCase?.() || "reviews"}`, valueColor: c.text,
+                    {tile({ key: "rating", icon: "star2", label: t.avgRating, sub: `${dashReviews.length} ${t.reviews?.toLowerCase?.() || "reviews"}`, valueColor: c.text,
                       value: <>{avgRating}<svg width={16} height={16} viewBox="0 0 20 20" fill={accent}><path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" /></svg></>,
-                      body: salonData.reviews?.length > 0 ? (
+                      body: dashReviews.length > 0 ? (
                         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                           {ratingDist.map(r => (
                             <div key={r.rating} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 9, color: c.textMuted }}>
@@ -17751,7 +17779,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {up ? <><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></> : <><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>}
                   </svg>
                 );
-                const avgRating = salonData.reviews?.length > 0 ? (salonData.reviews.reduce((s, r) => s + r.rating, 0) / salonData.reviews.length).toFixed(1) : "—";
+                // Salonbreed (volgt het teamlid-filter van de reviewlijst niet).
+                const avgRating = salonData.reviews?.length > 0 ? fmtRatingAvg(salonData.reviews.reduce((s, r) => s + r.rating, 0) / salonData.reviews.length, lang) : "—";
 
                 // Daily revenue for sparklines — key by the stored a.date string directly.
                 const revByDay = {};
@@ -18143,7 +18172,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     name: s.name, role: s.role || "",
                     total: 0, completed: 0, cancelled: 0, no_show: 0,
                     revenue: 0, unique_clients: new Set(),
+                    ratingSum: 0, ratingCount: 0,
                   };
+                }
+                // Beoordeling per teamlid (02-12-2026): haar eigen sterren uit
+                // review_staff, van reviews uit de laatste 90 dagen (zelfde
+                // label als de rest van dit blok).
+                const reviewsSince = Date.now() - 90 * 24 * 60 * 60 * 1000;
+                for (const rv of salonData.reviews || []) {
+                  if (!(Date.parse(rv.created_at) >= reviewsSince)) continue;
+                  for (const x of (Array.isArray(rv.review_staff) ? rv.review_staff : [])) {
+                    const row = stats[x.staff_id];
+                    if (row) { row.ratingSum += x.rating; row.ratingCount++; }
+                  }
                 }
                 // Alleen afspraken t/m vandaag (label: "Laatste 90 dagen"): een
                 // komende, nog bevestigde afspraak drukte het percentage
@@ -18207,6 +18248,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             <span style={{ color: completionRate >= 85 ? c.success : c.textMuted, display: "inline-flex", alignItems: "center", gap: 4 }}><NavIcon name="check" size={10} color="currentColor" /> {completionRate}% {lang === "nl" ? "voltooid" : lang === "es" ? "completadas" : "done"}</span>
                             <span style={{ color: noShowRate >= 15 ? c.danger : c.textMuted }}>{noShowRate}% {lang === "nl" ? "no-show" : lang === "es" ? "ausencias" : "no-show"}</span>
                             <span>{r.unique_clients.size} {lang === "nl" ? "unieke klanten" : lang === "es" ? "clientes únicos" : "unique clients"}</span>
+                            <span title={t.avgRating} style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+                              <svg width="10" height="10" viewBox="0 0 20 20" fill={r.ratingCount > 0 ? accent : "currentColor"} aria-hidden="true"><path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" /></svg>
+                              {r.ratingCount > 0 ? `${fmtRatingAvg(r.ratingSum / r.ratingCount, lang)} (${r.ratingCount})` : "—"}
+                            </span>
                           </div>
                         </div>
                       );
@@ -18387,11 +18432,58 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
               {/* Reviews */}
               <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 14, padding: 16 }}>
-                <SL>{t.reviews} ({salonData.reviews?.length || 0})</SL>
-                {(!salonData.reviews || salonData.reviews.length === 0) ? (
+                {(() => {
+                  const allReviews = salonData.reviews || [];
+                  const teamList = salonData.staff || [];
+                  // Teamlid-filter (02-12-2026): een chip per teamlid met minstens
+                  // één beoordeling, en pas vanaf twee zulke teamleden. Gefilterd
+                  // toont de lijst HAAR sterren; het kopje haar aantal en gemiddelde.
+                  const ratedIds = new Set(allReviews.flatMap(r => (Array.isArray(r.review_staff) ? r.review_staff : []).map(x => x.staff_id)));
+                  const teamWithReviews = teamList.filter(m => ratedIds.has(m.id));
+                  const showStaffChips = teamWithReviews.length >= 2;
+                  const selStaff = showStaffChips ? (teamWithReviews.find(m => m.id === analyticsReviewsStaff) || null) : null;
+                  const list = reviewsOfStaff(allReviews, selStaff ? selStaff.id : null);
+                  const pickStaff = (id) => { setAnalyticsReviewsStaff(id); setAnalyticsReviewsExpanded(false); };
+                  // "bij Esther" / "bij Esther en Lady" per review, in de volgorde
+                  // van het team; alleen bij 2+ teamleden (anders staat er overal
+                  // dezelfde naam). Verwijderde teamleden vallen weg.
+                  const withLabel = (r) => {
+                    if (teamList.length < 2) return "";
+                    const ids = (Array.isArray(r.review_staff) ? r.review_staff : []).map(x => x.staff_id);
+                    const names = teamList.filter(m => ids.includes(m.id)).map(m => m.name);
+                    if (names.length === 0) return "";
+                    const conj = lang === "nl" ? " en " : lang === "es" ? " y " : " and ";
+                    const joined = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + conj + names[names.length - 1];
+                    return (lang === "nl" ? "bij " : lang === "es" ? "con " : "with ") + joined;
+                  };
+                  return <>
+                <SL>{selStaff ? (
+                  <>{t.reviews} · {selStaff.name} ({list.length}) · {fmtRatingAvg(list.reduce((s, r) => s + r.rating, 0) / list.length, lang)}<svg width="10" height="10" viewBox="0 0 20 20" fill={accent} aria-hidden="true" style={{ marginLeft: 4, verticalAlign: "-1px" }}><path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" /></svg></>
+                ) : <>{t.reviews} ({allReviews.length})</>}</SL>
+                {showStaffChips && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+                    <div onClick={() => pickStaff(null)} style={{
+                      padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600,
+                      letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
+                      background: !selStaff ? accent : "transparent",
+                      color: !selStaff ? c.btnOnDark : c.textSub,
+                      border: `1px solid ${!selStaff ? accent : c.inputBorder}`
+                    }}>{t.everyone}</div>
+                    {teamWithReviews.map(m => (
+                      <div key={m.id} onClick={() => pickStaff(selStaff?.id === m.id ? null : m.id)} style={{
+                        padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600,
+                        letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
+                        background: selStaff?.id === m.id ? accent : "transparent",
+                        color: selStaff?.id === m.id ? c.btnOnDark : c.textSub,
+                        border: `1px solid ${selStaff?.id === m.id ? accent : c.inputBorder}`
+                      }}>{m.name}</div>
+                    ))}
+                  </div>
+                )}
+                {list.length === 0 ? (
                   <div style={{ fontSize: 11, color: c.textMuted, textAlign: "center", padding: "12px 0" }}>{t.noReviews}</div>
                 ) : (() => {
-                  const visible = analyticsReviewsExpanded ? salonData.reviews : salonData.reviews.slice(0, 5);
+                  const visible = analyticsReviewsExpanded ? list : list.slice(0, 5);
                   return <>
                     {visible.map(r => (
                       <div key={r.id} style={{ paddingBottom: 12, marginBottom: 12, borderBottom: "1px solid " + c.border }}>
@@ -18408,16 +18500,18 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           </span>
                         </div>
                         {r.comment && <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>{r.comment}</div>}
-                        <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4 }}>{new Date(r.created_at).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" })}</div>
+                        <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4 }}>{new Date(r.created_at).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" })}{withLabel(r) ? ` · ${withLabel(r)}` : ""}</div>
                       </div>
                     ))}
-                    {salonData.reviews.length > 5 && (
+                    {list.length > 5 && (
                       <div style={{ display: "flex", justifyContent: "center", marginTop: 4 }}>
                         <button className="btn-ghost" onClick={() => setAnalyticsReviewsExpanded(v => !v)} style={{ fontSize: 12, padding: "10px 22px" }}>
-                          {analyticsReviewsExpanded ? t.showLess : `${t.showMore} (${salonData.reviews.length - 5})`}
+                          {analyticsReviewsExpanded ? t.showLess : `${t.showMore} (${list.length - 5})`}
                         </button>
                       </div>
                     )}
+                  </>;
+                })()}
                   </>;
                 })()}
               </div>
@@ -21814,6 +21908,42 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     </div>
                   </div>
                 )}
+                {/* Beoordeling per teamlid op de boekingspagina (02-12-2026,
+                    verzoek van een teamsalon). Alleen weergave: de sterren
+                    blijven per teamlid bewaard en zichtbaar in de app; de view
+                    public_reviews laat ze bij "uit" weg. Telt pas vanaf twee
+                    actieve teamleden (eerder toont de boekingspagina ze niet).
+                    Slaat direct op en staat daarom NIET in Opslaan. */}
+                {(salonData.staff || []).filter(m => m.active !== false).length >= 2 && (
+                  <div data-toggle-staff-reviews style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: 12 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: c.text, marginBottom: 3 }}>
+                        {lang === "nl" ? "Toon beoordeling per teamlid" : lang === "es" ? "Mostrar la valoración de cada miembro" : "Show each team member's rating"}
+                      </div>
+                      <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>
+                        {lang === "nl"
+                          ? "Klanten zien op je boekingspagina de sterren per teamlid. Anonieme reviews koppelen we nooit aan iemand. Jij ziet ze altijd hier in de app, elk teamlid ziet haar eigen beoordelingen, en het salongemiddelde verandert niet."
+                          : lang === "es"
+                          ? "En tu página de reservas, los clientes ven las estrellas de cada miembro del equipo. Nunca vinculamos una reseña anónima a nadie. Tú siempre las ves aquí en la app, cada miembro ve sus propias valoraciones y la media del salón no cambia."
+                          : "On your booking page, clients see the stars for each team member. We never link an anonymous review to anyone. You always see them here in the app, each team member sees her own ratings, and the salon average stays the same."}
+                      </div>
+                    </div>
+                    <div
+                      role="switch" aria-checked={salonData.staff_reviews_public !== false} tabIndex={0}
+                      aria-label={lang === "nl" ? "Toon beoordeling per teamlid" : lang === "es" ? "Mostrar la valoración de cada miembro" : "Show each team member's rating"}
+                      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                      onClick={async () => {
+                        const next = salonData.staff_reviews_public === false;
+                        // Meteen omzetten; lukt het opslaan niet, dan terug en melden.
+                        update(d => { d.staff_reviews_public = next; return d; });
+                        const { error } = await supabase.from("profiles").update({ staff_reviews_public: next }).eq("id", salonData.owner_id);
+                        if (error) { update(d => { d.staff_reviews_public = !next; return d; }); toast.show(t.somethingWrong, "error"); }
+                      }}
+                      style={{ width: 36, height: 20, borderRadius: 10, background: salonData.staff_reviews_public !== false ? accent : c.inputBorder, cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+                      <div style={{ width: 16, height: 16, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: salonData.staff_reviews_public !== false ? 18 : 2, transition: "left 0.2s" }} />
+                    </div>
+                  </div>
+                )}
                 {/* Team-wide agenda visibility. Off by default — turning it on
                     lets every team member see the whole salon's schedule (with
                     a per-stylist filter) instead of only their own clients. A
@@ -21981,11 +22111,19 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   ]);
                   if (alle.error || komend.error) { toast.show(t.somethingWrong, "error"); return; }
                   const n = alle.count || 0, k = komend.count || 0;
-                  const msg = lang === "nl"
+                  // Haar sterren per review (review_staff) gaan via ON DELETE
+                  // CASCADE mee; de reviews zelf en het salongetal blijven.
+                  const nr = reviewsOfStaff(salonData.reviews, m.id).length;
+                  const msg = (lang === "nl"
                     ? `${m.name} definitief verwijderen?` + (n > 0 ? ` Ze staat op ${n} ${n === 1 ? "afspraak" : "afspraken"}${k > 0 ? `, waarvan ${k} nog ${k === 1 ? "komt" : "komen"} (die hebben daarna geen medewerker meer)` : ""}. Die blijven bestaan met haar naam, maar tellen niet meer mee in rapporten per medewerker.` : "") + (m.user_id ? " Haar login geeft daarna geen toegang meer tot je salon." : "")
                     : lang === "es"
                     ? `¿Eliminar a ${m.name} definitivamente?` + (n > 0 ? ` Tiene ${n} ${n === 1 ? "cita" : "citas"}${k > 0 ? `, de las cuales ${k} ${k === 1 ? "está pendiente" : "están pendientes"} (después quedan sin profesional)` : ""}. Se conservan con su nombre, pero ya no cuentan en los informes por profesional.` : "") + (m.user_id ? " Su acceso ya no le dará entrada a tu salón." : "")
-                    : `Delete ${m.name} permanently?` + (n > 0 ? ` She is on ${n} ${n === 1 ? "appointment" : "appointments"}${k > 0 ? `, ${k} of them upcoming (those will no longer have a staff member)` : ""}. They are kept with her name, but no longer count in per-staff reports.` : "") + (m.user_id ? " Her login will no longer give access to your salon." : "");
+                    : `Delete ${m.name} permanently?` + (n > 0 ? ` She is on ${n} ${n === 1 ? "appointment" : "appointments"}${k > 0 ? `, ${k} of them upcoming (those will no longer have a staff member)` : ""}. They are kept with her name, but no longer count in per-staff reports.` : "") + (m.user_id ? " Her login will no longer give access to your salon." : ""))
+                    + (nr > 0 ? (lang === "nl"
+                      ? ` Haar ${nr} ${nr === 1 ? "beoordeling telt" : "beoordelingen tellen"} daarna niet meer mee per teamlid; het salongemiddelde blijft.`
+                      : lang === "es"
+                      ? ` ${nr === 1 ? "Su valoración dejará" : `Sus ${nr} valoraciones dejarán`} de contar por miembro del equipo; la media del salón no cambia.`
+                      : ` Her ${nr} ${nr === 1 ? "review" : "reviews"} will no longer count per team member; the salon average stays the same.`) : "");
                   if (!await showConfirm(msg)) return;
                   // Altijd, ook als n = 0: de telling slaat kassaverkopen over, maar
                   // ook die rijen houden haar staff_id vast (FK).
@@ -21997,7 +22135,13 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   // staff_services, prijzen, uitsluitingen en blokken gaan via ON DELETE CASCADE mee.
                   const { error } = await supabase.from("staff_members").delete().eq("id", m.id).eq("owner_id", salonData.owner_id);
                   if (error) { toast.show(t.somethingWrong, "error"); return; }
-                  update(d => { d.staff = (d.staff || []).filter(s => s.id !== m.id); return d; });
+                  // Ook lokaal haar review_staff-rijen weg (de server deed dat al
+                  // via de cascade), zodat filters en tegels meteen kloppen.
+                  update(d => {
+                    d.staff = (d.staff || []).filter(s => s.id !== m.id);
+                    d.reviews = (d.reviews || []).map(r => Array.isArray(r.review_staff) && r.review_staff.some(x => x.staff_id === m.id) ? { ...r, review_staff: r.review_staff.filter(x => x.staff_id !== m.id) } : r);
+                    return d;
+                  });
                   toast.show(lang === "nl" ? `${m.name} verwijderd` : lang === "es" ? `${m.name} eliminado` : `${m.name} deleted`);
                 };
                 // Klantenstop per medewerker (26-11-2026): per teamlid één keuze
@@ -25961,7 +26105,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   // instellen", 26-11-2026) en voor staff_members.new_clients_mode
                   // (Team-tab): ook die slaan direct op. En voor
                   // auto_delete_past_blocks ("Voorbije blokkades automatisch
-                  // verwijderen", 02-12-2026).
+                  // verwijderen", 02-12-2026) en staff_reviews_public ("Toon
+                  // beoordeling per teamlid", Team-tab, 02-12-2026).
                   min_advance_hours: salonData.min_advance_hours || 0,
                   max_advance_days: salonData.max_advance_days || 60,
                   cancel_deadline_hours: salonData.cancel_deadline_hours || 0,

@@ -14,6 +14,31 @@
 
 export const RELEASES = [
   {
+    // 02-12-2026: reviews per medewerker (verzoek van een teamsalon): sterren
+    // per teamlid, salongetal = gemiddelde; medewerker ziet haar eigen reviews.
+    id: "2026-12-02b",
+    date: "2026-12-02",
+    title: { nl: "Reviews per teamlid", en: "Reviews per team member", es: "Reseñas por miembro del equipo" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Heb je 2 of meer teamleden? Klanten geven nu elk teamlid apart sterren. De beoordeling per teamlid staat op je boekingspagina, op je dashboard (kies een teamlid) en in Analytics. Uitzetten voor je boekingspagina: Instellingen → Team → Toon beoordeling per teamlid.",
+          en: "Do you have 2 or more team members? Clients now give each team member their own stars. The rating per team member shows on your booking page, on your dashboard (pick a team member) and in Analytics. To turn it off for your booking page: Settings → Team → Show each team member's rating.",
+          es: "¿Tienes 2 o más miembros en tu equipo? Ahora los clientes dan estrellas a cada miembro por separado. La valoración de cada miembro aparece en tu página de reservas, en tu panel (elige un miembro) y en Estadísticas. Para quitarla de tu página de reservas: Ajustes → Equipo → Mostrar la valoración de cada miembro.",
+        },
+      },
+      {
+        kind: "new", audience: ["staff"],
+        text: {
+          nl: "Je ziet je eigen beoordelingen nu op je dashboard. Anonieme reviews blijven anoniem.",
+          en: "You can now see your own ratings on your dashboard. Anonymous reviews stay anonymous.",
+          es: "Ahora ves tus propias valoraciones en tu panel. Las reseñas anónimas siguen siendo anónimas.",
+        },
+      },
+    ],
+  },
+  {
     // 02-12-2026: eerdere blokkades in één keer verwijderen + schakelaar om
     // voorbije blokkades elke nacht vanzelf te laten verwijderen (TTNB moest
     // er 85 één voor één weghalen).

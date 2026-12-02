@@ -181,6 +181,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   // Categorieën alleen voor het automatische dienst-icoon (serviceIconKeyOf),
   // zodat de medewerker hetzelfde icoon ziet als de eigenaar en de klant.
   const [svcCategories, setSvcCategories] = useState([]);
+  // Eigen beoordelingen (reviews per medewerker, 02-12-2026): rpc
+  // staff_my_reviews geeft alleen haar eigen sterren, bij een anonieme review
+  // alleen de maand. Open = lijst uitgeklapt, all = meer dan de eerste 5.
+  const [myReviews, setMyReviews] = useState([]);
+  const [myReviewsOpen, setMyReviewsOpen] = useState(false);
+  const [myReviewsAll, setMyReviewsAll] = useState(false);
   // Catalogus voor het aandeel in een gecombineerde boeking: ALLE diensten van
   // de salon (niet alleen de eigen, zoals `services`) plus de teamprijzen. Het
   // deel van de collega moet ook te prijzen zijn, anders is de boeking niet te
@@ -336,7 +342,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         // where this stylist owns only a non-primary service still surface in
         // their own agenda. We filter to "mine" client-side against staff_id,
         // staff_assignments and service_breakdown.
-        const [{ data: apptsAll }, { data: svcs }, { data: manual }, { data: blocks }, { data: staffRows }, { data: myLinks }, { data: svcCats }, { data: teamRows }] = await Promise.all([
+        const [{ data: apptsAll }, { data: svcs }, { data: manual }, { data: blocks }, { data: staffRows }, { data: myLinks }, { data: svcCats }, { data: teamRows }, { data: myRevRows }] = await Promise.all([
           // Server-side gefilterd: staff_list_appointments (SECURITY DEFINER)
           // stript prijs- en contactvelden volgens de owner-toggles vóórdat
           // er iets over de lijn gaat — de UI-gating hieronder is dus geen
@@ -363,6 +369,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           fetchAllRows(() => supabase.from("public_staff_day_overrides").select("*").eq("owner_id", salonProfile.id)
             .or(`date.gte.${windowStartFor(salonProfile)},weekday.not.is.null`).order("id"))
             .then(r => r, () => ({ data: [] })),
+          // Eigen reviews (02-12-2026). Mislukt dit, dan staan er gewoon geen
+          // sterren: het dashboard mag hier nooit op stuklopen.
+          supabase.rpc("staff_my_reviews").then(r => r, () => ({ data: [] })),
         ]);
         if (cancelled) return;
         const isMine = (a) => {
@@ -400,6 +409,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         }));
         setServices(mapped.filter(s => mySvcIds.length === 0 || mySvcIds.includes(s.id)));
         setSvcCategories(svcCats || []);
+        setMyReviews(Array.isArray(myRevRows) ? myRevRows : []);
         // Aandeel-catalogus: alle diensten meteen, de teamprijzen erachteraan
         // (losse vraag; mislukt die, dan rekenen we met de standaardprijzen —
         // de delen worden toch naar rato op het totaal geschaald).
@@ -2012,6 +2022,85 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     {/* De app laadt 90 dagen terug; "Tot nu toe" beloofde meer (S1-15). */}
                     {tile({ key: "total", icon: "star2", label: t.totalEarnings, sub: lang === "nl" ? "Laatste 90 dagen" : lang === "es" ? "Últimos 90 días" : "Last 90 days", value: fmtWhole(totalEarnings), valueColor: c.text, style: isMobile ? { gridColumn: "1 / -1" } : undefined,
                       body: <div style={{ height: 44, display: "flex", alignItems: "flex-end", fontSize: 10, color: c.textMuted }}>{completedAppts.length} {behandelingen}</div> })}
+                  </div>
+                );
+              })()}
+
+              {/* Mijn beoordeling (02-12-2026): haar eigen sterren uit
+                  staff_my_reviews. Buiten showMoney (sterren zijn geen omzet) en
+                  los van de teamchips: hier staat altijd alleen haar eigen
+                  beoordeling. */}
+              {(() => {
+                const STAR = "M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z";
+                const n = myReviews.length;
+                const avg = n > 0 ? myReviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) / n : 0;
+                const avgLabel = n > 0 ? avg.toLocaleString(dateLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—";
+                const countLabel = `${n} ${n === 1 ? L3("beoordeling", "review", "reseña") : L3("beoordelingen", "reviews", "reseñas")}`;
+                // Anoniem: alleen maand + jaar, nooit een dag. De server levert dan
+                // de 1e van de maand; lees jaar en maand uit de tekst zelf, anders
+                // valt hij in een zone ten westen van UTC in de vorige maand.
+                const dateOf = (r) => {
+                  try {
+                    if (r.anonymous) {
+                      const m = /^(\d{4})-(\d{2})/.exec(String(r.created_at || ""));
+                      return m ? new Date(Date.UTC(+m[1], +m[2] - 1, 15)).toLocaleDateString(dateLocale(lang), { month: "long", year: "numeric", timeZone: "UTC" }) : "";
+                    }
+                    return new Date(r.created_at).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short", year: "numeric", timeZone: tzFor(salonProfile) });
+                  } catch { return ""; }
+                };
+                const visible = myReviewsAll ? myReviews : myReviews.slice(0, 5);
+                return (
+                  <div className="vl-card" data-dash-rating style={{ padding: isMobile ? 14 : "16px 18px", marginBottom: isMobile ? 14 : 18 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                      <span className="vl-ico-tile"><NavIcon name="star2" size={15} color="currentColor" /></span>
+                      <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+                        <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel }}>{L3("Mijn beoordeling", "My rating", "Mi valoración")}</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
+                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 24 : 28, fontWeight: 300, color: c.text, lineHeight: 1, display: "flex", alignItems: "center", gap: 6 }}>
+                            {avgLabel}
+                            <svg width={16} height={16} viewBox="0 0 20 20" fill={accent} aria-hidden="true"><path d={STAR} /></svg>
+                          </div>
+                          <div style={{ fontSize: 11, color: c.textMuted }}>{n > 0 ? countLabel : L3("Nog geen beoordelingen", "No reviews yet", "Aún no hay reseñas")}</div>
+                        </div>
+                      </div>
+                      {n > 0 && (
+                        <button type="button" className="btn-ghost" data-my-reviews-toggle aria-expanded={myReviewsOpen} onClick={() => { setMyReviewsOpen(v => !v); setMyReviewsAll(false); }}
+                          style={{ fontSize: 11, padding: "10px 14px", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                          {glyph(myReviewsOpen ? "chevUp" : "chevDown", 12)}
+                          {myReviewsOpen ? L3("Verberg reviews", "Hide reviews", "Ocultar reseñas") : `${L3("Toon reviews", "Show reviews", "Ver reseñas")} (${n})`}
+                        </button>
+                      )}
+                    </div>
+                    {myReviewsOpen && n > 0 && (
+                      <div style={{ marginTop: 14 }}>
+                        {visible.map(r => {
+                          const noName = r.anonymous || !String(r.client_name || "").trim();
+                          return (
+                            <div key={r.id} style={{ padding: "12px 0", borderTop: `1px solid ${c.border}` }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 4 }}>
+                                <span style={{ fontWeight: 500, fontSize: 13, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", ...(noName ? { fontStyle: "italic", color: c.textSub } : {}) }}>{noName ? t.anonymousClient : r.client_name}</span>
+                                <span role="img" aria-label={`${r.rating}/5`} style={{ color: accent, display: "inline-flex", gap: 1, flexShrink: 0 }}>
+                                  {[1, 2, 3, 4, 5].map(i => (
+                                    <svg key={i} width="12" height="12" viewBox="0 0 20 20" fill={i <= r.rating ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true"><path d={STAR} /></svg>
+                                  ))}
+                                </span>
+                              </div>
+                              {r.comment && <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.comment}</div>}
+                              <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4 }}>{dateOf(r)}</div>
+                            </div>
+                          );
+                        })}
+                        {n > 5 && (
+                          <div style={{ display: "flex", justifyContent: "center", paddingTop: 10, borderTop: `1px solid ${c.border}` }}>
+                            <button type="button" className="btn-ghost" onClick={() => setMyReviewsAll(v => !v)}
+                              style={{ fontSize: 11, padding: "10px 18px", display: "flex", alignItems: "center", gap: 8 }}>
+                              {glyph(myReviewsAll ? "chevUp" : "chevDown", 12)}
+                              {myReviewsAll ? L3("Toon minder", "Show less", "Mostrar menos") : L3(`Toon meer (nog ${n - 5})`, `Show more (${n - 5} left)`, `Mostrar más (quedan ${n - 5})`)}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
