@@ -310,7 +310,10 @@ function useConfirm() {
   // niet-destructieve vragen (regiowissel e.d.) zodat er geen "Verwijderen" staat.
   // cancelText geeft de terug-knop een eigen tekst ("Terug"), voor vragen waarin
   // "Annuleren" zelf de actie is (afspraak annuleren).
-  const confirm = (message, opts = {}) => new Promise((resolve) => setState({ message, resolve, tone: opts.tone || "danger", confirmText: opts.confirmText, cancelText: opts.cancelText }));
+  // opts.check (03-12-2026, late annulering): { label, checked } toont een
+  // vinkje onder de vraag. De modal schrijft de keuze terug in hetzelfde object,
+  // dus de aanroeper leest opts.check.checked na een "ja".
+  const confirm = (message, opts = {}) => new Promise((resolve) => setState({ message, resolve, tone: opts.tone || "danger", confirmText: opts.confirmText, cancelText: opts.cancelText, check: opts.check || null }));
   const handleYes = () => { state?.resolve(true); setState(null); };
   const handleNo = () => { state?.resolve(false); setState(null); };
   return { confirmState: state, confirm, handleYes, handleNo };
@@ -320,6 +323,8 @@ function ConfirmModal({ state, onYes, onNo, lang }) {
   const { colors: c } = useTheme();
   const trapRef = useRef(null);
   const t = T[lang];
+  // Het vinkje leest rechtstreeks uit state.check; tick laat de modal opnieuw tekenen.
+  const [, setTick] = useState(0);
   useFocusTrap(trapRef, !!state);
   if (!state) return null;
   // Standaard (en bij oude aanroepen zonder opts) blijft dit de rode verwijder-knop;
@@ -332,6 +337,12 @@ function ConfirmModal({ state, onYes, onNo, lang }) {
     <div role="dialog" aria-modal="true" aria-label={t.confirmation} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(6px)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }} onClick={onNo} onKeyDown={e => e.key === "Escape" && onNo()}>
       <div ref={trapRef} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 20, padding: "28px 24px", maxWidth: 340, width: "100%", textAlign: "center", animation: "scaleIn 0.2s ease" }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 14, fontWeight: 500, color: c.text, marginBottom: 20, lineHeight: 1.5, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>{state.message}</div>
+        {state.check && (
+          <label data-confirm-check style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", margin: "-6px 0 20px", padding: "10px 12px", border: "1px solid " + c.border, borderRadius: 8, cursor: "pointer", fontSize: 13, lineHeight: 1.45, color: c.textSub, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
+            <input type="checkbox" checked={!!state.check.checked} onChange={e => { state.check.checked = e.target.checked; setTick(n => n + 1); }} style={{ marginTop: 2, width: 16, height: 16, flexShrink: 0, accentColor: c.text }} />
+            <span>{state.check.label}</span>
+          </label>
+        )}
         <div style={{ display: "flex", gap: 10 }}>
           <button onClick={onNo} style={{ flex: 1, padding: "12px", borderRadius: 12, border: "1px solid " + c.border, background: "transparent", color: c.textSub, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {state.cancelText || t.cancel}
@@ -503,6 +514,14 @@ async function sendEmails(type, booking) {
     return { success: false, error: e };
   }
 }
+// Foutcode uit het antwoord van send-emails ({error:"already_sent"} enz.).
+// error.context is de ruwe Response; clone() zodat een tweede lezer niet faalt.
+export const emailErrorCodeOf = async (res) => {
+  const ctx = res?.error?.context;
+  if (!ctx || typeof ctx.json !== "function") return "";
+  try { const body = await (typeof ctx.clone === "function" ? ctx.clone() : ctx).json(); return String(body?.error || ""); }
+  catch { return ""; }
+};
 
 // Tijdzone per land — één op één de tabel uit de edge-functies
 // (book-appointment, send-reminders), zodat frontend en server nooit uit elkaar
@@ -974,7 +993,7 @@ function getWhatsAppPaymentMsg(lang, { clientName, salonName, price, paymentLink
 // No-show-vergoeding (16-09): betaalverzoek voor het bedrag dat bij de
 // statuswissel op de afspraak is vastgelegd. Verwijst naar het boekingsbeleid,
 // want dat is de grond waarop de salon dit mag rekenen.
-function getWhatsAppNoShowFeeMsg(lang, { clientName, salonName, amount, pct, paymentLink, iban, ibanHolder, countryCode }) {
+function getWhatsAppNoShowFeeMsg(lang, { clientName, salonName, amount, pct, paymentLink, iban, ibanHolder, countryCode, late, hours }) {
   const firstName = (clientName || "").split(" ")[0] || clientName || "";
   const money = fmtMoney(amount, countryCode);
   const linkWithAmount = getPaymentLinkWithAmount(paymentLink, amount);
@@ -985,6 +1004,13 @@ function getWhatsAppNoShowFeeMsg(lang, { clientName, salonName, amount, pct, pay
       : lang === "es"
       ? `Puedes transferirlo a ${iban}${ibanHolder ? ` (a nombre de ${ibanHolder})` : ""}.`
       : `You can transfer it to ${iban}${ibanHolder ? ` (${ibanHolder})` : ""}.`);
+  // Late annulering (03-12-2026): zelfde verzoek, andere aanleiding.
+  if (late) {
+    const h = Number(hours) || 0;
+    if (lang === "nl") return `Hoi ${firstName},\n\nJe afspraak bij ${salonName} is ${h > 0 ? `minder dan ${h} uur van tevoren` : "kort van tevoren"} afgezegd. Volgens ons boekingsbeleid rekenen we daarvoor ${pct}% van het afspraakbedrag: ${money}.\n\n${payVia}\n\nBedankt voor je begrip.`;
+    if (lang === "es") return `Hola ${firstName}:\n\nTu cita en ${salonName} se canceló ${h > 0 ? `con menos de ${h} horas de antelación` : "con poca antelación"}. Según nuestra política de reservas, cobramos por ello el ${pct}% del importe de la cita: ${money}.\n\n${payVia}\n\nGracias por tu comprensión.`;
+    return `Hi ${firstName},\n\nYour appointment at ${salonName} was cancelled ${h > 0 ? `less than ${h} hours in advance` : "at short notice"}. As stated in our booking policy we charge ${pct}% of the appointment price for this: ${money}.\n\n${payVia}\n\nThank you for your understanding.`;
+  }
   if (lang === "nl") {
     return `Hoi ${firstName},\n\nJe afspraak bij ${salonName} is helaas niet doorgegaan zonder afmelding. Volgens ons boekingsbeleid rekenen we daarvoor ${pct}% van het afspraakbedrag: ${money}.\n\n${payVia}\n\nBedankt voor je begrip.`;
   }
@@ -2760,6 +2786,11 @@ export const paidAmountOf = (a) => {
   return a.paid_at ? (parseFloat(a.service_price || 0) || 0) : 0;
 };
 export const outstandingOf = (a) => Math.round(((parseFloat(a?.service_price || 0) || 0) - paidAmountOf(a)) * 100) / 100;
+// Late annulering (03-12-2026): status cancelled met reden late_cancel; de
+// vergoeding staat dan in late_cancel_fee (trigger), bij een no-show in
+// no_show_fee. feeOfAppt geeft het bedrag voor beide, anders 0.
+export const isLateCancel = (a) => !!a && a.status === "cancelled" && a.cancellation_reason === "late_cancel";
+export const feeOfAppt = (a) => Math.round((parseFloat(a?.status === "no_show" ? a?.no_show_fee : (isLateCancel(a) ? a?.late_cancel_fee : 0)) || 0) * 100) / 100;
 
 // ── Klantenrekening (25-09-2026, My Whims and More: "ora un hende ta paga
 // despues mi por pone den standby? Dus credit?") ─────────────────────────

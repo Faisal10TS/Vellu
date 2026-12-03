@@ -10,7 +10,7 @@ import {
   fmt, parseDate, getDays,
   TIMES, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
   DEFAULT_HOURS, T, Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header, isSaleRow, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, salonLangOf, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf,
-  paidAmountOf, outstandingOf, paymentPatchForPrice, OPEN_PAY_METHODS, getWhatsAppRefundMsg, partPricesOf, partLabelOf, useDashboardScrollbars,
+  paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, getWhatsAppRefundMsg, partPricesOf, partLabelOf, useDashboardScrollbars,
   salonNow, tzFor, localToUtc, fetchAllRows,
   EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate, fmtPrice,
@@ -112,7 +112,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     const r = { ...row };
     if (!showMoney) {
       r.pay_state = payStateOf(row);
-      for (const k of ["service_price", "amount_paid", "cash_received", "discount_amount", "no_show_fee", "tax_snapshot"]) delete r[k];
+      for (const k of ["service_price", "amount_paid", "cash_received", "discount_amount", "no_show_fee", "late_cancel_fee", "tax_snapshot"]) delete r[k];
       const noPrice = (list) => Array.isArray(list) ? list.map(x => { if (!x || typeof x !== "object") return x; const y = { ...x }; delete y.price; return y; }) : list;
       r.products = noPrice(r.products);
       r.service_breakdown = noPrice(r.service_breakdown);
@@ -857,8 +857,38 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
     setAppointments(list => list.map(x => x.id === id ? { ...x, advice_followed: val } : x));
   };
+  // No-show kan pas vanaf de starttijd (klok van de salon), zoals in de
+  // eigenaars-app. Begin = de hele boeking (_baseTime bij een deelblok).
+  const noShowOpenOf = (a) => {
+    const now = salonNow(salonProfile);
+    const today = fmt(now);
+    const clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const start = String(a?._baseTime || a?.time || "").slice(0, 5);
+    return !!a && (a.date < today || (a.date === today && start <= clock));
+  };
   const markNoShow = async (id) => {
     if (processingApptId) return;
+    const cur0 = appointments.find(x => x.id === id);
+    if (!cur0) return;
+    // Sinds de vergoedingsmail (03-12-2026) kan één mis-tik een mail naar de
+    // klant sturen: eerst de starttijd, dan bevestigen (zelfde als de eigenaar).
+    if (!noShowOpenOf(cur0)) {
+      toast.show(L3("No-show kan pas vanaf de starttijd", "No-show is available from the start time", "La ausencia se puede marcar desde la hora de inicio"), "info");
+      return;
+    }
+    const who = cur0.client_name || L3("deze klant", "this client", "este cliente");
+    // Bedrag bekend? Dan alleen als er na een vooruitbetaling nog iets openstaat.
+    // Zonder zicht op bedragen: pay_state "paid" = niets meer te betalen (pct <= 100).
+    const p0 = parseFloat(cur0.service_price) || 0, pct0 = Number(salonProfile.no_show_fee_pct) || 0;
+    const feeDue0 = showMoney ? (p0 > 0 && Math.round(p0 * pct0) / 100 - paidAmountOf(cur0) > 0.005) : cur0.pay_state !== "paid";
+    const mailNote = salonProfile.fee_email_enabled && salonProfile.no_show_fee_enabled && pct0 > 0 && mayMailClient(cur0) && feeDue0
+      ? L3(" De klant krijgt een mail over de no-show-vergoeding.", " The client will get an email about the no-show fee.", " El cliente recibirá un correo sobre el cargo por ausencia.")
+      : "";
+    const vraag = L3(
+      `${who} markeren als niet verschenen (no-show)? Dit telt mee voor de no-show-teller van deze klant en kan niet ongedaan worden gemaakt.`,
+      `Mark ${who} as a no-show? This counts toward this client's no-show total and can't be undone.`,
+      `¿Marcar a ${who} como ausente (no-show)? Cuenta para el total de ausencias de este cliente y no se puede deshacer.`) + mailNote;
+    if (!(await showConfirm(vraag, { tone: "primary", confirmText: "No-show" }))) return;
     setProcessingApptId(id);
     try {
       // Alleen de status wordt gezet: het ophogen van de no-show-teller van de
@@ -872,7 +902,33 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       // Omzet verborgen: ook de vergoeding is een bedrag (de server laat hem dan weg).
       const noShowFee = showMoney ? (fresh?.no_show_fee ?? null) : null;
       setAppointments(a => a.map(x => x.id === id ? {...x, status: "no_show", no_show_fee: noShowFee} : x));
+      // Mail over de vergoeding (03-12-2026): de server beslist of er iets te
+      // betalen is; zonder vergoeding antwoordt hij no_fee_due en gebeurt er niets.
+      if (salonProfile.fee_email_enabled) {
+        const appt = appointments.find(x => x.id === id);
+        if (appt) await staffSendFeeEmail(appt);
+      }
     } finally { setProcessingApptId(null); }
+  };
+  // Mail aan de klant over de no-show- of late-annuleringsvergoeding. Alles
+  // (bedrag, adres, rekening) bepaalt de server; hooguit één keer per afspraak.
+  const staffSendFeeEmail = async (a, { quiet = false } = {}) => {
+    const res = await sendEmails("fee_request", { appointment_id: a.id, lang: a.lang || salonLangOf(salonProfile) });
+    if (res?.success) {
+      setAppointments(list => list.map(x => x.id === a.id ? { ...x, fee_email_sent_at: new Date().toISOString() } : x));
+      if (!quiet) toast.show(L3(`Betaalverzoek gemaild naar ${a.client_name}`, `Payment request emailed to ${a.client_name}`, `Solicitud de pago enviada por correo a ${a.client_name}`));
+      return true;
+    }
+    // Code uit het antwoord (error.context is de ruwe Response). already_sent =
+    // iemand anders was net eerder: de klant heeft de mail, dus geslaagd.
+    const code = await emailErrorCodeOf(res);
+    if (code === "already_sent") {
+      setAppointments(list => list.map(x => x.id === a.id ? { ...x, fee_email_sent_at: x.fee_email_sent_at || new Date().toISOString() } : x));
+      return true;
+    }
+    // no_fee_due / no_client_email / fee_email_off zijn geen fouten om te melden.
+    if (!/^(no_fee_due|no_client_email|fee_email_off)$/.test(code)) console.error("fee_request mail mislukt:", code || res?.error);
+    return false;
   };
   const saveWorkingHours = async () => {
     const { error } = await supabase.from("staff_members").update({ working_hours: whForm }).eq("id", staffMember.id).eq("owner_id", salonProfile.id);
@@ -1277,15 +1333,55 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     // Knop met de echte handeling i.p.v. de standaard "Verwijderen" (S1-23).
     // Terug-knop met eigen tekst: "Annuleren" naast "Afspraak annuleren" was
     // dubbelzinnig (audit S1-04); zelfde teksten als de eigenaars-app.
-    if (!await showConfirm(msg, { tone: "danger", confirmText: L3("Afspraak annuleren", "Cancel appointment", "Cancelar cita"), cancelText: L3("Terug", "Back", "Volver") })) return;
+    // Late annulering (03-12-2026): zelfde vinkje als in de eigenaars-app,
+    // standaard UIT (de salon zegt soms zelf af; een mail is niet terug te halen).
+    // Zonder zicht op omzet is de prijs weggehaald: dan beslist de server
+    // (gratis afspraak = geen vergoeding, en dan gaat de gewone annuleringsmail).
+    const hoursLate = Number(salonProfile.cancel_deadline_hours) || 0;
+    const pctLate = Number(salonProfile.no_show_fee_pct) || 0;
+    const lateOn = !!salonProfile.no_show_fee_enabled && !!salonProfile.late_cancel_fee_enabled && hoursLate > 0 && pctLate > 0;
+    const inWindow = (() => {
+      const start = String(a._baseTime || a.time || "").slice(0, 5) || "00:00";
+      const ms = new Date(`${a.date}T${start}:00`).getTime();
+      return Number.isFinite(ms) && ms - salonNow(salonProfile).getTime() < hoursLate * 3600000;
+    })();
+    const price = parseFloat(a.service_price) || 0;
+    const amt = showMoney && price > 0 ? `, ${fmtAmt(cur, Math.round(price * pctLate) / 100)}` : "";
+    // Mail alleen beloven als hij ook echt kan gaan: e-mailadres bekend, en
+    // (met zicht op bedragen) niet al helemaal gedekt door een vooruitbetaling.
+    const mailNote = !!salonProfile.fee_email_enabled && mayMailClient(a)
+      && (showMoney ? Math.round(price * pctLate) / 100 - paidAmountOf(a) > 0.005 : a.pay_state !== "paid");
+    const check = lateOn && inWindow && (!showMoney || price > 0) ? {
+      checked: false,
+      label: L3(
+        `Late annulering (minder dan ${hoursLate} uur van tevoren): ${pctLate}% vergoeding${amt}${mailNote ? ". De klant krijgt een mail met het bedrag." : ""}`,
+        `Late cancellation (less than ${hoursLate} hours in advance): ${pctLate}% fee${amt}${mailNote ? ". The client gets an email with the amount." : ""}`,
+        `Cancelación tardía (menos de ${hoursLate} horas antes): cargo del ${pctLate}%${amt}${mailNote ? ". El cliente recibe un correo con el importe." : ""}`),
+    } : null;
+    if (!await showConfirm(msg, { tone: "danger", confirmText: L3("Afspraak annuleren", "Cancel appointment", "Cancelar cita"), cancelText: L3("Terug", "Back", "Volver"), check })) return;
+    const late = !!check?.checked;
     setProcessingApptId(id);
     try {
-      const { error } = await staffUpdate(id, { status: "cancelled" });
+      const { row: fresh, error } = await staffUpdate(id, late ? { status: "cancelled", cancellation_reason: "late_cancel" } : { status: "cancelled" });
+      if (error && /already_cancelled/.test(String(error.message || ""))) {
+        // De klant (of iemand anders) had al geannuleerd; dit scherm liep achter.
+        setAppointments(list => list.map(x => x.id === id ? { ...x, status: "cancelled" } : x));
+        toast.show(L3("Deze afspraak was al geannuleerd", "This appointment was already cancelled", "Esta cita ya estaba cancelada"), "info");
+        return;
+      }
+      if (error && /status_changed/.test(String(error.message || ""))) {
+        toast.show(L3("Deze afspraak is intussen gewijzigd. Ververs de pagina.", "This appointment has changed in the meantime. Please refresh the page.", "Esta cita ha cambiado mientras tanto. Recarga la página."), "info");
+        return;
+      }
       if (error) { toast.show(lang === "nl" ? "Annuleren mislukt" : lang === "es" ? "No se pudo cancelar" : "Cancel failed", "error"); return; }
-      setAppointments(list => list.map(x => x.id === id ? {...x, status: "cancelled"} : x));
+      const lateFee = late && showMoney ? (fresh?.late_cancel_fee ?? null) : null;
+      setAppointments(list => list.map(x => x.id === id ? {...x, status: "cancelled", ...(late ? { cancellation_reason: "late_cancel", late_cancel_fee: lateFee } : {})} : x));
+      // Late annulering + mail aan: alleen de vergoedingsmail (de server weet of
+      // er een vergoeding is, ook als deze medewerker geen bedragen ziet).
+      const feeMailed = late && salonProfile.fee_email_enabled ? await staffSendFeeEmail(a, { quiet: true }) : false;
       // Bericht in de taal van de KLANT; de salon zegt af, niet de klant.
       // send-emails zoekt ontvanger en huisstijl zelf op via appointment_id.
-      if (mayMailClient(a)) {
+      if (mayMailClient(a) && !feeMailed) {
         const mail = await sendEmails("booking_cancelled", {
           appointment_id: a.id,
           client_name: a.client_name,
@@ -1528,9 +1624,15 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         <div style={{ textAlign: "right", flexShrink: 0, marginLeft: 8 }}>
           <span className={`badge badge-${a.status}`}>{statusLabelOf(a.status)}</span>
           {/* No-show-vergoeding: bij de statuswissel door de database vastgelegd. */}
-          {showMoney && a.status === "no_show" && parseFloat(a.no_show_fee) > 0 && (
+          {/* Late annulering (03-12-2026): zelfde regel, met late_cancel_fee. */}
+          {showMoney && (a.status === "no_show" || isLateCancel(a)) && feeOfAppt(a) > 0 && (
             <div data-no-show-fee style={{ fontSize: 10, color: c.danger, marginTop: 3 }}>
-              {lang === "nl" ? "vergoeding" : lang === "es" ? "tarifa" : "fee"} {fmtAmt(cur, parseFloat(a.no_show_fee))}
+              {isLateCancel(a) ? L3("late annulering", "late cancellation", "cancelación tardía") + " · " : ""}{lang === "nl" ? "vergoeding" : lang === "es" ? "tarifa" : "fee"} {fmtAmt(cur, feeOfAppt(a))}
+            </div>
+          )}
+          {a.fee_email_sent_at && (a.status === "no_show" || isLateCancel(a)) && (
+            <div data-fee-mail-sent style={{ fontSize: 10, color: c.textSub, marginTop: 2 }}>
+              {L3("betaalverzoek gemaild", "payment request emailed", "solicitud de pago enviada")}
             </div>
           )}
           {/* Gecombineerde boeking met een collega: JOUW bedrag groot (dat
@@ -1634,7 +1736,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   title={lang === "nl" ? "Prijs aanpassen (bv. andere behandeling)" : lang === "es" ? "Ajustar el precio (p. ej. otro tratamiento)" : "Adjust the price (e.g. a different treatment)"}
                   onClick={() => { setPriceInput(String(parseFloat(a.service_price || 0) || 0)); setPriceFor(v => v === a.id ? null : a.id); }}>{lang === "nl" ? "Prijs" : lang === "es" ? "Precio" : "Price"}</button>
               )}
-              <button className="btn-ghost" style={{ ...cel, color: c.danger, borderColor: `${c.danger}33` }} disabled={dis} onClick={() => markNoShow(a.id)}>{processingApptId === a.id ? "..." : "No-show"}</button>
+              <button className="btn-ghost" style={{ ...cel, color: c.danger, borderColor: `${c.danger}33`, ...(noShowOpenOf(a) ? {} : { opacity: 0.4 }) }} disabled={dis} aria-disabled={!noShowOpenOf(a) || undefined} onClick={() => markNoShow(a.id)}>{processingApptId === a.id ? "..." : "No-show"}</button>
               <button className="btn-ghost" style={{ ...cel, color: c.danger, borderColor: `${c.danger}33` }} disabled={dis} onClick={() => cancelAppt(a.id)}>{lang === "nl" ? "Annuleer" : lang === "es" ? "Cancelar" : "Cancel"}</button>
             </div>
             <div data-appt-tools style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>

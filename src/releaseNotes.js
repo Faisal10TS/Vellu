@@ -14,6 +14,39 @@
 
 export const RELEASES = [
   {
+    // 03-12-2026: late annulering + mail over de vergoeding (verzoek van een
+    // salon): zelfde percentage als de no-show-vergoeding; Vellu int niets.
+    id: "2026-12-03b",
+    date: "2026-12-03",
+    title: { nl: "Vergoeding bij late annulering", en: "Late cancellation fee", es: "Cargo por cancelación tardía" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Heb je een no-show-vergoeding? Zet in Instellingen \"Ook bij late annulering\" aan. Zegt een klant binnen je annuleringstermijn af, dan vink je bij Annuleer \"Late annulering\" aan en komt hetzelfde percentage op de afspraakkaart. Klanten zien het bij het boeken.",
+          en: "Do you use a no-show fee? In Settings, turn on \"Also for late cancellations\". When a client cancels within your cancellation period, tick \"Late cancellation\" when you cancel and the same percentage appears on the appointment card. Clients see it when booking.",
+          es: "¿Usas una tarifa por ausencia? En Ajustes, activa \"También en cancelaciones tardías\". Si un cliente cancela dentro de tu plazo de cancelación, marca \"Cancelación tardía\" al cancelar y el mismo porcentaje aparece en la tarjeta de la cita. Los clientes lo ven al reservar.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Nieuw, ook in Instellingen: \"Mail de klant over de vergoeding\". Bij een no-show of late annulering krijgt de klant dan meteen een mail met het bedrag en je betaallink of IBAN. Vellu int niets zelf.",
+          en: "Also new in Settings: \"Email the client about the fee\". After a no-show or late cancellation the client immediately gets an email with the amount and your payment link or IBAN. Vellu does not collect anything itself.",
+          es: "También nuevo en Ajustes: \"Enviar al cliente un correo sobre el cargo\". Tras una ausencia o cancelación tardía, el cliente recibe enseguida un correo con el importe y tu enlace de pago o IBAN. Vellu no cobra nada por sí mismo.",
+        },
+      },
+      {
+        kind: "new", audience: ["staff"],
+        text: {
+          nl: "Zeg je een afspraak af binnen de annuleringstermijn van de salon? Dan kun je hem als late annulering markeren.",
+          en: "Cancelling an appointment within the salon's cancellation period? You can now mark it as a late cancellation.",
+          es: "¿Cancelas una cita dentro del plazo de cancelación del salón? Ahora puedes marcarla como cancelación tardía.",
+        },
+      },
+    ],
+  },
+  {
     // 02-12-2026: reviews per medewerker (verzoek van een teamsalon): sterren
     // per teamlid, salongetal = gemiddelde; medewerker ziet haar eigen reviews.
     id: "2026-12-02b",

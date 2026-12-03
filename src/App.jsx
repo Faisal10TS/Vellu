@@ -950,6 +950,9 @@ function SalonRoute({ lang, setLang }) {
         prepay_enabled: !!data.prepay_enabled,
         // No-show-vergoeding: de view geeft 0 zolang de salon het uit heeft staan.
         no_show_fee_pct: parseInt(data.no_show_fee_pct) || 0,
+        // Late annulering (03-12-2026): zelfde percentage, alleen > 0 als de
+        // salon het aanzet en een annuleertermijn heeft (de view beslist).
+        late_cancel_fee_pct: parseInt(data.late_cancel_fee_pct) || 0,
         break_minutes: data.break_minutes || 0,
         logo_url: data.logo_url || "",
         cover_image_url: data.cover_image_url || "",

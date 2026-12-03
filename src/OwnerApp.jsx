@@ -20,7 +20,7 @@ import {
   DEFAULT_HOURS, T, Layout, NavIcon, ServiceIcon, ServiceIconPicker, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable,
   PAGE_FONTS, getPageFont, ensurePageFontLoaded, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, TAX_REGIONS_BY_COUNTRY, taxRuleFor, currencyForCountry, COUNTRIES, salonLangOf, isSaleRow,
   AT, AT_COLORS, AtelierSkin, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf, staffScopedRow, partLabelOf,
-  paidAmountOf, outstandingOf, paymentPatchForPrice, OPEN_PAY_METHODS, isOpenReceivable, receivableKeyOf, ageLabel, getWhatsAppRefundMsg, getWhatsAppNoShowFeeMsg, waDigits, partPricesOf,
+  paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, isOpenReceivable, receivableKeyOf, ageLabel, getWhatsAppRefundMsg, getWhatsAppNoShowFeeMsg, waDigits, partPricesOf,
   useReferralPromo, rewardLabel, promoEndLabel, useDashboardScrollbars, fetchAllRows,
   RESERVED_SLUGS, salonNow, tzFor, localToUtc, US_TIMEZONES, guessUsTimezone,
   EmailTypoHint,
@@ -6384,6 +6384,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       auto_block_no_show_threshold: 0,
       no_show_fee_enabled: false,
       no_show_fee_pct: 20,
+      late_cancel_fee_enabled: false,
+      fee_email_enabled: false,
       client_no_shows: {},
       referral_code: "",
       referral_credit_days: 0,
@@ -6451,6 +6453,73 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     : l === "es"
     ? `No presentarse sin cancelar (no-show): cobramos el ${pct}% del importe de la cita.`
     : `No-show without cancelling: we charge ${pct}% of the appointment price.`;
+  // Late annulering (03-12-2026, verzoek van Eydy): noemt het beleid een
+  // vergoeding bij annuleren? De Vellu-zin, of eigen woorden met annuleren en
+  // een percentage in dezelfde zin.
+  const policyMentionsLateCancel = () => {
+    const all = `${salonData.booking_policy || ""}\n${salonData.booking_policy_en || ""}\n${salonData.booking_policy_es || ""}`;
+    // "Zonder afmelding / without cancelling / sin cancelar" telt niet als
+    // annuleren: dat staat in de no-show-zin (ook in een DeepL-vertaling zonder
+    // "no-show"), die zegt niets over laat annuleren. Eigen zinnen als "no-show
+    // of annulering binnen 24 uur: 50%" tellen wél.
+    // Tussenwoord alleen uit een vaste lijst: "zonder kosten annuleren" betekent
+    // juist gratis annuleren en moet blijven tellen.
+    const NEG = /\b(?:without|sin|zonder)\s+(?:(?:te|to|prior|previous|having|haber|previa|previo|eerst|first)\s+)?(?:cancel|annul|afmeld)\w*/gi;
+    return String(all).split(/\n|[.!?;](?:\s+|$)/).some(z => { const r = z.replace(NEG, ""); return /(annul|cancel)/i.test(r) && /\d\s?%/.test(r); });
+  };
+  const addLateCancelToPolicy = (pct, hours) => update(d => {
+    const nl = (d.booking_policy || "").trim(), en = (d.booking_policy_en || "").trim(), es = (d.booking_policy_es || "").trim();
+    if (!nl.includes(lateCancelSentence(pct, "nl", hours))) d.booking_policy = (nl ? nl + "\n" : "") + lateCancelSentence(pct, "nl", hours);
+    if (!en.includes(lateCancelSentence(pct, "en", hours))) d.booking_policy_en = (en ? en + "\n" : "") + lateCancelSentence(pct, "en", hours);
+    if (es && !es.includes(lateCancelSentence(pct, "es", hours))) d.booking_policy_es = es + "\n" + lateCancelSentence(pct, "es", hours);
+    return d;
+  });
+  // Valt deze afspraak binnen de annuleringstermijn van de salon (of is hij al
+  // begonnen)? Zelfde klok als de no-show-knop (salonNow = wandklok van de salon).
+  const inLateCancelWindow = (a) => {
+    const hours = Number(salonData.cancel_deadline_hours) || 0;
+    if (hours <= 0 || !a?.date) return false;
+    const start = String(a._baseTime || a.time || "").slice(0, 5) || "00:00";
+    const startMs = new Date(`${a.date}T${start}:00`).getTime();
+    if (!Number.isFinite(startMs)) return false;
+    return startMs - salonNow(salonData).getTime() < hours * 3600000;
+  };
+  const lateCancelOn = () => !!salonData.no_show_fee_enabled && !!salonData.late_cancel_fee_enabled && (Number(salonData.cancel_deadline_hours) || 0) > 0 && (Number(salonData.no_show_fee_pct) || 0) > 0;
+  // Mail aan de klant over de vergoeding (no-show of late annulering). De server
+  // bepaalt bedrag, klant en betaalgegevens uit de database en stuurt per afspraak
+  // hooguit één keer (fee_email_sent_at). quiet = geen melding bij succes.
+  const sendFeeEmail = async (a, { quiet = false } = {}) => {
+    const res = await sendEmails("fee_request", { appointment_id: a.id, lang: a.lang || salonLangOf(salonData) });
+    if (res?.success) {
+      const patch = { fee_email_sent_at: new Date().toISOString() };
+      patchApptLocal(a.id, patch);
+      if (!quiet) toast.show(lang === "nl" ? `Betaalverzoek gemaild naar ${a.client_name}` : lang === "es" ? `Solicitud de pago enviada por correo a ${a.client_name}` : `Payment request emailed to ${a.client_name}`);
+      return true;
+    }
+    const code = await emailErrorCodeOf(res);
+    if (code === "already_sent") {
+      // Iemand anders (medewerker, ander apparaat) was net eerder: de klant
+      // heeft de mail. Geen rode melding, en de kaart laat het meteen zien.
+      patchApptLocal(a.id, { fee_email_sent_at: new Date().toISOString() });
+      if (!quiet) toast.show(lang === "nl" ? "Het betaalverzoek was al gemaild" : lang === "es" ? "La solicitud de pago ya se había enviado" : "The payment request was already emailed");
+      return true;
+    }
+    if (code === "fee_email_off") {
+      // Schakelaar wel aan op het scherm, maar nog niet opgeslagen.
+      toast.show(lang === "nl" ? "De mail over de vergoeding staat nog uit in je opgeslagen instellingen. Druk eerst op Opslaan." : lang === "es" ? "El correo sobre el cargo sigue desactivado en tus ajustes guardados. Pulsa primero Guardar." : "The fee email is still off in your saved settings. Press Save first.", "error");
+      return false;
+    }
+    if (code === "no_fee_due" || code === "no_client_email") {
+      if (!quiet) toast.show(code === "no_fee_due"
+        ? (lang === "nl" ? "Er staat geen vergoeding open voor deze afspraak" : lang === "es" ? "No hay ningún cargo pendiente para esta cita" : "There is no fee due for this appointment")
+        : (lang === "nl" ? "Deze klant heeft geen geldig e-mailadres" : lang === "es" ? "Este cliente no tiene un correo válido" : "This client has no valid email address"));
+      return false;
+    }
+    console.error("fee_request mail mislukt:", code || res?.error);
+    toast.show(lang === "nl" ? "De mail over de vergoeding kon niet worden verstuurd" : lang === "es" ? "No se pudo enviar el correo sobre el cargo" : "The fee email could not be sent", "error");
+    return false;
+  };
+  const mayMailFee = (a) => !!salonData.fee_email_enabled && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(a?.client_email || "").trim());
   // Alleen of het beleid no-shows noemt (in eigen woorden mag ook — "Staat al
   // in mijn beleid"); niet de exacte zin of het percentage.
   const policyMentionsNoShowFee = () => /no[- ]?show/i.test(`${salonData.booking_policy || ""}\n${salonData.booking_policy_en || ""}\n${salonData.booking_policy_es || ""}`);
@@ -7222,6 +7291,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           prepay_term_hours: data.prepay_term_hours ?? 24,
           no_show_fee_enabled: !!data.no_show_fee_enabled,
           no_show_fee_pct: data.no_show_fee_pct ?? 20,
+          late_cancel_fee_enabled: !!data.late_cancel_fee_enabled,
+          fee_email_enabled: !!data.fee_email_enabled,
           invoice_prefix: data.invoice_prefix || "INV",
           next_invoice_number: data.next_invoice_number || 1,
           invoice_profiles: Array.isArray(data.invoice_profiles) ? data.invoice_profiles : [],
@@ -8910,7 +8981,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       : lang === "es"
       ? `¿Marcar a ${who} como ausente (no-show)? Cuenta para el total de ausencias de este cliente y no se puede deshacer.`
       : `Mark ${who} as a no-show? This counts toward this client's no-show total and can't be undone.`;
-    if (!(await showConfirm(vraag, { tone: "primary", confirmText: "No-show" }))) return;
+    // Gaat er straks een mail over de vergoeding uit? Dan zegt de vraag dat ook.
+    const feeMailNote = appt && salonData.no_show_fee_enabled && (Number(salonData.no_show_fee_pct) || 0) > 0 && (parseFloat(appt.service_price) || 0) > 0 && mayMailFee(appt)
+      && Math.round((parseFloat(appt.service_price) || 0) * (Number(salonData.no_show_fee_pct) || 0)) / 100 - paidAmountOf(appt) > 0.005
+      ? (lang === "nl" ? " De klant krijgt een mail over de no-show-vergoeding." : lang === "es" ? " El cliente recibirá un correo sobre el cargo por ausencia." : " The client will get an email about the no-show fee.")
+      : "";
+    if (!(await showConfirm(vraag + feeMailNote, { tone: "primary", confirmText: "No-show" }))) return;
     setProcessingApptId(id);
     try {
       // .select() geeft de rij terug ná de triggers, dus mét het door de
@@ -8975,6 +9051,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       update(d => { d.appointments = d.appointments.map(noShowPatch); return d; });
       setPeriodExtra(prev => (prev ? { ...prev, rows: prev.rows.map(noShowPatch) } : prev));
       setKassaDayExtra(prev => (prev ? { ...prev, rows: prev.rows.map(noShowPatch) } : prev));
+      // Mail over de vergoeding (03-12-2026), als de salon dat aan heeft en er
+      // na een eventuele vooruitbetaling nog iets te betalen is.
+      if (appt && (parseFloat(noShowFee) || 0) > 0 && mayMailFee(appt)
+          && Math.round(((parseFloat(noShowFee) || 0) - paidAmountOf(appt)) * 100) / 100 > 0.005) {
+        await sendFeeEmail({ ...appt, status: "no_show", no_show_fee: noShowFee });
+      }
     } finally { setProcessingApptId(null); }
   };
 
@@ -9150,21 +9232,68 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       : lang === "es"
       ? `¿Cancelar la cita de ${a.client_name}? El cliente recibirá un aviso y el horario vuelve a quedar libre.`
       : `Cancel ${a.client_name}'s appointment? The client is notified and the time slot frees up again.`;
+    // Late annulering (03-12-2026): staat de vergoeding bij laat annuleren aan
+    // en valt de afspraak binnen de annuleringstermijn, dan een vinkje om de
+    // vergoeding te rekenen. Standaard UIT: dezelfde knop gebruikt de salon ook
+    // als zij zelf afzegt (ziek, dubbel geboekt), en de mail is niet terug te halen.
+    const price = parseFloat(a.service_price) || 0;
+    const pctLate = Number(salonData.no_show_fee_pct) || 0;
+    const hoursLate = Number(salonData.cancel_deadline_hours) || 0;
+    // Mail alleen beloven als hij ook gaat: geldig adres en niet al gedekt door
+    // een vooruitbetaling (dan stuurt de server no_fee_due en gaat de gewone mail).
+    const willMailLate = mayMailFee(a) && Math.round(price * pctLate) / 100 - paidAmountOf(a) > 0.005;
+    const check = lateCancelOn() && price > 0 && inLateCancelWindow(a) ? {
+      checked: false,
+      label: lang === "nl"
+        ? `Late annulering (minder dan ${hoursLate} uur van tevoren): ${pctLate}% vergoeding, ${fmtAmt(cur, Math.round(price * pctLate) / 100)}${willMailLate ? ". De klant krijgt een mail met het bedrag." : ""}`
+        : lang === "es"
+        ? `Cancelación tardía (menos de ${hoursLate} horas antes): cargo del ${pctLate}%, ${fmtAmt(cur, Math.round(price * pctLate) / 100)}${willMailLate ? ". El cliente recibe un correo con el importe." : ""}`
+        : `Late cancellation (less than ${hoursLate} hours in advance): ${pctLate}% fee, ${fmtAmt(cur, Math.round(price * pctLate) / 100)}${willMailLate ? ". The client gets an email with the amount." : ""}`,
+    } : null;
     // Eigen knopteksten: zonder opts stond er "Annuleren" (= sluiten) naast een
     // rode "Verwijderen" die juist annuleert — precies omgekeerd gelezen.
     if (!(await showConfirm(msg, {
       tone: "danger",
       confirmText: lang === "nl" ? "Afspraak annuleren" : lang === "es" ? "Cancelar cita" : "Cancel appointment",
       cancelText: lang === "nl" ? "Terug" : lang === "es" ? "Volver" : "Back",
+      check,
     }))) return;
+    const late = !!check?.checked;
     setProcessingApptId(a.id);
     try {
-      const { error } = await supabase.from("appointments").update({ status: "cancelled" }).eq("id", a.id);
+      // .select(): de trigger legt de vergoeding vast (late_cancel_fee).
+      const { data: freshRows, error } = await supabase.from("appointments")
+        .update(late ? { status: "cancelled", cancellation_reason: "late_cancel" } : { status: "cancelled" })
+        .eq("id", a.id).select("late_cancel_fee, cancellation_reason");
+      if (error && /already_cancelled/.test(String(error.message || ""))) {
+        // De klant had intussen zelf (op tijd) geannuleerd; dit scherm liep
+        // achter. Geen vergoeding, geen tweede mail: alleen de kaart bijwerken.
+        const markCancelled = (x) => (x.id === a.id ? { ...x, status: "cancelled" } : x);
+        update(d => { d.appointments = d.appointments.map(markCancelled); return d; });
+        toast.show(lang === "nl" ? "Deze afspraak was al geannuleerd" : lang === "es" ? "Esta cita ya estaba cancelada" : "This appointment was already cancelled", "info");
+        return;
+      }
+      if (error && /status_changed/.test(String(error.message || ""))) {
+        // Intussen voltooid of als no-show gemarkeerd (ander scherm was sneller).
+        toast.show(lang === "nl" ? "Deze afspraak is intussen gewijzigd. Ververs de pagina." : lang === "es" ? "Esta cita ha cambiado mientras tanto. Recarga la página." : "This appointment has changed in the meantime. Please refresh the page.", "info");
+        return;
+      }
       if (error) {
         toast.show(lang === "nl" ? "Annuleren mislukt" : lang === "es" ? "Error al cancelar" : "Cancel failed", "error");
         return;
       }
-      update(d => { d.appointments = d.appointments.map(x => x.id === a.id ? { ...x, status: "cancelled" } : x); return d; });
+      const fresh = Array.isArray(freshRows) ? freshRows[0] : null;
+      const lateFee = late ? (parseFloat(fresh?.late_cancel_fee) || 0) : 0;
+      const cancelPatch = (x) => (x.id === a.id ? { ...x, status: "cancelled", ...(late ? { cancellation_reason: "late_cancel", late_cancel_fee: fresh?.late_cancel_fee ?? null } : {}) } : x);
+      update(d => { d.appointments = d.appointments.map(cancelPatch); return d; });
+      setPeriodExtra(prev => (prev ? { ...prev, rows: prev.rows.map(cancelPatch) } : prev));
+      setKassaDayExtra(prev => (prev ? { ...prev, rows: prev.rows.map(cancelPatch) } : prev));
+      // Late annulering met vergoeding en de mail staat aan: alleen de
+      // vergoedingsmail (die zegt al dat de afspraak niet doorgaat), niet ook
+      // de gewone annuleringsmail. Lukt die mail niet, dan alsnog de gewone.
+      const feeMailed = late && lateFee > 0 && mayMailFee(a) && (lateFee - paidAmountOf(a)) > 0.005
+        ? await sendFeeEmail({ ...a, status: "cancelled", cancellation_reason: "late_cancel", late_cancel_fee: lateFee }, { quiet: true })
+        : false;
       // Bericht in de taal van de KLANT (op de afspraak vastgelegd bij het
       // boeken), niet in de schermtaal van de eigenaar — op Bonaire is die
       // Nederlands terwijl veel klanten Engelstalig zijn.
@@ -9192,7 +9321,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         lang: clientLang,
       };
       try {
-        if (a.client_email) await sendEmails("booking_cancelled", payload);
+        if (a.client_email && !feeMailed) await sendEmails("booking_cancelled", payload);
         // SMS parallel: de edge-functie slaat zichzelf over als de salon niet
         // op Professional zit of het nummer ontbreekt.
         if (a.client_phone) sendSMS("booking_cancelled", payload).catch(() => { /* gelogd in de helper */ });
@@ -9206,8 +9335,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // best-effort en staan bewust ná de statuswijziging + klantbericht.
       await invalidateCancelToken(a.id);
       const notified = await notifyWaitlistSpot(a);
+      // Vinkje gezet maar de database legde geen bedrag vast: de schakelaar of
+      // het percentage staat alleen op het scherm aan, nog niet opgeslagen.
+      if (late && !(lateFee > 0)) {
+        toast.show(lang === "nl" ? "Afspraak geannuleerd, maar er is geen vergoeding vastgelegd: sla eerst je instellingen op (Opslaan)."
+          : lang === "es" ? "Cita cancelada, pero no se registró ningún cargo: guarda primero tus ajustes (Guardar)."
+          : "Appointment cancelled, but no fee was recorded: save your settings first (Save).", "error");
+        return;
+      }
       toast.show(
-        notified !== null
+        late && lateFee > 0
+          ? (lang === "nl" ? `Late annulering vastgelegd: vergoeding ${fmtAmt(cur, lateFee)}${feeMailed ? ", de klant is gemaild" : ""}`
+            : lang === "es" ? `Cancelación tardía registrada: cargo de ${fmtAmt(cur, lateFee)}${feeMailed ? ", se ha enviado un correo al cliente" : ""}`
+            : `Late cancellation recorded: fee ${fmtAmt(cur, lateFee)}${feeMailed ? ", the client has been emailed" : ""}`)
+          : notified !== null
           ? (lang === "nl" ? `Afspraak geannuleerd — ${notified || "iemand"} van de wachtlijst is gemaild`
             : lang === "es" ? `Cita cancelada — se ha avisado por correo a ${notified || "alguien"} de la lista de espera`
             : `Appointment cancelled — ${notified || "someone"} on the waitlist has been emailed`)
@@ -12205,14 +12346,16 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (processingApptId) return;
     const a = findApptRow(raw?.id) || raw;
     if (!a) return;
-    const fee = Math.round((parseFloat(a.no_show_fee) || 0) * 100) / 100;
+    // Ook bij een late annulering (03-12-2026): zelfde rekensom, ander bedrag.
+    const fee = feeOfAppt(a);
+    const late = isLateCancel(a);
     const refund = Math.round((paidAmountOf(a) - fee) * 100) / 100;
     if (fee <= 0 || refund <= 0.005) return;
     const ok = await showConfirm(lang === "nl"
-      ? `Terugbetaling van ${fmtAmt(cur, refund)} aan ${a.client_name} vastleggen? De salon houdt ${fmtAmt(cur, fee)} als no-show-vergoeding.`
+      ? `Terugbetaling van ${fmtAmt(cur, refund)} aan ${a.client_name} vastleggen? De salon houdt ${fmtAmt(cur, fee)} als ${late ? "vergoeding voor de late annulering" : "no-show-vergoeding"}.`
       : lang === "es"
-      ? `¿Registrar la devolución de ${fmtAmt(cur, refund)} a ${a.client_name}? El salón se queda ${fmtAmt(cur, fee)} como tarifa por ausencia.`
-      : `Record the refund of ${fmtAmt(cur, refund)} to ${a.client_name}? The salon keeps ${fmtAmt(cur, fee)} as the no-show fee.`,
+      ? `¿Registrar la devolución de ${fmtAmt(cur, refund)} a ${a.client_name}? El salón se queda ${fmtAmt(cur, fee)} como ${late ? "cargo por cancelación tardía" : "tarifa por ausencia"}.`
+      : `Record the refund of ${fmtAmt(cur, refund)} to ${a.client_name}? The salon keeps ${fmtAmt(cur, fee)} as the ${late ? "late cancellation fee" : "no-show fee"}.`,
       { tone: "primary", confirmText: lang === "nl" ? "Terugbetaald" : lang === "es" ? "Devuelto" : "Refunded" });
     if (!ok) return;
     setProcessingApptId(a.id);
@@ -12674,8 +12817,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       })()}
       {/* No-show: het vastgelegde vergoedingsbedrag (trigger bij de statuswissel)
           + WhatsApp-betaalverzoek. Vellu int niets zelf. */}
-      {a.status === "no_show" && (() => {
-        const fee = parseFloat(a.no_show_fee) || 0;
+      {(a.status === "no_show" || (isLateCancel(a) && feeOfAppt(a) > 0)) && (() => {
+        // Ook de late annulering met vergoeding (03-12-2026): zelfde blok.
+        const late = isLateCancel(a);
+        const fee = feeOfAppt(a);
         const price = parseFloat(a.service_price) || 0;
         const pct = fee > 0 && price > 0 ? Math.round(fee / price * 100) : 0;
         // Wat de klant al betaalde (vooruitbetaling) telt mee: alleen het
@@ -12689,7 +12834,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         return (
           <div style={{ marginTop: 6 }} data-no-show-line>
             <div style={{ fontSize: 11, color: c.danger, display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-              <NavIcon name="xmark" size={11} color={c.danger} /> {t.noShow}
+              <NavIcon name="xmark" size={11} color={c.danger} /> {late ? (lang === "nl" ? "Late annulering" : lang === "es" ? "Cancelación tardía" : "Late cancellation") : t.noShow}
               {fee > 0 && <span>· {lang === "nl" ? "vergoeding" : lang === "es" ? "tarifa" : "fee"} {fmtAmt(cur, fee)} ({pct}%)</span>}
             </div>
             {fee > 0 && paid > 0 && due > 0.005 && (
@@ -12724,11 +12869,27 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   // gevraagde verschil. De resttekst zegt "nog X open; je hebt
                   // al Y betaald".
                   ? getWhatsAppPaymentMsg(lang, { kind: "remainder", visited: false, clientName: a.client_name, salonName: salonData.name, price: due, paid, date: a.date, time: a.time, paymentLink: pd.paymentLink, iban: pd.iban, ibanHolder: pd.ibanHolder, countryCode: salonData.country_code })
-                  : getWhatsAppNoShowFeeMsg(lang, { clientName: a.client_name, salonName: salonData.name, amount: due, pct, paymentLink: pd.paymentLink, iban: pd.iban, ibanHolder: pd.ibanHolder, countryCode: salonData.country_code }), salonData.country_code)}
+                  : getWhatsAppNoShowFeeMsg(lang, { clientName: a.client_name, salonName: salonData.name, amount: due, pct, paymentLink: pd.paymentLink, iban: pd.iban, ibanHolder: pd.ibanHolder, countryCode: salonData.country_code, late, hours: salonData.cancel_deadline_hours }), salonData.country_code)}
                 target="_blank" rel="noopener noreferrer" className="btn-ghost"
                 style={{ fontSize: 10, padding: "8px 12px", marginTop: 6, color: "#25D366", borderColor: "#25D36633", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
-                title={lang === "nl" ? "Betaalverzoek voor de no-show-vergoeding via WhatsApp" : lang === "es" ? "Solicitud de pago de la tarifa por ausencia por WhatsApp" : "Payment request for the no-show fee via WhatsApp"}
+                title={lang === "nl" ? "Betaalverzoek voor de vergoeding via WhatsApp" : lang === "es" ? "Solicitud de pago del cargo por WhatsApp" : "Payment request for the fee via WhatsApp"}
               >WhatsApp {lang === "nl" ? "betaalverzoek" : lang === "es" ? "solicitud de pago" : "payment request"}</a>
+            )}
+            {/* Mail over de vergoeding (03-12-2026): verstuurd = regel met datum;
+                nog niet (mail stond uit of mislukte) = knop. */}
+            {fee > 0 && due > 0.005 && a.fee_email_sent_at && (
+              <div data-fee-mail-sent style={{ fontSize: 10, color: c.textSub, marginTop: 6, display: "flex", alignItems: "center", gap: 5 }}>
+                <NavIcon name="mail" size={11} color={c.textSub} />
+                {lang === "nl" ? "Betaalverzoek gemaild" : lang === "es" ? "Solicitud de pago enviada por correo" : "Payment request emailed"} · {new Date(a.fee_email_sent_at).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short" })}
+              </div>
+            )}
+            {fee > 0 && due > 0.005 && !a.fee_email_sent_at && mayMailFee(a) && (
+              <button type="button" data-fee-mail-btn className="btn-ghost" disabled={!!processingApptId}
+                style={{ fontSize: 10, padding: "8px 12px", marginTop: 6, marginLeft: a.client_phone && (pd.paymentLink || pd.iban) ? 6 : 0, display: "inline-flex", alignItems: "center", gap: 5, opacity: processingApptId ? 0.5 : 1 }}
+                onClick={async () => { setProcessingApptId(a.id); try { await sendFeeEmail(a); } finally { setProcessingApptId(null); } }}>
+                <NavIcon name="mail" size={11} color={c.textSub} />
+                {processingApptId === a.id ? "..." : (lang === "nl" ? "Mail betaalverzoek" : lang === "es" ? "Enviar solicitud por correo" : "Email payment request")}
+              </button>
             )}
           </div>
         );
@@ -22838,7 +22999,16 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                 </div>
                 <div style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 } : { display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {[0, 12, 24, 48, 72].map(hrs => (
-                    <div key={hrs} onClick={() => update(d => { d.cancel_deadline_hours = hrs; return d; })}
+                    <div key={hrs} onClick={() => update(d => {
+                      d.cancel_deadline_hours = hrs;
+                      // Een door Vellu toegevoegde late-annuleringszin krijgt de nieuwe termijn (03-12-2026).
+                      const p = Number(d.no_show_fee_pct ?? 20);
+                      for (const [k, l] of [["booking_policy", "nl"], ["booking_policy_en", "en"], ["booking_policy_es", "es"]]) {
+                        const nieuw = replaceLateCancelSentence(d[k], l, p, hrs);
+                        if (nieuw !== (d[k] || "")) d[k] = nieuw;
+                      }
+                      return d;
+                    })}
                       style={{
                         padding: isMobile ? "10px 4px" : "10px 16px", borderRadius: 12, cursor: "pointer", transition: "all 0.2s",
                         textAlign: isMobile ? "center" : undefined,
@@ -24144,9 +24314,11 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           // een tweede zin naast. Zelf geschreven tekst blijft
                           // staan; daarvoor is de waarschuwing hieronder.
                           if (v !== 0) update(d => {
-                            const nl = replaceNoShowSentence(d.booking_policy, noShowFeeSentence, "nl", v);
-                            const en = replaceNoShowSentence(d.booking_policy_en, noShowFeeSentence, "en", v);
-                            const es = replaceNoShowSentence(d.booking_policy_es, noShowFeeSentence, "es", v);
+                            // Late-annuleringszin (03-12-2026) gaat mee: zelfde percentage.
+                            const h = Number(d.cancel_deadline_hours) || 0;
+                            const nl = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy, noShowFeeSentence, "nl", v), "nl", v, h);
+                            const en = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy_en, noShowFeeSentence, "en", v), "en", v, h);
+                            const es = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy_es, noShowFeeSentence, "es", v), "es", v, h);
                             if (nl !== (d.booking_policy || "")) d.booking_policy = nl;
                             if (en !== (d.booking_policy_en || "")) d.booking_policy_en = en;
                             if (es !== (d.booking_policy_es || "")) d.booking_policy_es = es;
@@ -24207,6 +24379,78 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       )}
                     </div>
                   );
+                })()}
+                {/* Late annulering + mail (03-12-2026, verzoek van Eydy). Zelfde
+                    percentage als de no-show. Klanten kunnen binnen de
+                    annuleringstermijn niet zelf online annuleren, dus de salon
+                    markeert het bij Annuleer. Beide via de grote Opslaan-knop,
+                    net als het percentage hierboven. */}
+                {salonData.no_show_fee_enabled && (() => {
+                  const hours = Number(salonData.cancel_deadline_hours) || 0;
+                  const pct = Number(salonData.no_show_fee_pct ?? 20);
+                  const lateOn = !!salonData.late_cancel_fee_enabled;
+                  const mailOn = !!salonData.fee_email_enabled;
+                  const sw = (on, disabled) => ({ width: 36, height: 20, borderRadius: 10, background: on ? accent : c.inputBorder, cursor: disabled ? "not-allowed" : "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0, opacity: disabled ? 0.5 : 1 });
+                  const knob = (on) => ({ width: 16, height: 16, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: on ? 18 : 2, transition: "left 0.2s" });
+                  const row = { display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, marginTop: 12 };
+                  const keyToggle = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } };
+                  return (<>
+                    <div data-late-cancel-toggle style={row}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: c.text, marginBottom: 3 }}>
+                          {lang === "nl" ? "Ook bij late annulering" : lang === "es" ? "También en cancelaciones tardías" : "Also for late cancellations"}
+                        </div>
+                        <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>
+                          {hours > 0
+                            ? (lang === "nl" ? `Zegt een klant minder dan ${hours} uur van tevoren af (je annuleringstermijn), dan vink je bij Annuleer "Late annulering" aan: ${pct}% van het afspraakbedrag komt op de afspraakkaart. Klanten zien dit bij het boeken.`
+                              : lang === "es" ? `Si un cliente cancela con menos de ${hours} horas de antelación (tu plazo de cancelación), marca "Cancelación tardía" al cancelar: el ${pct}% del importe aparece en la tarjeta de la cita. Los clientes lo ven al reservar.`
+                              : `If a client cancels less than ${hours} hours in advance (your cancellation period), tick "Late cancellation" when you cancel: ${pct}% of the appointment price appears on the appointment card. Clients see this when booking.`)
+                            : (lang === "nl" ? "Stel eerst een annuleringstermijn in (bij Annuleren, hierboven): die bepaalt wat te laat is."
+                              : lang === "es" ? "Primero configura un plazo de cancelación (en Cancelaciones, más arriba): define qué es tarde."
+                              : "Set a cancellation period first (under Cancellations, above): it decides what counts as late.")}
+                        </div>
+                      </div>
+                      <div role="switch" aria-checked={lateOn} aria-disabled={hours <= 0 || undefined} tabIndex={0}
+                        aria-label={lang === "nl" ? "Ook bij late annulering" : lang === "es" ? "También en cancelaciones tardías" : "Also for late cancellations"}
+                        onKeyDown={keyToggle}
+                        onClick={() => { if (hours <= 0 && !lateOn) return; update(d => { d.late_cancel_fee_enabled = !lateOn; return d; }); }}
+                        style={sw(lateOn, hours <= 0 && !lateOn)}>
+                        <div style={knob(lateOn)} />
+                      </div>
+                    </div>
+                    {lateOn && hours > 0 && !policyMentionsLateCancel() && (
+                      <div data-late-cancel-warn style={{ marginTop: 12, padding: "10px 12px", background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 10, fontSize: 11, color: c.textSub, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <NavIcon name="alerttri" size={12} color={c.warning} />
+                        <span style={{ flex: 1, minWidth: 160, lineHeight: 1.5 }}>
+                          {lang === "nl" ? `Je boekingsbeleid noemt nog geen vergoeding bij laat annuleren. Voeg de zin toe, zodat klanten vooraf akkoord gaan met ${pct}% bij annuleren binnen ${hours} uur.`
+                            : lang === "es" ? `Tu política de reservas aún no menciona un cargo por cancelación tardía. Añade la frase para que los clientes acepten de antemano el ${pct}% al cancelar con menos de ${hours} horas.`
+                            : `Your booking policy does not mention a late cancellation fee yet. Add the sentence so clients agree up front to ${pct}% when cancelling within ${hours} hours.`}
+                        </span>
+                        <button type="button" className="btn-ghost" style={{ fontSize: 10, padding: "6px 12px" }} onClick={() => addLateCancelToPolicy(pct, hours)}>
+                          {lang === "nl" ? "Zin toevoegen" : lang === "es" ? "Añadir frase" : "Add sentence"}
+                        </button>
+                      </div>
+                    )}
+                    <div data-fee-mail-toggle style={row}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: c.text, marginBottom: 3 }}>
+                          {lang === "nl" ? "Mail de klant over de vergoeding" : lang === "es" ? "Enviar al cliente un correo sobre el cargo" : "Email the client about the fee"}
+                        </div>
+                        <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>
+                          {lang === "nl" ? "Markeer je een no-show of late annulering, dan krijgt de klant meteen een mail met het bedrag en je betaallink of IBAN. Eén keer per afspraak."
+                            : lang === "es" ? "Al marcar una ausencia o una cancelación tardía, el cliente recibe enseguida un correo con el importe y tu enlace de pago o IBAN. Una vez por cita."
+                            : "When you mark a no-show or late cancellation, the client immediately gets an email with the amount and your payment link or IBAN. Once per appointment."}
+                        </div>
+                      </div>
+                      <div role="switch" aria-checked={mailOn} tabIndex={0}
+                        aria-label={lang === "nl" ? "Mail de klant over de vergoeding" : lang === "es" ? "Enviar al cliente un correo sobre el cargo" : "Email the client about the fee"}
+                        onKeyDown={keyToggle}
+                        onClick={() => update(d => { d.fee_email_enabled = !mailOn; return d; })}
+                        style={sw(mailOn, false)}>
+                        <div style={knob(mailOn)} />
+                      </div>
+                    </div>
+                  </>);
                 })()}
               </div>
               </>}
@@ -26034,6 +26278,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   prepay_term_hours: [12, 24, 48, 72, 168].includes(salonData.prepay_term_hours) ? salonData.prepay_term_hours : 24,
                   no_show_fee_enabled: !!salonData.no_show_fee_enabled,
                   no_show_fee_pct: salonData.no_show_fee_pct ?? 20,
+                  late_cancel_fee_enabled: !!salonData.late_cancel_fee_enabled,
+                  fee_email_enabled: !!salonData.fee_email_enabled,
                   invoice_prefix: salonData.invoice_prefix || "INV",
                   // Extras staan in ÉÉN jsonb-kolom, dus we schrijven de hele
                   // array — maar wél de gemergde variant van hierboven, zodat
@@ -26854,6 +27100,24 @@ function replaceNoShowSentence(text, sentence, l, pct) {
   const MARK = "\u0001";
   const patroon = sentence(MARK, l).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(MARK, "\\d+(?:[.,]\\d+)?");
   return String(text || "").replace(new RegExp(patroon, "g"), () => sentence(pct, l));
+}
+
+// Beleidszin bij de vergoeding voor laat annuleren (03-12-2026). Bewust zonder
+// "no-show", zodat noShowPctsInPolicy hem niet meetelt.
+function lateCancelSentence(pct, l, hours) {
+  return l === "nl"
+    ? `Annuleren minder dan ${hours} uur voor de afspraak: wij brengen ${pct}% van het afspraakbedrag in rekening.`
+    : l === "es"
+    ? `Cancelar con menos de ${hours} horas de antelación: cobramos el ${pct}% del importe de la cita.`
+    : `Cancelling less than ${hours} hours before the appointment: we charge ${pct}% of the appointment price.`;
+}
+// Zet een eerder door Vellu toegevoegde late-annuleringszin (elk percentage,
+// elk aantal uren) op het nieuwe percentage en de nieuwe termijn.
+function replaceLateCancelSentence(text, l, pct, hours) {
+  if (!(Number(hours) > 0)) return String(text || "");
+  const P = "\u0001", H = "\u0002";
+  const patroon = lateCancelSentence(P, l, H).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(P, "\\d+(?:[.,]\\d+)?").replace(H, "\\d+");
+  return String(text || "").replace(new RegExp(patroon, "g"), () => lateCancelSentence(pct, l, hours));
 }
 
 // Percentages in de zinnen van het beleid die no-shows noemen (voor de

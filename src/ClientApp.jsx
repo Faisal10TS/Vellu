@@ -119,6 +119,21 @@ function ClickToMap({ query, title, height, lang, c, theme }) {
 // Supabase (getest 11-11) 160x1400 terug, een smalle strook uit het midden, en
 // zag elke dienstfoto en elk logo er ingezoomd uit.
 // Alleen onze eigen publieke opslag; demo-foto's en andere adressen blijven.
+// Waarschuwing vóór het akkoord: no-show-vergoeding, en (03-12-2026) ook bij
+// late annulering als de salon dat aanzet. late_cancel_fee_pct is alleen > 0
+// met een annuleertermijn (public_salons beslist), en is hetzelfde percentage.
+const feeWarningText = (salon, lang) => {
+  const pct = salon.no_show_fee_pct;
+  const hours = Number(salon.cancel_deadline_hours) || 0;
+  if (salon.late_cancel_fee_pct > 0 && hours > 0) {
+    return lang === "nl" ? `Niet verschijnen, of minder dan ${hours} uur van tevoren afzeggen: ${pct}% van het afspraakbedrag wordt in rekening gebracht.`
+      : lang === "es" ? `Si no acudes, o cancelas con menos de ${hours} horas de antelación: se cobra el ${pct}% del importe de la cita.`
+      : `No-show, or cancelling less than ${hours} hours before: ${pct}% of the appointment price will be charged.`;
+  }
+  return lang === "nl" ? `Niet verschijnen zonder afmelding: ${pct}% van het afspraakbedrag wordt in rekening gebracht.`
+    : lang === "es" ? `Si no acudes sin cancelar: se cobra el ${pct}% del importe de la cita.`
+    : `No-show without cancelling: ${pct}% of the appointment price will be charged.`;
+};
 const SB_OBJECT = "/storage/v1/object/public/";
 function thumbOf(url, width, height = width) {
   if (typeof url !== "string" || !/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(url) || !url.includes(SB_OBJECT)) return url;
@@ -6089,7 +6104,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <div data-no-show-fee style={{ marginBottom: 12, padding: "12px 14px", background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, display: "flex", gap: 10, alignItems: "flex-start" }}>
                     <NavIcon name="alerttri" size={14} color={c.warning} />
                     <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
-                      {lang === "nl" ? `Niet verschijnen zonder afmelding: ${initialSalon.no_show_fee_pct}% van het afspraakbedrag wordt in rekening gebracht.` : lang === "es" ? `Si no acudes sin cancelar: se cobra el ${initialSalon.no_show_fee_pct}% del importe de la cita.` : `No-show without cancelling: ${initialSalon.no_show_fee_pct}% of the appointment price will be charged.`}
+                      {feeWarningText(initialSalon, lang)}
                     </div>
                   </div>
                 )}
@@ -6714,7 +6729,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       <div data-no-show-fee style={{ marginBottom: 12, padding: "12px 14px", background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, display: "flex", gap: 10, alignItems: "flex-start" }}>
                         <NavIcon name="alerttri" size={14} color={c.warning} />
                         <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
-                          {lang === "nl" ? `Niet verschijnen zonder afmelding: ${initialSalon.no_show_fee_pct}% van het afspraakbedrag wordt in rekening gebracht.` : lang === "es" ? `Si no acudes sin cancelar: se cobra el ${initialSalon.no_show_fee_pct}% del importe de la cita.` : `No-show without cancelling: ${initialSalon.no_show_fee_pct}% of the appointment price will be charged.`}
+                          {feeWarningText(initialSalon, lang)}
                         </div>
                       </div>
                     )}

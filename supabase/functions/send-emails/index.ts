@@ -175,7 +175,10 @@ if(isPreview){if(!callerId)return new Response(JSON.stringify({error:"preview_no
 // de app. Tot 05-10-2026 kon elk account met een login ook de server-types sturen.
 // staff_invite (uitnodiging voor een teamlid) is ook alleen van de server
 // (create-staff-account).
-const BROWSER_TYPES=["booking_confirmation","booking_notification","refund_sent","appointment_updated","invoice","booking_cancelled","waitlist_spot_open"];
+// fee_request (03-12-2026): mail aan de klant over de no-show- of late-
+// annuleringsvergoeding, direct na het markeren in de app. Bedrag, soort en
+// klant komen uit de database (zie hieronder), nooit uit de aanvraag.
+const BROWSER_TYPES=["booking_confirmation","booking_notification","refund_sent","appointment_updated","invoice","booking_cancelled","waitlist_spot_open","fee_request"];
 if(callerId&&!BROWSER_TYPES.includes(type))return new Response(JSON.stringify({error:"type_not_allowed"}),{status:403,headers:{...headers,"Content-Type":"application/json"}});
 // AANROEPER MET EEN LOGIN: DE SERVER BEPAALT SALON, ONTVANGER EN BETAALGEGEVENS
 // (audit E2-02 / R-01, 05-10-2026). Tot die dag kwamen afzendernaam, logo,
@@ -214,7 +217,7 @@ const salonId=me?me.owner_id:callerId;
 // bedragen, en een medewerker met staff_view_revenue=false mag die niet lezen
 // (01-12-2026). Alleen de eigenaar-app gebruikt het voorbeeld.
 if(isPreview&&me)return deny("preview_owner_only");
-const pr=(await rest(`profiles?id=eq.${enc(salonId)}&select=business_name,salon_email,email,logo_url,accent_color,slug,country_code,timezone,iban,iban_holder,payment_link,address,kvk_number,btw_id,invoice_profiles,show_logo_on_invoice,staff_view_client_contact,staff_view_revenue,staff_see_all,deactivated_at`))?.[0];
+const pr=(await rest(`profiles?id=eq.${enc(salonId)}&select=business_name,salon_email,email,logo_url,accent_color,slug,country_code,timezone,iban,iban_holder,payment_link,address,kvk_number,btw_id,invoice_profiles,show_logo_on_invoice,staff_view_client_contact,staff_view_revenue,staff_see_all,deactivated_at,fee_email_enabled,cancel_deadline_hours`))?.[0];
 if(!pr)return deny("no_salon");
 // Gedeactiveerde salon (23-10-2026): ook met een nog geldige login geen mails
 // meer vanuit de app.
@@ -240,7 +243,7 @@ b.staff_view_revenue=pr.staff_view_revenue;
 // er een andere host mee; die nemen we niet over, maar de link valt ook niet weg.
 const cm=/^https?:\/\/[^\/?#\s]+\/cancel\/([0-9a-f]{64})$/.exec(String(b.cancel_url||""));
 b.cancel_url=null;
-const APPT_TYPES=["booking_confirmation","booking_notification","refund_sent","appointment_updated","invoice","booking_cancelled"];
+const APPT_TYPES=["booking_confirmation","booking_notification","refund_sent","appointment_updated","invoice","booking_cancelled","fee_request"];
 if(APPT_TYPES.includes(type)){
 // OVERGANG (05-10-2026): tabbladen die nog de oude app draaien sturen geen
 // appointment_id mee. Dan de jongste afspraak van DEZE salon met precies dat
@@ -252,7 +255,7 @@ const old=(await rest(`appointments?owner_id=eq.${enc(salonId)}&client_email=eq.
 if(old)b.appointment_id=old.id;
 }
 if(!UUID_RE.test(String(b.appointment_id||"")))return deny("appointment_id_required",400);
-const ap=(await rest(`appointments?id=eq.${enc(b.appointment_id)}&owner_id=eq.${enc(salonId)}&select=id,client_email,client_name,client_phone,staff_id,staff_assignments,service_breakdown,service_price&limit=1`))?.[0];
+const ap=(await rest(`appointments?id=eq.${enc(b.appointment_id)}&owner_id=eq.${enc(salonId)}&select=id,client_email,client_name,client_phone,staff_id,staff_assignments,service_breakdown,service_price,service_name,date,time,status,cancellation_reason,no_show_fee,late_cancel_fee,amount_paid,paid_at,fee_email_sent_at&limit=1`))?.[0];
 if(!ap)return deny("appointment_not_found");
 const apStaff=[...new Set([ap.staff_id,...Object.values(ap.staff_assignments||{}),...(Array.isArray(ap.service_breakdown)?ap.service_breakdown.map((p:any)=>p?.staff_id):[])].filter((x:any)=>typeof x==="string"&&x))];
 if(me&&pr.staff_see_all!==true&&!apStaff.includes(me.id))return deny("appointment_not_found");
@@ -267,7 +270,10 @@ if(cm){const tk=await rest(`cancellation_tokens?token=eq.${cm[1]}&appointment_id
 // overschrijven met het extra factuurprofiel, de stylist (regel 12a) of de
 // medewerker zelf.
 let pay={iban:pr.iban||"",iban_holder:pr.iban_holder||salonName,payment_link:pr.payment_link||"",address:pr.address||"",kvk:pr.kvk_number||"",btw:pr.btw_id||""};
-if(me){
+// Vergoedingsmail: de rekening hoort bij de AFSPRAAK (salon, of regel 12a), niet
+// bij wie op de knop drukte. Anders kon een medewerker die de no-show van een
+// collega markeerde de hele vergoeding naar haar eigen rekening laten vragen.
+if(me&&type!=="fee_request"){
 // IBAN, tenaamstelling en betaallink horen bij één rekening, net als bij regel
 // 12a: heeft zij een eigen IBAN of betaallink, dan alleen de hare; anders die van
 // de salon. Per veld terugvallen gaf een factuur met HAAR IBAN en QR maar een
@@ -280,7 +286,7 @@ if(type==="invoice")b.salon_name=`${salonName} — ${me.name||""}`.replace(/ —
 }else{
 const extras=Array.isArray(pr.invoice_profiles)?pr.invoice_profiles:[];
 const idx=Number.isInteger(b.invoice_profile_index)?b.invoice_profile_index:null;
-const ext=(b.invoice_profile_id?extras.find((x:any)=>x&&x.id&&x.id===b.invoice_profile_id):null)||(idx!==null&&idx>=0&&idx<extras.length?extras[idx]:null);
+const ext=type==="fee_request"?null:(b.invoice_profile_id?extras.find((x:any)=>x&&x.id&&x.id===b.invoice_profile_id):null)||(idx!==null&&idx>=0&&idx<extras.length?extras[idx]:null);
 if(ext){
 // Extra factuurprofiel: zijn EIGEN gegevens, zonder terugval op de salon —
 // zo deed de app het ook (een tweede persoon factureert met haar eigen rekening).
@@ -296,6 +302,25 @@ if(s&&(String(s.iban||"").trim()||String(s.payment_link||"").trim()))pay={...pay
 b.salon_iban=pay.iban;b.iban_holder=pay.iban_holder;b.payment_link=pay.payment_link;
 b.salon_address=pay.address;b.salon_kvk=pay.kvk;b.salon_btw=pay.btw;
 if(type==="invoice"&&pr.show_logo_on_invoice===false)b.salon_logo="";
+if(type==="fee_request"){
+// Vergoedingsmail (03-12-2026): alles uit de afspraak zelf. Soort uit de status
+// (no_show, of cancelled met reden late_cancel), bedrag uit de kolom die de
+// trigger bij het markeren vulde, min wat de klant al betaalde (vooruitbetaling).
+// De schakelaar van de salon geldt ook hier, niet alleen in de app.
+if(pr.fee_email_enabled!==true)return deny("fee_email_off",409);
+const kind=ap.status==="no_show"?"no_show":(ap.status==="cancelled"&&ap.cancellation_reason==="late_cancel"?"late_cancel":null);
+const fee=Math.round((parseFloat(kind==="no_show"?ap.no_show_fee:ap.late_cancel_fee)||0)*100)/100;
+const price=parseFloat(ap.service_price)||0;
+const paid=ap.amount_paid!==null&&ap.amount_paid!==undefined?Math.max(0,parseFloat(ap.amount_paid)||0):(ap.paid_at?price:0);
+const due=Math.round((fee-paid)*100)/100;
+if(!kind||!(fee>0)||due<=0.005)return deny("no_fee_due",409);
+if(ap.fee_email_sent_at)return deny("already_sent",409);
+if(!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(String(ap.client_email||"").trim()))return deny("no_client_email",400);
+b.fee_kind=kind;b.fee=fee;b.fee_paid=paid;b.fee_due=due;b.price=price;
+b.fee_pct=price>0?Math.round(fee/price*100):0;
+b.cancel_hours=parseInt(String(pr.cancel_deadline_hours??0))||0;
+b.service_name=ap.service_name||"";b.date=ap.date||"";b.time=ap.time||"";
+}
 if(type==="booking_notification"){
 // Ontvangers: de eigenaar (adres uit de database) als een MEDEWERKER de
 // afspraak maakte of als de app er zelf om vraagt (de eigenaar die zelf een
@@ -642,6 +667,50 @@ const foot=bySalon
 ?`${nNote(txt(lang,"Heb je een vraag? Neem gerust contact op met de salon. Een nieuwe afspraak maak je zo weer online:","Any questions? Feel free to contact the salon. You can book a new appointment online any time:","¿Tienes alguna pregunta? Ponte en contacto con el salón. Puedes reservar una nueva cita en línea cuando quieras:"))}${rebookUrl?nBtn(rebookUrl,txt(lang,"Opnieuw boeken","Book again","Reservar de nuevo")):nFoot(`<a href="https://vellu.cc" class="vl-ac" style="color:${AC};text-decoration:none;">vellu.cc</a>`)}`
 :(rebookUrl?`${nNote(txt(lang,"Wil je opnieuw boeken?","Want to rebook?","¿Quieres reservar de nuevo?"))}${nBtn(rebookUrl,txt(lang,"Opnieuw boeken","Book again","Reservar de nuevo"))}`:nFoot(txt(lang,"Wil je opnieuw boeken? Ga naar vellu.cc","Want to rebook? Visit vellu.cc","¿Quieres reservar de nuevo? Visita vellu.cc")));
 await send(plainText(b.client_email),plainText(subj),nMail(`${nHead("hx",txt(lang,"Afspraak geannuleerd","Appointment cancelled","Cita cancelada"),intro)}${nCard([["scissors",nLab(txt(lang,"Behandeling","Treatment","Servicio"))+nVal(eSv)],["calendar",nLab(txt(lang,"Was gepland op","Was scheduled for","Estaba programada para"))+nVal(eD)+nSub(eT)]])}${foot}`));}
+// VERGOEDING NO-SHOW / LATE ANNULERING (03-12-2026, verzoek van Eydy). De app
+// stuurt dit direct na het markeren als de salon "Mail de klant over de
+// vergoeding" aan heeft. Alleen met een login: de controles hierboven (bij
+// APPT_TYPES) leggen soort, bedrag en klant vast uit de database. Eén keer per
+// afspraak: fee_email_sent_at wordt vóór het versturen gezet met een
+// voorwaardelijke update (twee tabbladen of een dubbele tik sturen geen twee
+// mails); lukt het versturen niet, dan gaat de markering weer weg.
+// Een late annulering krijgt alleen deze mail, niet ook booking_cancelled
+// (de app slaat die dan over): deze mail zegt al dat de afspraak niet doorgaat.
+if(type==="fee_request"){
+if(!callerId||!b.fee_kind)return new Response(JSON.stringify({error:"not_allowed"}),{status:403,headers:{...headers,"Content-Type":"application/json"}});
+const claimTs=new Date().toISOString();
+// Terugdraaien raakt alleen ONZE claim (zelfde tijdstempel), nooit die van een ander verzoek.
+const unclaim=()=>fetch(`${SU}/rest/v1/appointments?id=eq.${encodeURIComponent(b.appointment_id)}&fee_email_sent_at=eq.${encodeURIComponent(claimTs)}`,{method:"PATCH",headers:{"apikey":SK,"Authorization":`Bearer ${SK}`,"Content-Type":"application/json"},body:JSON.stringify({fee_email_sent_at:null})}).catch(()=>{});
+const claimR=await fetch(`${SU}/rest/v1/appointments?id=eq.${encodeURIComponent(b.appointment_id)}&fee_email_sent_at=is.null`,{method:"PATCH",headers:{"apikey":SK,"Authorization":`Bearer ${SK}`,"Content-Type":"application/json","Prefer":"return=representation"},body:JSON.stringify({fee_email_sent_at:claimTs})});
+// Mislukte claim (5xx, time-out) is iets anders dan "al verstuurd": de app
+// rekent already_sent als geslaagd en zou dan ook de annuleringsmail overslaan.
+if(!claimR.ok){console.error("fee_request claim mislukt:",claimR.status,(await claimR.text().catch(()=>"")).slice(0,200));return new Response(JSON.stringify({error:"claim_failed"}),{status:500,headers:{...headers,"Content-Type":"application/json"}});}
+const claimed=await claimR.json().catch(()=>undefined);
+// Onleesbaar antwoord: de claim is misschien wel gezet. Terugdraaien en als fout melden.
+if(!Array.isArray(claimed)){await unclaim();return new Response(JSON.stringify({error:"claim_failed"}),{status:500,headers:{...headers,"Content-Type":"application/json"}});}
+if(claimed.length===0)return new Response(JSON.stringify({error:"already_sent"}),{status:409,headers:{...headers,"Content-Type":"application/json"}});
+const late=b.fee_kind==="late_cancel";
+const pct=Number(b.fee_pct)||0;const hrs=Number(b.cancel_hours)||0;
+const fee=Number(b.fee)||0,paid=Number(b.fee_paid)||0,due=Number(b.fee_due)||0;
+const who=eS?`<strong>${eS}</strong>`:txt(lang,"de salon","the salon","el salón");
+const subj=late
+?txt(lang,`Vergoeding voor je late annulering bij ${b.salon_name}`,`Late cancellation fee from ${b.salon_name}`,`Cargo por cancelación tardía de ${b.salon_name}`)
+:txt(lang,`Vergoeding voor je gemiste afspraak bij ${b.salon_name}`,`Missed appointment fee from ${b.salon_name}`,`Cargo por cita perdida de ${b.salon_name}`);
+const h2=late?txt(lang,"Late annulering","Late cancellation","Cancelación tardía"):txt(lang,"Gemiste afspraak","Missed appointment","Cita perdida");
+const pctTxt=pct>0?txt(lang,`${pct}% van het afspraakbedrag`,`${pct}% of the appointment price`,`el ${pct}% del importe de la cita`):txt(lang,"een vergoeding","a fee","un cargo");
+const intro=late
+?(hrs>0
+?txt(lang,`Je afspraak bij ${who} is minder dan ${hrs} uur van tevoren afgezegd. Volgens het boekingsbeleid van de salon wordt daarvoor ${pctTxt} in rekening gebracht.`,`Your appointment at ${who} was cancelled less than ${hrs} hours in advance. Under the salon's booking policy, ${pctTxt} is charged for this.`,`Tu cita en ${who} se canceló con menos de ${hrs} horas de antelación. Según la política de reservas del salón, se cobra ${pctTxt}.`)
+:txt(lang,`Je afspraak bij ${who} is kort van tevoren afgezegd. Volgens het boekingsbeleid van de salon wordt daarvoor ${pctTxt} in rekening gebracht.`,`Your appointment at ${who} was cancelled at short notice. Under the salon's booking policy, ${pctTxt} is charged for this.`,`Tu cita en ${who} se canceló con poca antelación. Según la política de reservas del salón, se cobra ${pctTxt}.`))
+:txt(lang,`Je bent niet verschenen op je afspraak bij ${who} en had niet afgezegd. Volgens het boekingsbeleid van de salon wordt daarvoor ${pctTxt} in rekening gebracht.`,`You did not attend your appointment at ${who} and had not cancelled. Under the salon's booking policy, ${pctTxt} is charged for this.`,`No acudiste a tu cita en ${who} y no la habías cancelado. Según la política de reservas del salón, se cobra ${pctTxt}.`);
+const feeLabel=pct>0?txt(lang,`Vergoeding (${pct}%)`,`Fee (${pct}%)`,`Cargo (${pct}%)`):txt(lang,"Vergoeding","Fee","Cargo");
+const pb=payBlockHtml(due,String(`${b.salon_name||"Salon"} ${b.date||""}`).slice(0,100));
+try{
+await send(plainText(b.client_email),plainText(subj),nMail(`${nHead("hreceipt",h2,intro)}${nCard([["scissors",nLab(txt(lang,"Behandeling","Treatment","Servicio"))+nVal(eSv)],["calendar",nLab(txt(lang,"Was gepland op","Was scheduled for","Estaba programada para"))+nVal(eD)+(b.time?nSub(eT):"")],["tag",nLab(txt(lang,"Te betalen","Amount due","Importe a pagar"))+nBig(fP(due))+nKV(txt(lang,"Prijs behandeling","Treatment price","Precio del tratamiento"),fP(b.price))+nKV(feeLabel,fP(fee))+(paid>0.005?nKV(txt(lang,"Al betaald","Already paid","Ya pagado"),fP(paid)):"")]])}${pb||nNote(txt(lang,"De salon laat je weten hoe je kunt betalen.","The salon will let you know how to pay.","El salón te indicará cómo pagar."))}${nFoot(txt(lang,"Klopt er iets niet? Beantwoord deze mail, dan komt je bericht bij de salon.","Something not right? Reply to this email and your message goes to the salon.","¿Algo no está bien? Responde a este correo y tu mensaje llegará al salón."))}`));
+}catch(e){
+await unclaim();
+throw e;}
+}
 if(type==="appointment_updated"){
 const oldDate=b.old_date?esc(fmtD(b.old_date,lang)):"";
 const oldTime=esc(usTime(b.old_time||""));

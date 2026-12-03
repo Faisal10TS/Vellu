@@ -508,7 +508,12 @@ serve(async (req) => {
     return json(200, { status: "valid", appointment: sanitize(appt), country_code: cc, ...salonBits }, origin);
   }
 
-  const cleanReason = reason ? String(reason).trim().slice(0, 500) : null;
+  // Interne merktekens in cancellation_reason (late_cancel = late annulering met
+  // vergoeding, sinds 03-12-2026; prepay_expired) mag een klant niet zelf als
+  // reden typen: late_cancel zou de vergoedingstrigger laten afgaan.
+  const RESERVED_REASONS = new Set(["late_cancel", "prepay_expired"]);
+  const rawReason = reason ? String(reason).trim().slice(0, 500) : "";
+  const cleanReason = rawReason && !RESERVED_REASONS.has(rawReason.toLowerCase()) ? rawReason : null;
 
   // Atomisch claimen: alleen een afspraak die NU nog bevestigd of gereserveerd
   // is, gaat naar 'cancelled'. Twee keer snel op de knop (of de salon die
