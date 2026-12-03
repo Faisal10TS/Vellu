@@ -24,6 +24,17 @@
 //
 // Het venster is drie dagen breed zodat één mislukte cron-run de mail niet laat
 // verdampen; followup_sent voorkomt dat iemand hem twee keer krijgt.
+//
+// EÉN MAIL PER BEZOEKDAG (03-12-2026). Een klant die op één dag bij twee
+// teamleden kwam, heeft vaak twee losse afspraken (09:00 bij de een, 11:30 bij
+// de ander). Ze kreeg dan twee mails met elk een eigen link, en haar review
+// telde alleen voor het teamlid van de link waarop ze tikte. Nu krijgen alle
+// afspraken van één salon + datum + e-mailadres + voornaam samen één mail en
+// één link (de voornaam houdt een moeder en dochter onder één adres apart).
+// De link hangt aan één afspraak (unieke index); welke afspraken er nog meer
+// bij die dag horen, rekent de database zelf uit (review_day_all en
+// review_day_appointments, zelfde regels als hier): het formulier vraagt
+// sterren voor iedereen van die dag en één review sluit de hele dag af.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -144,10 +155,12 @@ const langFor = (apptLang: string | null, salon: any) => {
 const T = {
   nl: {
     subject: (s: string) => `Hoe was je afspraak bij ${s}?`,
+    subjectDay: (s: string) => `Hoe was je bezoek bij ${s}?`,
     hi: (n: string) => n ? `Hoi ${n},` : "Hoi,",
     intro: (s: string) => `Je was onlangs bij <strong>${s}</strong>:`,
     ask: "We horen graag hoe het was — het kost je een halve minuut.",
     cta: "Beoordeel je afspraak",
+    ctaDay: "Beoordeel je bezoek",
     ctaGoogle: "Ook op Google",
     googleHint: (s: string) => `Een review op Google helpt ${s} nog meer`,
     rebook: "Opnieuw boeken →",
@@ -155,10 +168,12 @@ const T = {
   },
   en: {
     subject: (s: string) => `How was your visit to ${s}?`,
+    subjectDay: (s: string) => `How was your visit to ${s}?`,
     hi: (n: string) => n ? `Hi ${n},` : "Hi,",
     intro: (s: string) => `You recently visited <strong>${s}</strong>:`,
     ask: "We'd love to hear how it went — it takes half a minute.",
     cta: "Rate your appointment",
+    ctaDay: "Rate your visit",
     ctaGoogle: "Also on Google",
     googleHint: (s: string) => `A Google review helps ${s} even more`,
     rebook: "Book again →",
@@ -166,10 +181,12 @@ const T = {
   },
   es: {
     subject: (s: string) => `¿Cómo fue tu cita en ${s}?`,
+    subjectDay: (s: string) => `¿Cómo fue tu visita a ${s}?`,
     hi: (n: string) => n ? `Hola ${n},` : "Hola,",
     intro: (s: string) => `Estuviste hace poco en <strong>${s}</strong>:`,
     ask: "Nos encantaría saber cómo fue — te lleva medio minuto.",
     cta: "Valora tu cita",
+    ctaDay: "Valora tu visita",
     ctaGoogle: "También en Google",
     googleHint: (s: string) => `Una reseña en Google ayuda aún más a ${s}`,
     rebook: "Reservar de nuevo →",
@@ -198,6 +215,21 @@ const isSaleRow = (a: any) =>
   (!a?.service_id && (parseInt(a?.service_duration) || 0) === 0 &&
     Array.isArray(a?.products) && a.products.length > 0);
 
+// Sorteersleutel voor de tijd ("9:00" -> "09:00"; zonder tijd achteraan), net
+// als de volgorde in review_day_appointments.
+const hmKey = (time: unknown) => {
+  const m = /^\s*(\d{1,2}):(\d{2})/.exec(String(time ?? ""));
+  return m ? m[1].padStart(2, "0") + ":" + m[2] : "99:99";
+};
+// ilike-patroon: `_` en `%` zijn jokers, en `_` komt in e-mailadressen voor.
+const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+// Wie is "dezelfde klant" op een bezoekdag: zelfde adres (getrimd, kleine
+// letters) én zelfde voornaam (eerste woord, kleine letters). Zo blijven een
+// moeder en dochter onder één adres twee klanten. Zelfde regel als
+// review_day_mail_key/review_day_name_key in de database.
+const mailKey = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const nameKey = (s: unknown) => String(s ?? "").trim().replace(/\s+/g, " ").split(" ")[0].toLowerCase();
+
 serve(async (req) => {
   if (!(await cronAuthorized(req))) {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
@@ -224,6 +256,9 @@ serve(async (req) => {
     }
 
     let sent = 0, skipped = 0, failed = 0;
+    // Eerst per afspraak de deurchecks, dan groeperen per bezoekdag:
+    // salon + datum + e-mailadres (zonder hoofdletters/spaties) + voornaam.
+    const days = new Map<string, any[]>();
     for (const appt of appointments || []) {
       if (!appt.client_email) { skipped++; continue; }
       // Geen adres-vorm (Eydy zette "." in het e-mailveld, 02-09): Resend
@@ -238,17 +273,71 @@ serve(async (req) => {
       // de claim zodat followup_sent niet op true gaat.
       if ((appt.profiles as any)?.deactivated_at) { skipped++; continue; }
 
+      const dayKey = `${appt.owner_id}|${appt.date}|${mailKey(appt.client_email)}|${nameKey(appt.client_name)}`;
+      const list = days.get(dayKey);
+      if (list) list.push(appt); else days.set(dayKey, [appt]);
+    }
+
+    for (const group of days.values()) {
+      group.sort((x: any, y: any) => hmKey(x.time).localeCompare(hmKey(y.time)) || String(x.id).localeCompare(String(y.id)));
+
       // Eerst claimen, dan pas mailen (E2-04): twee runs tegelijk lazen
       // dezelfde rij en stuurden allebei. Alleen wie de vlag omzet, mailt; een
-      // mislukte mail geeft de claim verderop terug.
-      const { data: claimed, error: claimErr } = await supabase
+      // mislukte mail geeft de claim verderop terug. Sinds 03-12 de hele dag
+      // in één update.
+      const { data: claimedRows, error: claimErr } = await supabase
         .from("appointments")
         .update({ followup_sent: true })
-        .eq("id", appt.id)
+        .in("id", group.map((a: any) => a.id))
         .not("followup_sent", "is", true)
         .select("id");
-      if (claimErr) { console.error("followup claim failed:", appt.id, claimErr.message); skipped++; continue; }
-      if (!claimed || claimed.length === 0) { skipped++; continue; }
+      if (claimErr) { console.error("followup claim failed:", group.map((a: any) => a.id).join(","), claimErr.message); skipped += group.length; continue; }
+      const claimedSet = new Set((claimedRows || []).map((r: any) => r.id));
+      const appts = group.filter((a: any) => claimedSet.has(a.id));
+      skipped += group.length - appts.length;
+      if (appts.length === 0) continue;
+      const claimedIds: string[] = appts.map((a: any) => a.id);
+      const appt = appts[0];
+      const clientEmail = String(appt.client_email).trim();
+      const releaseClaim = () => supabase.from("appointments").update({ followup_sent: false }).in("id", claimedIds);
+
+      // Alle afspraken van deze bezoekdag, welke status ook (zelfde regel als
+      // review_day_all in de database). Per salon per dag een handvol rijen;
+      // adres en voornaam vergelijken we hier, niet met ilike, zodat een
+      // opgeslagen adres met spaties eromheen ook meetelt.
+      const { data: dayRows, error: dayErr } = await supabase
+        .from("appointments")
+        .select("id, client_email, client_name, status, followup_sent, followup_sent_at")
+        .eq("owner_id", appt.owner_id)
+        .eq("date", appt.date);
+      if (dayErr) {
+        console.error("followup day check failed:", claimedIds.join(","), dayErr.message);
+        await releaseClaim();
+        skipped += appts.length;
+        continue;
+      }
+      const sameDay = (dayRows || []).filter((r: any) =>
+        mailKey(r.client_email) === mailKey(appt.client_email) && nameKey(r.client_name) === nameKey(appt.client_name));
+      const dayAllIds: string[] = Array.from(new Set([...claimedIds, ...sameDay.map((r: any) => r.id)]));
+      // Kreeg deze dag al een reviewmail? Bv. een afspraak die de salon pas
+      // later voor die dag invoerde. Dan geen tweede mail: de link van die
+      // eerste mail dekt deze afspraak ook. Alleen een ECHT verstuurde mail
+      // telt (followup_sent_at); followup_sent zonder tijdstip is de claim
+      // van een run die op dit moment mailt. Dan geven we onze claim terug en
+      // kijkt de volgende run (binnen GRACE_DAYS) opnieuw, anders konden twee
+      // runs elkaars claim voor een mail aanzien en mailde niemand.
+      const others = sameDay.filter((r: any) => !claimedSet.has(r.id) && r.followup_sent === true &&
+        !["cancelled", "no_show"].includes(String(r.status || "")));
+      if (others.some((r: any) => !r.followup_sent_at)) {
+        await releaseClaim();
+        skipped += appts.length;
+        continue;
+      }
+      if (others.length > 0) {
+        await supabase.from("appointments").update({ followup_sent_at: new Date().toISOString() }).in("id", claimedIds);
+        skipped += appts.length;
+        continue;
+      }
 
       const p: any = appt.profiles || {};
       const salonName = p.business_name || "de salon";
@@ -256,8 +345,9 @@ serve(async (req) => {
       const eSalon = esc(salonName);
       const slug = p.slug || "";
       const accent = /^#[0-9a-f]{6}$/i.test(String(p.accent_color || "")) ? p.accent_color : "#c9a96e";
-      const lang = langFor(appt.lang, p);
+      const lang = langFor(appts.find((a: any) => a.lang)?.lang ?? null, p);
       const t = T[lang as keyof typeof T];
+      const multi = appts.length > 1;
 
       // ?review=true kón nooit werken: de app geeft bewust een leeg e-mailadres
       // door (een ?email=-parameter is te vervalsen) terwijl de RLS-regel op
@@ -266,38 +356,60 @@ serve(async (req) => {
       // wisselt dat token in voor de identiteit die wij hier vastleggen.
       let reviewUrl = "";
       try {
-        // Eén token per afspraak (unique index). Mislukte de mail de vorige
-        // run ná het aanmaken van de token, dan staat die er al: hergebruiken
-        // in plaats van op de index stuklopen en de mail zonder knop sturen.
-        // (request-review-link kan ondertussen ook een token hebben gemaakt.)
-        const { data: bestaand } = await supabase
-          .from("review_tokens")
-          .select("token")
-          .eq("appointment_id", appt.id)
-          .is("used_at", null)
-          .gt("expires_at", new Date().toISOString())
-          .limit(1);
-        let token = bestaand?.[0]?.token as string | undefined;
-        if (!token) {
-          token = generateToken();
-          const expiresAt = new Date(Date.now() + REVIEW_TOKEN_DAYS * 24 * 60 * 60 * 1000).toISOString();
-          const { error: tokenError } = await supabase.from("review_tokens").insert({
-            token,
-            appointment_id: appt.id,
-            owner_id: appt.owner_id,
-            client_email: appt.client_email,
-            expires_at: expiresAt,
-          });
-          if (tokenError) throw tokenError;
+        // Eén link voor de hele dag. Eén token per afspraak (unique index):
+        // staat er van een vorige run (mail mislukt ná het aanmaken) of van
+        // request-review-link al een geldige link bij een van de afspraken,
+        // dan die hergebruiken; anders een nieuwe bij de eerste afspraak
+        // zonder link; hebben ze allemaal al een verlopen link, dan de eerste
+        // daarvan verversen. Is de dag al beoordeeld (bv. via "Schrijf een
+        // review" op de boekingspagina), dan geen knop.
+        // "Al beoordeeld" kijkt naar ALLE afspraken van de dag (ook een
+        // geannuleerde of een die niet in deze run zit), net als
+        // review_day_reviewed; hergebruiken alleen een link van onze eigen.
+        const nowMs = Date.now();
+        const [{ data: tokRows, error: tokErr }, { data: revRows, error: revErr }] = await Promise.all([
+          supabase.from("review_tokens").select("token, appointment_id, used_at, expires_at").in("appointment_id", dayAllIds),
+          supabase.from("reviews").select("id").in("appointment_id", dayAllIds).limit(1),
+        ]);
+        if (tokErr) throw tokErr;
+        if (revErr) throw revErr;
+        const dayToks: any[] = tokRows || [];
+        const toks: any[] = dayToks.filter((r) => claimedSet.has(r.appointment_id));
+        const dayReviewed = (revRows || []).length > 0 || dayToks.some((r) => r.used_at);
+        if (!dayReviewed) {
+          let token = toks.find((r) => !r.used_at && new Date(r.expires_at).getTime() > nowMs)?.token as string | undefined;
+          if (!token) {
+            token = generateToken();
+            const expiresAt = new Date(nowMs + REVIEW_TOKEN_DAYS * 24 * 60 * 60 * 1000).toISOString();
+            const free = appts.find((a: any) => !toks.some((r) => r.appointment_id === a.id));
+            if (free) {
+              const { error: tokenError } = await supabase.from("review_tokens").insert({
+                token,
+                appointment_id: free.id,
+                owner_id: free.owner_id,
+                client_email: free.client_email,
+                expires_at: expiresAt,
+              });
+              if (tokenError) throw tokenError;
+            } else {
+              const { data: refreshed, error: refreshErr } = await supabase.from("review_tokens")
+                .update({ token, expires_at: expiresAt, created_at: new Date(nowMs).toISOString() })
+                .eq("token", toks[0].token)
+                .is("used_at", null)
+                .select("token");
+              if (refreshErr) throw refreshErr;
+              if (!refreshed || refreshed.length === 0) throw new Error("review token refresh: niets bijgewerkt");
+            }
+          }
+          reviewUrl = `https://vellu.cc/${slug}?review=${token}`;
         }
-        reviewUrl = `https://vellu.cc/${slug}?review=${token}`;
       } catch (tokenErr) {
         // Bewuste keuze: de mail gaat wél de deur uit, zonder reviewknop. De
         // rest (bedankje, Google-review, opnieuw boeken) heeft op zichzelf
         // waarde, en followup_sent gaat daarna op true — dus de klant krijgt
         // deze mail niet alsnog dubbel. Wel loggen, want structureel falen hier
         // betekent stilzwijgend geen enkele eigen review meer.
-        console.error("Review token aanmaken mislukt (mail gaat zonder reviewknop):", appt.id, tokenErr);
+        console.error("Review token aanmaken mislukt (mail gaat zonder reviewknop):", claimedIds.join(","), tokenErr);
       }
       const rebookUrl = `https://vellu.cc/${slug}`;
       // Zonder geldig token geen knop: een link die gegarandeerd op een foutmelding
@@ -305,7 +417,7 @@ serve(async (req) => {
       const reviewBlock = reviewUrl
         ? `<p style="font-size: 14px; color: #555; line-height: 1.6;">${t.ask}</p>
                 <div style="text-align: center; margin: 24px 0;">
-                  <a href="${esc(reviewUrl)}" style="display: inline-block; background: ${accent}; color: #0d0b0a; padding: 14px 32px; border-radius: 100px; text-decoration: none; font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">${t.cta}</a>
+                  <a href="${esc(reviewUrl)}" style="display: inline-block; background: ${accent}; color: #0d0b0a; padding: 14px 32px; border-radius: 100px; text-decoration: none; font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">${multi ? t.ctaDay : t.cta}</a>
                 </div>`
         : "";
       // Heeft de salon een Google-vestiging gekoppeld, dan komt daar een TWEEDE
@@ -318,13 +430,18 @@ serve(async (req) => {
       // als de trigger appointments_loyalty_stamp (afgerond, geen kassaverkoop,
       // sinds loyalty_since). Vol = de code is al apart gemaild (loyalty-notify).
       let loyaltyBlock = "";
-      if (p.loyalty_enabled && (parseInt(p.loyalty_visits) || 0) > 0 && appt.status === "completed") {
+      // Afgeronde afspraken van deze dag (bij een bezoekdag met meer afspraken
+      // telt elke afgeronde mee voor wie er een stempel bij krijgt).
+      const doneAppts = appts.filter((a: any) => a.status === "completed");
+      if (p.loyalty_enabled && (parseInt(p.loyalty_visits) || 0) > 0 && doneAppts.length > 0) {
         const need = parseInt(p.loyalty_visits);
         const pct = parseInt(p.loyalty_discount_pct) || 0;
         // Alle afgeronde bezoeken van deze klant (zelfde regels als de trigger),
         // in JS geteld: per teamlid moet er in de breakdown gekeken worden en
-        // dat is via de REST-filter niet uit te drukken.
-        const mailPattern = String(appt.client_email).replace(/[\\%_]/g, (m: string) => `\\${m}`);
+        // dat is via de REST-filter niet uit te drukken. Het adres gaat als
+        // ilike-patroon mee precies zoals het op de afspraak staat (zoals vóór
+        // 03-12): getrimd vond het een adres met een spatie erachter niet terug.
+        const mailPattern = likeEscape(String(doneAppts[0].client_email));
         // Ingangsdatum per klant (manual_clients.loyalty_since, 06-10-2026):
         // de online kaart van deze klant begint dan, niet op de salondatum —
         // zelfde regel als de trigger (laatste datum wint bij dubbele rijen).
@@ -343,7 +460,7 @@ serve(async (req) => {
         // Per teamlid: één regel per stylist die in DIT bezoek iets deed.
         let cards: { name: string; visits: number }[] = [];
         if (p.loyalty_per_staff) {
-          const ids = Array.from(new Set([...(Array.isArray(appt.service_breakdown) ? appt.service_breakdown.map((q: any) => q?.staff_id) : []), appt.staff_id].filter((x: any) => typeof x === "string" && x.length === 36)));
+          const ids = Array.from(new Set(doneAppts.flatMap((d: any) => [...(Array.isArray(d.service_breakdown) ? d.service_breakdown.map((q: any) => q?.staff_id) : []), d.staff_id]).filter((x: any) => typeof x === "string" && x.length === 36)));
           if (ids.length > 0) {
             const { data: staffRows } = await supabase.from("staff_members").select("id, name").in("id", ids);
             cards = ids.map((sid: string) => ({ name: String((staffRows || []).find((s: any) => s.id === sid)?.name || ""), visits: rows.filter((a: any) => involves(a, sid)).length }));
@@ -351,6 +468,9 @@ serve(async (req) => {
         } else {
           cards = [{ name: "", visits: rows.length }];
         }
+        // 0 bezoeken gevonden = de telling klopt niet (een afgeronde afspraak
+        // van vandaag hoort er altijd bij); dan liever geen kaart dan "vol".
+        cards = cards.filter((k) => k.visits > 0);
         const blocks = cards.map(({ name, visits }) => {
           const inCycle = visits % need; // 0 = zojuist vol
           const bij = name ? (lang === "nl" ? ` bij ${esc(name)}` : lang === "es" ? ` con ${esc(name)}` : ` with ${esc(name)}`) : "";
@@ -372,21 +492,21 @@ serve(async (req) => {
           },
           body: JSON.stringify({
             from: "Vellu <noreply@vellu.cc>",
-            to: [appt.client_email],
-            subject: t.subject(salonName),
+            to: [clientEmail],
+            subject: multi ? t.subjectDay(salonName) : t.subject(salonName),
             html: `
               <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px 24px; color: #1a1714;">
                 <div style="text-align: center; margin-bottom: 32px;">
                   <div style="font-size: 24px; font-weight: 300; letter-spacing: 0.18em; color: ${accent};">vellu</div>
                 </div>
 
-                <p style="font-size: 16px; margin-bottom: 8px;">${t.hi(esc(appt.client_name?.split(" ")[0] || ""))}</p>
+                <p style="font-size: 16px; margin-bottom: 8px;">${t.hi(esc((appts.find((a: any) => String(a.client_name || "").trim())?.client_name || "").trim().split(" ")[0] || ""))}</p>
 
                 <p style="font-size: 14px; color: #555; line-height: 1.6;">${t.intro(eSalon)}</p>
 
                 <div style="background: #f8f7f5; border-radius: 12px; padding: 16px; margin: 16px 0;">
-                  <div style="font-weight: 500;">${esc(appt.service_name || "")}</div>
-                  <div style="font-size: 13px; color: #888; margin-top: 4px;">${esc(usNumDate(appt.date, p.country_code))} ${t.at} ${esc(usTime(appt.time || "", p.country_code))}</div>
+                  ${appts.map((a: any, i: number) => `<div style="font-weight: 500;${i > 0 ? " margin-top: 12px;" : ""}">${esc(a.service_name || "")}</div>
+                  <div style="font-size: 13px; color: #888; margin-top: 4px;">${esc(usNumDate(a.date, p.country_code))} ${t.at} ${esc(usTime(a.time || "", p.country_code))}</div>`).join("\n                  ")}
                 </div>
 
                 ${loyaltyBlock}
@@ -412,18 +532,18 @@ serve(async (req) => {
           await supabase
             .from("appointments")
             .update({ followup_sent: true, followup_sent_at: new Date().toISOString() })
-            .eq("id", appt.id);
+            .in("id", claimedIds);
           sent++;
         } else {
           console.error("Resend error:", await res.text());
           failed++;
           // Claim teruggeven: de volgende run (binnen GRACE_DAYS) probeert opnieuw.
-          await supabase.from("appointments").update({ followup_sent: false }).eq("id", appt.id);
+          await releaseClaim();
         }
       } catch (emailError) {
         console.error("Email send error:", emailError);
         failed++;
-        await supabase.from("appointments").update({ followup_sent: false }).eq("id", appt.id);
+        await releaseClaim();
       }
     }
 

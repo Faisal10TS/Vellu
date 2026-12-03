@@ -175,7 +175,19 @@ const isSaleRow = (a: any) =>
   (!a?.service_id && (parseInt(a?.service_duration) || 0) === 0 && Array.isArray(a?.products) && a.products.length > 0);
 
 // ilike-patroon: `_` en `%` zijn jokers, en `_` komt in e-mailadressen voor.
+// (`*` is bij PostgREST óók een joker en valt niet te escapen: zo'n adres
+// weigeren we hieronder al.)
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+// Zelfde klant op een bezoekdag: adres (getrimd, kleine letters) én voornaam
+// (eerste woord, kleine letters), zoals send-followups en de database.
+const mailKey = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const nameKey = (s: unknown) => String(s ?? "").trim().replace(/\s+/g, " ").split(" ")[0].toLowerCase();
+const hmKey = (time: unknown) => {
+  const m = /^\s*(\d{1,2}):(\d{2})/.exec(String(time ?? ""));
+  return m ? m[1].padStart(2, "0") + ":" + m[2] : "99:99";
+};
+// Hoeveel bezoekdagen we hooguit langslopen op zoek naar een die nog open is.
+const MAX_DAYS_CHECKED = 10;
 
 const DUTCH_COUNTRIES = ["NL", "BE", "AW", "CW", "BQ", "SX"];
 // Laatste terugval: de taal die de salon zelf koos (profiles.salon_lang, sinds
@@ -195,6 +207,7 @@ const T = {
     intro: (s: string) => `Je vroeg op de pagina van <strong>${s}</strong> om je reviewlink. Dit is 'm — hij hoort bij je laatste bezoek:`,
     ask: "Beoordelen kost je een halve minuut. Je kunt je review ook anoniem plaatsen.",
     cta: "Beoordeel je afspraak",
+    ctaDay: "Beoordeel je bezoek",
     note: "Niet zelf aangevraagd? Dan kun je deze mail gewoon negeren; zonder de knop gebeurt er niets.",
     at: "om",
   },
@@ -204,6 +217,7 @@ const T = {
     intro: (s: string) => `You asked for your review link on the page of <strong>${s}</strong>. Here it is — it belongs to your most recent visit:`,
     ask: "It takes half a minute. You can also post your review anonymously.",
     cta: "Rate your appointment",
+    ctaDay: "Rate your visit",
     note: "Didn't request this? Just ignore this email — nothing happens without the button.",
     at: "at",
   },
@@ -213,6 +227,7 @@ const T = {
     intro: (s: string) => `Pediste tu enlace de reseña en la página de <strong>${s}</strong>. Aquí lo tienes — corresponde a tu última visita:`,
     ask: "Te lleva medio minuto. También puedes publicar tu reseña de forma anónima.",
     cta: "Valora tu cita",
+    ctaDay: "Valora tu visita",
     note: "¿No lo pediste tú? Ignora este correo; sin el botón no pasa nada.",
     at: "a las",
   },
@@ -231,6 +246,10 @@ serve(async (req) => {
   const email = String(body?.email || "").trim().toLowerCase();
   if (!/^[a-z0-9-]{1,80}$/.test(slug)) return json(400, { error: "invalid_salon" }, origin);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) return json(400, { error: "invalid_email" }, origin);
+  // `*` werkt in een ilike-filter van PostgREST als joker (net als %): met
+  // "*@*.**" vond de functie elke klant van de salon. Geen echt adres heeft
+  // een `*`, dus weigeren; verderop vergelijken we bovendien exact.
+  if (email.includes("*")) return json(400, { error: "invalid_email" }, origin);
 
   // Vanaf hier is elk antwoord hetzelfde (regel 1), en het komt meteen: het
   // opzoeken en mailen gebeurt op de achtergrond, zodat ook de responstijd
@@ -283,32 +302,70 @@ async function verwerk(slug: string, email: string, reqLang: unknown) {
     .order("time", { ascending: false })
     .limit(25);
   if (apptErr) { console.error("appointments lookup:", apptErr); return; }
-  const candidates = (appts || []).filter((a) => !isSaleRow(a));
+  // Exact hetzelfde adres (ilike is hoofdletterongevoelig, maar een joker of
+  // een ander adres mag hier nooit doorheen: de mail noemt de afspraken).
+  const candidates = (appts || []).filter((a) => !isSaleRow(a) && mailKey(a.client_email) === email);
   if (candidates.length === 0) return;
 
-  // Al beoordeeld = er staat een review, óf de token van die afspraak is ooit
+  // Een review hoort sinds 03-12-2026 bij een BEZOEKDAG: alle afspraken van
+  // deze klant (adres + voornaam) bij deze salon op één datum, zie
+  // send-followups. Een dag is al beoordeeld als er bij een van ALLE
+  // afspraken van die dag (ook een geannuleerde, of een die buiten de 25
+  // hierboven valt) een review staat, óf als een link van die dag ooit is
   // ingewisseld (used_at). Dat tweede vangt een review die de eigenaar daarna
   // heeft verwijderd: die krijgt de klant niet via deze weg een tweede keer.
-  const ids = candidates.map((a) => a.id);
-  const [{ data: done }, { data: toks }] = await Promise.all([
-    supabase.from("reviews").select("appointment_id").in("appointment_id", ids),
-    supabase.from("review_tokens").select("appointment_id, token, used_at, expires_at, last_sent_at").in("appointment_id", ids),
-  ]);
-  const reviewed = new Set((done || []).map((r: any) => r.appointment_id));
-  const tokenByAppt = new Map((toks || []).map((t: any) => [t.appointment_id, t]));
-  const appt = candidates.find((a) => !reviewed.has(a.id) && !tokenByAppt.get(a.id)?.used_at);
-  if (!appt) return;
+  // Zelfde regel als review_day_reviewed(review_day_all(..)) in de database,
+  // dus de link die we mailen zegt nooit meteen "al beoordeeld". De jongste
+  // dag die nog open is, wint.
+  const units: { date: string; nk: string }[] = [];
+  for (const a of candidates) {
+    const nk = nameKey(a.client_name);
+    if (!units.some((u) => u.date === a.date && u.nk === nk)) units.push({ date: a.date, nk });
+  }
+  let dayAppts: any[] = [];
+  let dayToks: any[] = [];
+  for (const u of units.slice(0, MAX_DAYS_CHECKED)) {
+    const { data: dayRows, error: dayErr } = await supabase
+      .from("appointments")
+      .select("id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products")
+      .eq("owner_id", salon.id)
+      .eq("date", u.date);
+    if (dayErr) { console.error("day lookup:", dayErr); return; }
+    const all = (dayRows || []).filter((r: any) => mailKey(r.client_email) === email && nameKey(r.client_name) === u.nk);
+    const ids = all.map((r: any) => r.id);
+    if (ids.length === 0) continue;
+    const [{ data: done, error: revErr }, { data: toks, error: tokErr }] = await Promise.all([
+      supabase.from("reviews").select("appointment_id").in("appointment_id", ids).limit(1),
+      supabase.from("review_tokens").select("appointment_id, token, used_at, expires_at, last_sent_at").in("appointment_id", ids),
+    ]);
+    if (revErr || tokErr) { console.error("day review lookup:", revErr || tokErr); return; }
+    if ((done || []).length > 0 || (toks || []).some((t: any) => t.used_at)) continue;
+    // De afspraken die meetellen (zoals review_day_appointments): geen
+    // kassaverkoop, niet geannuleerd of no-show; op tijd.
+    dayAppts = all
+      .filter((r: any) => !isSaleRow(r) && !["cancelled", "no_show"].includes(String(r.status || "")))
+      .sort((x: any, y: any) => hmKey(x.time).localeCompare(hmKey(y.time)) || String(x.id).localeCompare(String(y.id)));
+    if (dayAppts.length === 0) continue;
+    // Op volgorde van de dag (de eerste afspraak eerst), zoals vóór 03-12.
+    dayToks = dayAppts.map((r: any) => (toks || []).find((t: any) => t.appointment_id === r.id)).filter(Boolean);
+    break;
+  }
+  if (dayAppts.length === 0) return;
+  // De eerste afspraak van die dag geeft naam en taal.
+  const appt = dayAppts[0];
 
-  // Eén token per afspraak (unique index review_tokens_appointment_uniq):
-  // geldig → hergebruiken; verlopen → dezelfde rij verversen met een nieuwe
-  // token en einddatum; nog geen rij → aanmaken. Elke verzending stempelt
-  // last_sent_at; dezelfde link gaat hooguit één keer per 8 uur weg. Het
-  // stempel bij hergebruik is voorwaardelijk (claim), zodat twee gelijktijdige
-  // aanvragen niet allebei mailen.
+  // Eén link voor de hele dag, en één token per afspraak (unique index
+  // review_tokens_appointment_uniq): een geldige link van een van de
+  // afspraken → hergebruiken; anders een verlopen link van die dag → die rij
+  // verversen met een nieuwe token en einddatum; nog geen rij → aanmaken bij
+  // de eerste afspraak. Elke verzending stempelt last_sent_at; dezelfde link
+  // gaat hooguit één keer per 8 uur weg. Het stempel bij hergebruik is
+  // voorwaardelijk (claim), zodat twee gelijktijdige aanvragen niet allebei
+  // mailen.
   const nowIso = new Date(now).toISOString();
   const resendCutoff = new Date(now - RESEND_AFTER_MS).toISOString();
   const expiresAt = new Date(now + REVIEW_TOKEN_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const existing = tokenByAppt.get(appt.id);
+  const existing =dayToks.find((t) => new Date(t.expires_at).getTime() > now) || dayToks[0];
   let token: string;
   if (existing && new Date(existing.expires_at).getTime() > now) {
     token = String(existing.token);
@@ -350,7 +407,7 @@ async function verwerk(slug: string, email: string, reqLang: unknown) {
       headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from: "Vellu <noreply@vellu.cc>",
-        to: [appt.client_email],
+        to: [String(appt.client_email).trim()],
         subject: t.subject(salonName.replace(/[\r\n]+/g, " ")),
         html: `
           <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px 24px; color: #1a1714;">
@@ -360,12 +417,12 @@ async function verwerk(slug: string, email: string, reqLang: unknown) {
             <p style="font-size: 16px; margin-bottom: 8px;">${t.hi(firstName)}</p>
             <p style="font-size: 14px; color: #555; line-height: 1.6;">${t.intro(eSalon)}</p>
             <div style="background: #f8f7f5; border-radius: 12px; padding: 16px; margin: 16px 0;">
-              <div style="font-weight: 500;">${esc(appt.service_name || "")}</div>
-              <div style="font-size: 13px; color: #888; margin-top: 4px;">${esc(usNumDate(appt.date, salon.country_code))} ${t.at} ${esc(usTime(appt.time || "", salon.country_code))}</div>
+              ${dayAppts.map((a, i) => `<div style="font-weight: 500;${i > 0 ? " margin-top: 12px;" : ""}">${esc(a.service_name || "")}</div>
+              <div style="font-size: 13px; color: #888; margin-top: 4px;">${esc(usNumDate(a.date, salon.country_code))} ${t.at} ${esc(usTime(a.time || "", salon.country_code))}</div>`).join("\n              ")}
             </div>
             <p style="font-size: 14px; color: #555; line-height: 1.6;">${t.ask}</p>
             <div style="text-align: center; margin: 24px 0;">
-              <a href="${esc(reviewUrl)}" style="display: inline-block; background: ${accent}; color: #0d0b0a; padding: 14px 32px; border-radius: 100px; text-decoration: none; font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">${t.cta}</a>
+              <a href="${esc(reviewUrl)}" style="display: inline-block; background: ${accent}; color: #0d0b0a; padding: 14px 32px; border-radius: 100px; text-decoration: none; font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">${dayAppts.length > 1 ? t.ctaDay : t.cta}</a>
             </div>
             <p style="font-size: 12px; color: #999; line-height: 1.6;">${t.note}</p>
             <hr style="border: none; border-top: 1px solid #eee; margin: 32px 0;" />

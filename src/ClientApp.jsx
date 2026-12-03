@@ -393,11 +393,15 @@ function ReviewForm({ token, lang, t, accent, salonSlug }) {
   // formulier dat toch zou falen maar één nette uitleg.
   const staleLink = token === "true";
   const canSubmit = !!token && !staleLink;
+  // Sinds 03-12-2026 hoort een review bij de hele bezoekdag: had de klant op
+  // één dag twee afspraken (en dus misschien twee links), dan is ook de tweede
+  // link gebruikt zodra ze via de eerste een review schreef. "Via deze link"
+  // klopte dan niet meer.
   const usedText = lang === "nl"
-    ? "Je hebt via deze link al een review achtergelaten. Bedankt!"
+    ? "Je hebt voor dit bezoek al een review achtergelaten. Bedankt!"
     : lang === "es"
-      ? "Ya has dejado una reseña con este enlace. ¡Gracias!"
-      : "You've already left a review with this link. Thank you!";
+      ? "Ya has dejado una reseña de esta visita. ¡Gracias!"
+      : "You've already left a review for this visit. Thank you!";
 
   // Vooraf vragen of de link nog werkt en wie de klant hielp (02-12-2026), zodat
   // een gebruikte of verlopen link meteen uitleg krijgt i.p.v. pas na het

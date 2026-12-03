@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 03-12-2026: één reviewmail per bezoekdag (verzoek van een teamsalon):
+    // losse afspraken van één klant op één dag = één mail, één review met
+    // sterren voor iedereen; oude reviews tellen mee voor die teamleden.
+    id: "2026-12-03c",
+    date: "2026-12-03",
+    title: { nl: "Eén review per bezoek", en: "One review per visit", es: "Una reseña por visita" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Komt een klant op één dag bij twee teamleden (twee losse afspraken)? Dan krijgt de klant nu één reviewmail en geeft in één review sterren aan allebei. Oudere reviews van zo'n dag tellen nu ook mee voor het andere teamlid.",
+          en: "Does a client see two team members on the same day (two separate appointments)? The client now gets one review email and rates both in one review. Older reviews from such a day now also count for the other team member.",
+          es: "¿Un cliente visita a dos miembros del equipo el mismo día (dos citas separadas)? Ahora recibe un solo correo de reseña y valora a ambos en una sola reseña. Las reseñas anteriores de un día así ahora también cuentan para el otro miembro.",
+        },
+      },
+    ],
+  },
+  {
     // 03-12-2026: late annulering + mail over de vergoeding (verzoek van een
     // salon): zelfde percentage als de no-show-vergoeding; Vellu int niets.
     id: "2026-12-03b",
