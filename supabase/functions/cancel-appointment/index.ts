@@ -505,7 +505,7 @@ serve(async (req) => {
   }
 
   if (action === "check") {
-    return json(200, { status: "valid", appointment: sanitize(appt), country_code: cc, ...salonBits }, origin);
+    return json(200, { status: "valid", appointment: sanitize(appt, true), country_code: cc, ...salonBits }, origin);
   }
 
   // Interne merktekens in cancellation_reason (late_cancel = late annulering met
@@ -666,15 +666,18 @@ serve(async (req) => {
   }, origin);
 });
 
-function sanitize(a: any) {
+// Alleen wat de annuleerpagina toont (App.jsx). Naam en e-mailadres van de klant
+// gingen ook mee maar worden nergens gebruikt; wie de link heeft (doorgestuurde
+// mail, en tot 05-12-2026 ook een medewerker) kreeg ze zo te zien. De prijs
+// staat alleen op het bevestigscherm (status valid): de andere antwoorden
+// (geannuleerd, verlopen, te laat) geven hem niet meer, ook niet aan een oud token.
+function sanitize(a: any, withPrice = false) {
   return {
     id: a.id,
     date: a.date,
     time: a.time,
     service_name: a.service_name,
-    service_price: a.service_price,
-    client_name: a.client_name,
-    client_email: a.client_email,
+    ...(withPrice ? { service_price: a.service_price } : {}),
     status: a.status,
     owner_id: a.owner_id,
     staff_id: a.staff_id,

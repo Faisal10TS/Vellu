@@ -308,7 +308,13 @@ delete b.tax_lines;
 // Een medewerker zonder zicht op omzet stuurt geen prijs mee (StaffApp); dan het
 // bedrag van de afspraak zelf, anders stond er "Totaal 0,00" in de bevestiging.
 if(b.price===undefined||b.price===null||b.price==="")b.price=ap.service_price;
-if(cm){const tk=await rest(`cancellation_tokens?token=eq.${cm[1]}&appointment_id=eq.${enc(ap.id)}&select=id&limit=1`);if(tk?.length)b.cancel_url=`https://vellu.cc/cancel/${cm[1]}`;}
+// Annuleerlink voor een medewerker (05-12-2026): zij leest geen tokens meer
+// (RLS alleen de eigenaar; met het token gaf cancel-appointment prijs en
+// e-mailadres van de klant terug). Bij een bevestiging of wijziging zoekt de
+// server het open token van deze afspraak zelf op; wat de app meestuurt telt
+// voor haar niet. Geen open token = mail zonder link, zoals voorheen.
+if(me&&(type==="booking_confirmation"||type==="appointment_updated")){try{const tk=await rest(`cancellation_tokens?appointment_id=eq.${enc(ap.id)}&used=not.is.true&expires_at=gt.${enc(new Date().toISOString())}&select=token&order=created_at.desc&limit=1`);const t=String(tk?.[0]?.token||"");if(/^[0-9a-f]{64}$/.test(t))b.cancel_url=`https://vellu.cc/cancel/${t}`;}catch(e){console.error("annuleertoken opzoeken mislukt:",e);}}
+else if(cm){const tk=await rest(`cancellation_tokens?token=eq.${cm[1]}&appointment_id=eq.${enc(ap.id)}&select=id&limit=1`);if(tk?.length)b.cancel_url=`https://vellu.cc/cancel/${cm[1]}`;}
 // Bedrijfs- en betaalgegevens. Eerst de terugval (het salonprofiel), daarna
 // overschrijven met het extra factuurprofiel, de stylist (regel 12a) of de
 // medewerker zelf.

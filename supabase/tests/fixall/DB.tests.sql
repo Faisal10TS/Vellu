@@ -326,10 +326,27 @@ begin
   r := r || pg_temp.t('WL02 user inserts waitlist', 'authenticated', cv, format($q$insert into public.waitlist (owner_id, date, client_name, client_email) values (%L, current_date + 2, 'ZZ', 'zz-wl@example.test')$q$, bloom), 'err') || nl;
   r := r || pg_temp.t('WL03 service_role inserts with lang', 'service_role', cs, format($q$insert into public.waitlist (owner_id, date, client_name, client_email, lang) values (%L, current_date + 2, 'ZZ', 'zz-wl@example.test', 'es')$q$, bloom), 'ok') || nl;
   select id into wl1 from public.waitlist where owner_id = bloom and client_email = 'zz-wl@example.test' limit 1;
-  r := r || pg_temp.t('WL04 staff marks waitlist row notified', 'authenticated', cn, format($q$update public.waitlist set status = 'notified', notified_at = now() where id = %L$q$, wl1), 'ok') || nl;
+  -- Sinds 05-12-2026 leest en claimt een medewerker de wachtlijst alleen via
+  -- staff_waitlist_open / staff_claim_waitlist (zonder contactgegevens).
+  r := r || pg_temp.t('WL04 staff cannot update waitlist directly', 'authenticated', cn, format($q$update public.waitlist set status = 'notified', notified_at = now() where id = %L$q$, wl1), 'zero') || nl;
+  r := r || pg_temp.t('WL04a staff cannot read waitlist directly', 'authenticated', cn, format('select 1 from public.waitlist where id = %L', wl1), 'zero') || nl;
+  r := r || pg_temp.t('WL04b staff sees open row via RPC, no contact', 'authenticated', cn, format($q$select 1 from public.staff_waitlist_open(%L, current_date + 2) w where w.id = %L and w.has_email and not (to_jsonb(w) ?| array['client_email', 'client_phone', 'notes'])$q$, bloom, wl1), 'ok') || nl;
+  r := r || pg_temp.t('WL04c other user gets nothing via RPC', 'authenticated', cv, format('select 1 from public.staff_waitlist_open(%L, current_date + 2)', bloom), 'zero') || nl;
+  r := r || pg_temp.t('WL04d other user cannot claim', 'authenticated', cv, format('select 1 where public.staff_claim_waitlist(%L)', wl1), 'zero') || nl;
+  r := r || pg_temp.t('WL04e staff claims via RPC', 'authenticated', cn, format('select 1 where public.staff_claim_waitlist(%L)', wl1), 'ok') || nl;
+  r := r || pg_temp.t('WL04f second claim is false', 'authenticated', cn, format('select 1 where public.staff_claim_waitlist(%L)', wl1), 'zero') || nl;
   r := r || pg_temp.t('WL05 other owner updates Bloom waitlist', 'authenticated', cv, format($q$update public.waitlist set status = 'waiting' where id = %L$q$, wl1), 'zero') || nl;
-  r := r || pg_temp.t('WL06 staff moves row to other salon', 'authenticated', cn, format($q$update public.waitlist set owner_id = %L where id = %L$q$, victim, wl1), 'err') || nl;
+  r := r || pg_temp.t('WL06 staff moves row to other salon', 'authenticated', cn, format($q$update public.waitlist set owner_id = %L where id = %L$q$, victim, wl1), 'zero') || nl;
   r := r || pg_temp.t('WL07 owner still updates waitlist', 'authenticated', cb, format($q$update public.waitlist set status = 'waiting' where id = %L$q$, wl1), 'ok') || nl;
+  -- no-shows en annuleertokens: alleen de eigenaar (05-12-2026)
+  insert into public.client_no_shows (client_email, owner_id, no_show_count, last_no_show_at) values ('zz-ns@example.test', bloom, 1, now());
+  r := r || pg_temp.t('NS01 staff cannot read no-shows', 'authenticated', cn, format($q$select 1 from public.client_no_shows where owner_id = %L and client_email = 'zz-ns@example.test'$q$, bloom), 'zero') || nl;
+  r := r || pg_temp.t('NS02 owner reads no-shows', 'authenticated', cb, format($q$select 1 from public.client_no_shows where owner_id = %L and client_email = 'zz-ns@example.test'$q$, bloom), 'ok') || nl;
+  insert into public.cancellation_tokens (appointment_id, token, expires_at) values (a1, repeat('ab', 32), now() + interval '1 day');
+  r := r || pg_temp.t('CT01 staff cannot read cancel token', 'authenticated', cn, format('select 1 from public.cancellation_tokens where appointment_id = %L', a1), 'zero') || nl;
+  r := r || pg_temp.t('CT02 staff cannot create cancel token', 'authenticated', cn, format($q$insert into public.cancellation_tokens (appointment_id, token, expires_at) values (%L, repeat('cd', 32), now() + interval '1 day')$q$, a1), 'err') || nl;
+  r := r || pg_temp.t('CT03 staff cannot update cancel token', 'authenticated', cn, format('update public.cancellation_tokens set used = true where appointment_id = %L', a1), 'zero') || nl;
+  r := r || pg_temp.t('CT04 owner reads cancel token', 'authenticated', cb, format('select 1 from public.cancellation_tokens where appointment_id = %L', a1), 'ok') || nl;
   r := r || pg_temp.t('WL08 anon has no insert privilege', 'postgres', '{}', $q$select 1 where not has_table_privilege('anon', 'public.waitlist', 'insert') and not has_table_privilege('authenticated', 'public.waitlist', 'insert') and not has_any_column_privilege('anon', 'public.waitlist', 'insert')$q$, 'ok') || nl;
 
   -- ── varianten / extra's ─────────────────────────────────────────────────

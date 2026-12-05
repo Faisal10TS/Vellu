@@ -732,11 +732,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       // Geen client_email-poort meer: staan klantgegevens uit, dan stript de
       // RPC het adres en zoekt send-emails de ontvanger op via appointment_id.
       if (first && patch.status === "confirmed" && mayMailClient(a)) {
-        let cancelUrl = null;
-        try {
-          const { data: tok } = await supabase.from("cancellation_tokens").select("token").eq("appointment_id", a.id).not("used", "is", true).limit(1).maybeSingle();
-          if (tok?.token) cancelUrl = `https://vellu.cc/cancel/${tok.token}`;
-        } catch { /* dan zonder link */ }
+        // Annuleerlink: zoekt send-emails zelf op (05-12-2026). Annuleertokens
+        // zijn alleen nog voor de eigenaar leesbaar; met een token gaf
+        // cancel-appointment prijs en e-mailadres van de klant terug.
         sendEmails("booking_confirmation", {
           appointment_id: a.id,
           client_name: a.client_name, client_email: a.client_email || "", client_phone: a.client_phone || null,
@@ -749,7 +747,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           salon_name: salonProfile.business_name, owner_email: null, salon_email: salonProfile.salon_email || "",
           salon_accent: salonProfile.accent_color || "", salon_logo: salonProfile.logo_url || "",
           lang: a.lang || salonLangOf(salonProfile), currency: cur,
-          cancel_url: cancelUrl, cancel_deadline_hours: salonProfile.cancel_deadline_hours ?? 0,
+          cancel_url: null, cancel_deadline_hours: salonProfile.cancel_deadline_hours ?? 0,
         }).catch(e => console.error("bevestiging na vooruitbetaling:", e));
       }
     } finally { setProcessingApptId(null); }
@@ -781,13 +779,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       setPriceFor(null);
       toast.show(lang === "nl" ? `Prijs aangepast naar ${fmtAmt(cur, newPrice)}` : lang === "es" ? `Precio ajustado a ${fmtAmt(cur, newPrice)}` : `Price changed to ${fmtAmt(cur, newPrice)}`);
       if (mayMailClient(a) && a.status !== "cancelled" && a.status !== "no_show") {
-        // Annuleerlink meesturen als het token nog open is, net als de
-        // eigenaar-app: zonder link geen agendaknoppen in de mail (01-12-2026).
-        let cancelUrl = null;
-        try {
-          const { data: tok } = await supabase.from("cancellation_tokens").select("token").eq("appointment_id", a.id).not("used", "is", true).gt("expires_at", new Date().toISOString()).limit(1).maybeSingle();
-          if (tok?.token) cancelUrl = `https://vellu.cc/cancel/${tok.token}`;
-        } catch { /* dan zonder link */ }
+        // Annuleerlink (zonder link geen agendaknoppen in de mail): zoekt
+        // send-emails zelf op als het token nog open is (05-12-2026).
         sendEmails("appointment_updated", {
           appointment_id: a.id,
           client_name: a.client_name, client_email: a.client_email || "", client_phone: a.client_phone || null,
@@ -801,7 +794,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           salon_iban: invoiceForm.iban || salonProfile.iban || "",
           iban_holder: invoiceForm.iban_holder || salonProfile.iban_holder || salonProfile.business_name || "",
           payment_ref: `${salonProfile.business_name} ${a.date} ${(a.time || "").slice(0, 5)}`.slice(0, 100),
-          cancel_url: cancelUrl,
+          cancel_url: null,
         }).catch(e => console.error("appointment_updated:", e));
       }
     } finally { setProcessingApptId(null); }
@@ -1271,14 +1264,32 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     try {
       if (salonProfile.waitlist_enabled === false) return null;
       if (!a?.date || a.date < fmt(salonToday())) return null;
-      const { data: entries, error } = await supabase
-        .from("waitlist").select("*")
-        .eq("owner_id", salonProfile.id)
-        .eq("date", a.date)
-        .eq("status", "waiting")
-        .order("created_at", { ascending: true })
-        .limit(50);
-      if (error || !entries?.length) return null;
+      // Via de server (05-12-2026): de wachtlijst zelf is alleen nog voor de
+      // eigenaar leesbaar (er staan e-mailadres en telefoonnummer van de klant
+      // in, ook met "Klantgegevens" uit). staff_waitlist_open geeft de
+      // wachtende rijen van deze datum (oudste eerst, max. 50) zonder
+      // contactgegevens; has_email zegt of er een adres is.
+      let { data: entries, error } = await supabase.rpc("staff_waitlist_open", {
+        p_owner: salonProfile.id, p_date: a.date,
+      });
+      // OVERGANG: database nog zonder staff_waitlist_open (PGRST202 = functie
+      // onbekend; migratie staff_waitlist_via_rpc nog niet toegepast). Dan de
+      // oude directe weg, die de policies dan nog toestaan. Die migratie pas
+      // een dag NA deze frontend toepassen (oude open tabbladen lezen de
+      // wachtlijst nog direct). Weghalen zodra de migratie live is.
+      const legacy = error?.code === "PGRST202";
+      if (legacy) {
+        const res = await supabase
+          .from("waitlist").select("id, staff_id, service_ids, client_name, client_email, lang, created_at")
+          .eq("owner_id", salonProfile.id)
+          .eq("date", a.date)
+          .eq("status", "waiting")
+          .order("created_at", { ascending: true })
+          .limit(50);
+        error = res.error;
+        entries = (res.data || []).map(({ client_email, ...e }) => ({ ...e, has_email: !!client_email }));
+      }
+      if (error || !Array.isArray(entries) || !entries.length) return null;
       const freedStaff = new Set([
         a.staff_id,
         ...Object.values(a.staff_assignments || {}),
@@ -1287,7 +1298,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       const freedMin = parseInt(a.service_duration) || 60;
       const durationOf = (ids) => (Array.isArray(ids) ? ids : [])
         .reduce((s, sid) => s + (parseInt(shareCat.services.find(x => x.id === sid)?.duration) || 0), 0);
-      const passend = entries.filter(e => e.client_email && (!e.staff_id || freedStaff.has(e.staff_id)) && durationOf(e.service_ids) <= freedMin);
+      const passend = entries.filter(e => e.has_email && (!e.staff_id || freedStaff.has(e.staff_id)) && durationOf(e.service_ids) <= freedMin);
       if (passend.length === 0) return null;
       // Klantenstop (25-11-2026): het salonprofiel van een teamlid kent
       // new_clients_paused niet, dus altijd even vragen. waitlist_entries_allowed
@@ -1311,15 +1322,19 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       const toegestaan = new Set(mag.map(String));
       const entry = passend.find(e => toegestaan.has(String(e.id)));
       if (!entry) return null;
-      const { data: claimed, error: updErr } = await supabase
-        .from("waitlist")
-        .update({ status: "notified", notified_at: new Date().toISOString() })
-        .eq("id", entry.id).eq("status", "waiting").select("id");
-      if (updErr || !claimed || claimed.length === 0) return null;
+      // Claimen (waiting -> notified) ook via de server; false = een ander
+      // (eigenaar, collega, cancel-appointment) was ons voor.
+      const { data: claimed, error: updErr } = legacy
+        ? await supabase.from("waitlist")
+            .update({ status: "notified", notified_at: new Date().toISOString() })
+            .eq("id", entry.id).eq("status", "waiting").select("id")
+            .then(r => ({ data: !r.error && r.data?.length > 0, error: r.error }))
+        : await supabase.rpc("staff_claim_waitlist", { p_id: entry.id });
+      if (updErr || claimed !== true) return null;
+      // Ontvanger (adres en naam) zoekt send-emails zelf op via waitlist_id.
       const mail = await sendEmails("waitlist_spot_open", {
         waitlist_id: entry.id,
         client_name: entry.client_name,
-        client_email: entry.client_email,
         salon_name: salonProfile.business_name,
         salon_accent: salonProfile.accent_color || "",
         salon_logo: salonProfile.logo_url || "",
@@ -1419,13 +1434,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         });
         if (!mail?.success) console.error("booking_cancelled bericht mislukt:", mail?.error);
       }
-      // Annuleerlink dichtzetten (`used` mag NULL zijn bij oude rijen). Best
-      // effort: cancel-appointment weigert een geannuleerde afspraak toch al.
-      try {
-        const { error: tokErr } = await supabase.from("cancellation_tokens").update({ used: true })
-          .eq("appointment_id", a.id).not("used", "is", true);
-        if (tokErr) console.error("annuleer-token ongeldig maken mislukt:", tokErr);
-      } catch (e) { console.error("annuleer-token ongeldig maken mislukt:", e); }
+      // De annuleerlink gaat dicht in de database: de trigger
+      // appointments_cancel_token_used zet het token op used zodra de afspraak
+      // op cancelled staat (05-12-2026; tokens zijn alleen nog voor de eigenaar).
       const notified = await notifyWaitlistSpot(a);
       toast.show(notified !== null
         ? L3(`Afspraak geannuleerd — ${notified || "iemand"} van de wachtlijst is gemaild`,
@@ -4061,26 +4072,32 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       client_first: nameParts[0] || nameTrim, client_last: nameParts.slice(1).join(" ") || "",
                       client_birthday: (addApptForm.client_birthday || "").trim() || null,
                       lang: apptLang,
+                      // Zonder klantmail ook geen annuleertoken (de server maakt het).
+                      notify_client: addApptForm.notify_client !== false,
                     } });
                     if (apptError || !appt) {
                       toast.show(lang === "nl" ? "Fout bij het toevoegen van afspraak" : lang === "es" ? "Error al añadir la cita" : "Error adding appointment", "error");
                       setAddApptLoading(false);
                       return;
                     }
+                    // Het annuleertoken maakt staff_create_appointment (in de
+                    // tijdzone van de salon) en meldt dat met cancel_token_made;
+                    // send-emails zet de link in de mail. Tokens zijn sinds
+                    // 05-12-2026 alleen nog voor de eigenaar leesbaar.
+                    // OVERGANG: draait de database nog de oude functie (veld
+                    // ontbreekt), dan maakt deze app het token zelf, zoals
+                    // voorheen. Weghalen zodra migratie cancel_tokens_owner_only
+                    // live is.
+                    const serverToken = appt.cancel_token_made === true;
+                    const apptRow = { ...appt };
+                    delete apptRow.cancel_token_made;
                     // Dezelfde velden eraf als de RPC wegstript (schakelaars van de eigenaar).
-                    setAppointments(a => [stripRow(appt), ...a]);
+                    setAppointments(a => [stripRow(apptRow), ...a]);
                     // Client confirmation — skipped when "notify client" is
-                    // unticked (e.g. back-filling a phone booking). The
-                    // cancellation token only feeds this email's cancel button,
-                    // so it's skipped along with it.
+                    // unticked (e.g. back-filling a phone booking).
                     if (addApptForm.notify_client !== false) {
-                      // Levert altijd een token, ook voor een afspraak van
-                      // morgen; alleen bij een mislukte insert is het null en
-                      // laat de mail de knop weg.
-                      // Landcode mee, zodat de vervaldatum in de tijdzone van de
-                      // SALON valt en niet in die van het apparaat van de
-                      // medewerker (die kan op reis of in een ander land zitten).
-                      const cancelUrl = await createCancellationToken(appt.id, addApptForm.date, addApptForm.time, salonProfile);
+                      const cancelUrl = serverToken ? null
+                        : await createCancellationToken(appt.id, addApptForm.date, addApptForm.time, salonProfile);
                       await sendEmails("booking_confirmation", {
                         appointment_id: appt.id,
                         client_name: addApptForm.client_name, client_email: email,
