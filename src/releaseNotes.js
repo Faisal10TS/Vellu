@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 05-12-2026: dienstfoto's zelf bijsnijden (verzoek: "salons can crop the
+    // pictures to their liking"). Vervangt "tik op het belangrijkste deel";
+    // de uitsnede geldt in elk vierkant en in de grote foto.
+    id: "2026-12-05d",
+    date: "2026-12-05",
+    title: { nl: "Dienstfoto's bijsnijden", en: "Crop service photos", es: "Recortar fotos de servicios" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Snijd je dienstfoto's zelf bij. Ga naar Instellingen > Diensten, klap een dienst uit, open Foto/icoon en tik op de foto. Sleep en zoom tot het goed staat. Klanten zien precies die uitsnede op je boekingspagina, ook in de grote foto.",
+          en: "Crop your service photos yourself. Go to Settings > Services, open a service, go to Photo/icon and tap the photo. Drag and zoom until it looks right. Clients see exactly that crop on your booking page, including the large photo.",
+          es: "Recorta tú misma las fotos de tus servicios. Ve a Ajustes > Servicios, abre un servicio, entra en Foto/icono y toca la foto. Arrastra y amplía hasta que quede bien. Tus clientes ven exactamente ese recorte en tu página de reservas, también en la foto grande.",
+        },
+      },
+    ],
+  },
+  {
     // 05-12-2026: hoofdcategorieën (verzoek van een salon met veel diensten:
     // "Face, Nails, Pedicures, hair removal"). Optioneel; zonder blijft alles gelijk.
     id: "2026-12-05b",

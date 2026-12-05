@@ -46,6 +46,8 @@ import { computeTax, linesFromSale, buildSnapshot, taxForSale, cfgFromSnapshot }
 // imported eagerly without pulling in the heavy deps:
 import { periodPreset } from "./revenueReport.helpers.js";
 import { categoryTree, flattenTree, treeToRows, moveCatInTree, catNameOf } from "./categoryGroups.js";
+import PhotoCropEditor from "./PhotoCropEditor.jsx";
+import { cropImgStyle } from "./photoCrop.js";
 
 // Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
 // geladen (~100KB) zodat het de dashboard-bundle niet raakt; werkt daarmee
@@ -7415,7 +7417,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               ...s,
               name_nl: s.name_nl || s.name || "",
               name_en: s.name_en || s.name || "",
-              photos: (s.service_photos || []).map(p => ({ id: p.id, url: p.storage_path, focal_x: p.focal_x ?? 50, focal_y: p.focal_y ?? 50 })),
+              photos: (s.service_photos || []).map(p => ({ id: p.id, url: p.storage_path, focal_x: p.focal_x ?? 50, focal_y: p.focal_y ?? 50, zoom: p.zoom ?? null })),
               variants: (s.service_variants || []).sort((a,b) => (a.position||0) - (b.position||0)),
               // excluded_staff_ids: wie deze extra NIET uitvoert (leeg = iedereen).
               extras: (s.service_extras || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map(e => ({ ...e, excluded_staff_ids: (e.staff_extra_exclusions || []).map(x => x.staff_id) }))
@@ -12160,23 +12162,23 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
     // Update local state
     update(d => {
-      d.services = d.services.map(s => s.id === serviceId ? {...s, photos: [...(s.photos || []), { id: photoData.id, url: publicUrl, focal_x: 50, focal_y: 50 }]} : s);
+      d.services = d.services.map(s => s.id === serviceId ? {...s, photos: [...(s.photos || []), { id: photoData.id, url: publicUrl, focal_x: 50, focal_y: 50, zoom: null }]} : s);
       return d;
     });
     setPhotoUploading(null);
   };
 
-  const [focalPicker, setFocalPicker] = useState(null); // { serviceId, photoId, url, focal_x, focal_y }
-  const setFocalPoint = async (serviceId, photoId, x, y) => {
-    const fx = Math.round(x);
-    const fy = Math.round(y);
-    const { error } = await supabase.from("service_photos").update({ focal_x: fx, focal_y: fy }).eq("id", photoId);
-    if (error) { toast.show(t.somethingWrong, "error"); return; }
+  // Dienstfoto bijsnijden (05-12-2026, PhotoCropEditor): vervangt de oude
+  // focuspunt-kiezer. crop = { focal_x, focal_y, zoom } (zoom null = hele foto).
+  const [cropEditor, setCropEditor] = useState(null); // { serviceId, photo }
+  const savePhotoCrop = async (serviceId, photoId, crop) => {
+    const { error } = await supabase.from("service_photos").update(crop).eq("id", photoId).eq("owner_id", salonData.owner_id);
+    if (error) { toast.show(t.somethingWrong, "error"); return false; }
     update(d => {
-      d.services = d.services.map(s => s.id === serviceId ? {...s, photos: (s.photos || []).map(p => p.id === photoId ? {...p, focal_x: fx, focal_y: fy} : p)} : s);
+      d.services = d.services.map(s => s.id === serviceId ? {...s, photos: (s.photos || []).map(p => p.id === photoId ? {...p, ...crop} : p)} : s);
       return d;
     });
-    setFocalPicker(fp => fp ? {...fp, focal_x: fx, focal_y: fy} : null);
+    return true;
   };
 
   const deletePhoto = async (serviceId, photoId, photoUrl) => {
@@ -21304,12 +21306,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                                   {(s.photos || []).map((p, i) => (
                                     <div key={p.id || i} style={{ position: "relative", flexShrink: 0 }}>
-                                      <img src={p.url || p} loading="lazy"
-                                        onClick={() => setFocalPicker({ serviceId: s.id, photoId: p.id, url: p.url || p, focal_x: p.focal_x ?? 50, focal_y: p.focal_y ?? 50 })}
-                                        style={{ width: 72, height: 72, borderRadius: 10, objectFit: "cover", objectPosition: `${p.focal_x ?? 50}% ${p.focal_y ?? 50}%`, cursor: "pointer", border: `1px solid ${c.border}` }} />
-                                      {(p.focal_x != null && (p.focal_x !== 50 || p.focal_y !== 50)) && (
-                                        <div style={{ position: "absolute", left: `${(p.focal_x ?? 50) * 0.72}px`, top: `${(p.focal_y ?? 50) * 0.72}px`, width: 6, height: 6, borderRadius: "50%", background: accent, border: "1px solid #fff", transform: "translate(-50%,-50%)", pointerEvents: "none" }} />
-                                      )}
+                                      {/* Tik = bijsnijden (05-12-2026); het vakje toont
+                                          al de uitsnede zoals klanten hem zien. */}
+                                      <button type="button" data-photo-crop-open
+                                        onClick={() => setCropEditor({ serviceId: s.id, photo: { id: p.id, url: p.url || p, focal_x: p.focal_x, focal_y: p.focal_y, zoom: p.zoom ?? null } })}
+                                        aria-label={lang === "nl" ? "Foto bijsnijden" : lang === "es" ? "Recortar foto" : "Crop photo"}
+                                        style={{ display: "block", width: 72, height: 72, borderRadius: 10, overflow: "hidden", cursor: "pointer", border: `1px solid ${c.border}`, padding: 0, background: c.inputBg, position: "relative" }}>
+                                        <img src={p.url || p} loading="lazy" alt="" style={{ width: "100%", height: "100%", display: "block", ...cropImgStyle(p) }} />
+                                        <span aria-hidden="true" style={{ position: "absolute", left: 4, bottom: 4, width: 20, height: 20, borderRadius: 6, background: "rgba(0,0,0,0.55)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M18 22V8a2 2 0 0 0-2-2H2" /></svg>
+                                        </span>
+                                      </button>
                                       <button onClick={async (e) => {
                           e.stopPropagation();
                           // Deze gooit het bestand ook definitief uit storage — er is
@@ -27302,36 +27309,15 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
           </div>
         )}
 
-        {/* Focal point picker overlay */}
-        {focalPicker && (
-          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", zIndex: 10000, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24 }}
-            onClick={() => setFocalPicker(null)}>
-            <div style={{ fontSize: 12, color: "#fff", marginBottom: 12, textAlign: "center", opacity: 0.8 }}>
-              {lang === "nl" ? "Klik op het belangrijkste deel van de foto" : lang === "es" ? "Haz clic en la parte más importante de la foto" : "Click on the most important part of the photo"}
-            </div>
-            <div style={{ position: "relative", maxWidth: "90vw", maxHeight: "70vh", borderRadius: 16, overflow: "hidden", cursor: "crosshair" }}
-              onClick={e => {
-                e.stopPropagation();
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x = ((e.clientX - rect.left) / rect.width) * 100;
-                const y = ((e.clientY - rect.top) / rect.height) * 100;
-                setFocalPoint(focalPicker.serviceId, focalPicker.photoId, x, y);
-              }}>
-              <img src={focalPicker.url} style={{ display: "block", maxWidth: "90vw", maxHeight: "70vh", objectFit: "contain" }} />
-              <div style={{
-                position: "absolute",
-                left: `${focalPicker.focal_x}%`, top: `${focalPicker.focal_y}%`,
-                width: 20, height: 20, borderRadius: "50%",
-                border: `2px solid #fff`, background: `${accent}88`,
-                transform: "translate(-50%,-50%)", pointerEvents: "none",
-                boxShadow: "0 0 0 1px rgba(0,0,0,0.3), 0 2px 8px rgba(0,0,0,0.4)"
-              }} />
-            </div>
-            <button className="btn-ghost" style={{ marginTop: 16, color: "#fff", borderColor: "rgba(255,255,255,0.3)" }}
-              onClick={() => setFocalPicker(null)}>
-              {lang === "nl" ? "Sluiten" : lang === "es" ? "Cerrar" : "Close"}
-            </button>
-          </div>
+        {/* Dienstfoto bijsnijden (05-12-2026) */}
+        {cropEditor && (
+          <PhotoCropEditor photo={cropEditor.photo} lang={lang} accent={accent}
+            onClose={() => setCropEditor(null)}
+            onSave={async (crop) => {
+              const ok = await savePhotoCrop(cropEditor.serviceId, cropEditor.photo.id, crop);
+              if (ok) setCropEditor(null);
+              return ok;
+            }} />
         )}
 
         {/* Photo gallery overlay */}

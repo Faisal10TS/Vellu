@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { salonJsonLd, jsonLdText } from "./salonSchema.js";
 import { chipRows, servicesForFilter } from "./categoryGroups.js";
+import { cropImgStyle, cropThumbSize, isCropped } from "./photoCrop.js";
 import {
   useTheme, useSEO, useToast, ToastContainer, useConfirm, ConfirmModal, useFocusTrap,
   compressImage, ACCENT,
@@ -4470,7 +4471,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <div key={s.id} className={`profile-service-row${noThumb ? " no-thumb" : ""}`} data-service-card onClick={() => enterBooking(s)}>
                     {!noThumb && (
                     <div className="profile-service-thumb" style={{ display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative", ...(hasPhoto ? {} : { background: `${accent}14`, borderColor: `${accent}33` }) }}>
-                      {hasPhoto ? <img src={thumbOf(s.photos[0].url || s.photos[0], 240)} alt={svcName(s)} loading="lazy" onError={thumbFallback(s.photos[0].url || s.photos[0], e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${s.photos[0].focal_x ?? 50}% ${s.photos[0].focal_y ?? 50}%`, position: "absolute", inset: 0, zIndex: 1 }} /> : null}
+                      {hasPhoto ? <img src={thumbOf(s.photos[0].url || s.photos[0], cropThumbSize(s.photos[0], 240))} alt={svcName(s)} loading="lazy" onError={thumbFallback(s.photos[0].url || s.photos[0], e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", ...cropImgStyle(s.photos[0]), position: "absolute", inset: 0, zIndex: 1 }} /> : null}
                       {/* Onder een foto alleen zichtbaar als die niet laadt. */}
                       {ik !== "none" && <ServiceIcon name={ik} size={20} color={hasPhoto ? c.textMuted : accentText} />}
                     </div>
@@ -4649,7 +4650,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         const isMore = rest > 0 && idx === shown.length - 1;
                         return (
                           <div key={photo.id || idx} className={`profile-gallery-item${isMore ? " more" : ""}`} data-gallery-item onClick={() => setGallery({ photos: allPhotos, idx })}>
-                            <img src={thumbOf(photo.url || photo, 800)} onError={thumbFallback(photo.url || photo)} loading="lazy" alt={photo.serviceName || (t.galleryPhoto)} />
+                            <img src={thumbOf(photo.url || photo, cropThumbSize(photo, 800))} onError={thumbFallback(photo.url || photo)} loading="lazy" alt={photo.serviceName || (t.galleryPhoto)} style={cropImgStyle(photo)} />
                             {isMore && <span className="profile-gallery-more">+{rest} {lang === "nl" ? "foto's" : lang === "es" ? "fotos" : "photos"}</span>}
                           </div>
                         );
@@ -5638,7 +5639,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       {(heroThumb || svcIconKey(s) !== "none") && (
                       <div style={{ width: 52, height: 52, borderRadius: 12, background: heroThumb ? c.inputBg : `${accent}14`, border: `1px solid ${heroThumb ? c.border : `${accent}33`}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}
                         onClick={e => { if (heroThumb && s.photos?.length > 0) { e.stopPropagation(); setGallery({ photos: s.photos, idx: 0 }); } }}>
-                        {heroThumb ? <img src={thumbOf(heroThumb, 240)} alt="" loading="lazy" onError={thumbFallback(heroThumb, e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${s.photos?.[0]?.focal_x ?? 50}% ${s.photos?.[0]?.focal_y ?? 50}%`, position: "absolute", inset: 0, zIndex: 1 }} /> : null}
+                        {heroThumb ? <img src={thumbOf(heroThumb, cropThumbSize(s.photos?.[0], 240))} alt="" loading="lazy" onError={thumbFallback(heroThumb, e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", ...cropImgStyle(s.photos?.[0]), position: "absolute", inset: 0, zIndex: 1 }} /> : null}
                         {!heroThumb && <ServiceIcon name={svcIconKey(s)} size={20} color={accentText} />}
                       </div>
                       )}
@@ -6457,7 +6458,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                           {(s.photos || []).length > 0 && (
                             <div className="photo-grid" style={{ marginLeft: 30 }}>
                               {s.photos.map((p, i) => (
-                                <img key={p.id || i} src={thumbOf(p.url || p, 240)} onError={thumbFallback(p.url || p)} className="photo-thumb" loading="lazy" onClick={e => { e.stopPropagation(); setGallery({ photos: s.photos, idx: i }); }} />
+                                <span key={p.id || i} className="photo-thumb" style={{ display: "block", overflow: "hidden" }} onClick={e => { e.stopPropagation(); setGallery({ photos: s.photos, idx: i }); }}>
+                                  <img src={thumbOf(p.url || p, cropThumbSize(p, 240))} onError={thumbFallback(p.url || p)} loading="lazy" alt="" style={{ width: "100%", height: "100%", display: "block", ...cropImgStyle(p) }} />
+                                </span>
                               ))}
                             </div>
                           )}
@@ -7097,7 +7100,15 @@ function GalleryLightbox({ gallery, setGallery, accent, lang, t }) {
           <button onClick={e => { e.stopPropagation(); stap(1); }} aria-label={lang === "nl" ? "Volgende foto" : lang === "es" ? "Foto siguiente" : "Next photo"} style={pijlStijl("right")}>{chevron("9 18 15 12 9 6")}</button>
         </>
       )}
-      <img src={gallery.photos[gallery.idx]?.url || gallery.photos[gallery.idx]} style={{ maxWidth: "100%", maxHeight: "70vh", borderRadius: 16, objectFit: "contain" }} onClick={e => e.stopPropagation()} alt={t.galleryPhoto} />
+      {/* Bijgesneden door de salon (05-12-2026): ook groot de uitsnede, als
+          vierkant. Nooit bijgesneden: de hele foto, zoals altijd. */}
+      {isCropped(gallery.photos[gallery.idx]) ? (
+        <div data-lightbox-crop onClick={e => e.stopPropagation()} style={{ width: "min(100%, 70vh, 640px)", aspectRatio: "1", borderRadius: 16, overflow: "hidden", flexShrink: 0 }}>
+          <img src={gallery.photos[gallery.idx].url} alt={t.galleryPhoto} style={{ width: "100%", height: "100%", display: "block", ...cropImgStyle(gallery.photos[gallery.idx]) }} />
+        </div>
+      ) : (
+        <img src={gallery.photos[gallery.idx]?.url || gallery.photos[gallery.idx]} style={{ maxWidth: "100%", maxHeight: "70vh", borderRadius: 16, objectFit: "contain" }} onClick={e => e.stopPropagation()} alt={t.galleryPhoto} />
+      )}
       {gallery.photos.length > 1 && (
         <div style={{ color: "#fff", opacity: 0.75, fontSize: 11, marginTop: 10, letterSpacing: "0.08em", fontVariantNumeric: "tabular-nums" }} onClick={e => e.stopPropagation()}>
           {gallery.idx + 1} / {gallery.photos.length}
@@ -7107,8 +7118,10 @@ function GalleryLightbox({ gallery, setGallery, accent, lang, t }) {
           telefoons de viewport uit zonder scroll. */}
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 12, maxWidth: "min(92vw, 700px)", maxHeight: 128, overflowY: "auto" }} onClick={e => e.stopPropagation()}>
         {gallery.photos.map((p, i) => (
-          <img key={p.id || i} src={thumbOf(p.url || p, 240)} onError={thumbFallback(p.url || p)} onClick={e => { e.stopPropagation(); setGallery(g => ({...g, idx: i})); }}
-            style={{ width: 48, height: 48, borderRadius: 8, objectFit: "cover", cursor: "pointer", border: `2px solid ${i === gallery.idx ? accent : "transparent"}`, opacity: i === gallery.idx ? 1 : 0.5 }} loading="lazy" alt="" />
+          <span key={p.id || i} onClick={e => { e.stopPropagation(); setGallery(g => ({...g, idx: i})); }}
+            style={{ display: "block", width: 48, height: 48, borderRadius: 8, overflow: "hidden", cursor: "pointer", border: `2px solid ${i === gallery.idx ? accent : "transparent"}`, opacity: i === gallery.idx ? 1 : 0.5 }}>
+            <img src={thumbOf(p.url || p, cropThumbSize(p, 240))} onError={thumbFallback(p.url || p)} loading="lazy" alt="" style={{ width: "100%", height: "100%", display: "block", ...cropImgStyle(p) }} />
+          </span>
         ))}
       </div>
     </div>
