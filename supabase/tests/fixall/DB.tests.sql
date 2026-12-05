@@ -141,12 +141,13 @@ begin
   values (victim, current_date + 2, '10:00', 'Foreign', 'zz-foreign@example.test', cl_foreign, 'ZZ', 'confirmed');
   insert into public.appointments (owner_id, service_id, service_name, service_price, service_duration, date, time,
                                    client_name, client_email, client_id, staff_id, status, payment_method, amount_paid, paid_at,
-                                   products, service_breakdown, tax_snapshot, cash_received, discount_amount, no_show_fee)
+                                   products, service_breakdown, tax_snapshot, cash_received, discount_amount, no_show_fee,
+                                   discount_reason, invoice_sent_amount, late_cancel_fee)
   values (bloom, svc, 'ZZ a1', 50, 30, current_date + 1, '09:00', 'ZZ Own', 'zz-own@example.test', cl_own, noorrow,
           'confirmed', 'prepaid', 20, now(),
           jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'name', 'ZZ oil', 'price', 5, 'qty', 1)),
           jsonb_build_array(jsonb_build_object('label', 'ZZ', 'duration', 30, 'price', 50, 'staff_id', noorrow, 'offset_min', 0, 'service_id', svc)),
-          '{"grand_total": 50}'::jsonb, 10, 2, 1)
+          '{"grand_total": 50}'::jsonb, 10, 2, 1, 'ZZ korting 2 euro', 48, 3)
   returning id into a1;
   insert into public.appointments (owner_id, service_id, service_name, service_price, service_duration, date, time, client_name, client_email, staff_id, status, payment_method)
   values (bloom, svc, 'ZZ a2', 40, 30, current_date + 1, '12:00', 'ZZ Two', 'zz-two@example.test', colrow, 'confirmed', 'on-arrival') returning id into a2;
@@ -243,7 +244,7 @@ begin
 
   -- ── 3. staff_list_appointments + betaal-RPC's ────────────────────────────
   update public.profiles set staff_view_revenue = false where id = bloom;
-  r := r || pg_temp.t('SL01 revenue off: money keys gone', 'authenticated', cn, format($q$select 1 from public.staff_list_appointments() x where x->>'id' = %L and not (x ?| array['service_price','amount_paid','cash_received','discount_amount','no_show_fee','tax_snapshot'])$q$, a1), 'ok') || nl;
+  r := r || pg_temp.t('SL01 revenue off: money keys gone', 'authenticated', cn, format($q$select 1 from public.staff_list_appointments() x where x->>'id' = %L and not (x ?| array['service_price','amount_paid','cash_received','discount_amount','discount_reason','no_show_fee','late_cancel_fee','tax_snapshot','invoice_sent_amount'])$q$, a1), 'ok') || nl;
   r := r || pg_temp.t('SL02 revenue off: no price in products/breakdown', 'authenticated', cn, format($q$select 1 from public.staff_list_appointments() x where x->>'id' = %L and not (x->'products'->0 ? 'price') and (x->'products'->0 ? 'qty') and not (x->'service_breakdown'->0 ? 'price') and (x->'service_breakdown'->0->>'duration') = '30'$q$, a1), 'ok') || nl;
   r := r || pg_temp.t('SL03 pay_state partial (prepaid 20/50)', 'authenticated', cn, format($q$select 1 from public.staff_list_appointments() x where x->>'id' = %L and x->>'pay_state' = 'partial'$q$, a1), 'ok') || nl;
   r := r || pg_temp.t('SL04 pay_state paid (paid_at, no amount)', 'authenticated', cn, format($q$select 1 from public.staff_list_appointments() x where x->>'id' = %L and x->>'pay_state' = 'paid'$q$, a_paidat), 'ok') || nl;

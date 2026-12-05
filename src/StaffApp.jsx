@@ -112,7 +112,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     const r = { ...row };
     if (!showMoney) {
       r.pay_state = payStateOf(row);
-      for (const k of ["service_price", "amount_paid", "cash_received", "discount_amount", "no_show_fee", "late_cancel_fee", "tax_snapshot"]) delete r[k];
+      for (const k of ["service_price", "amount_paid", "cash_received", "discount_amount", "discount_reason", "no_show_fee", "late_cancel_fee", "tax_snapshot", "invoice_sent_amount"]) delete r[k];
       const noPrice = (list) => Array.isArray(list) ? list.map(x => { if (!x || typeof x !== "object") return x; const y = { ...x }; delete y.price; return y; }) : list;
       r.products = noPrice(r.products);
       r.service_breakdown = noPrice(r.service_breakdown);
