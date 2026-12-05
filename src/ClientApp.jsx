@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { salonJsonLd, jsonLdText } from "./salonSchema.js";
+import { chipRows, servicesForFilter } from "./categoryGroups.js";
 import {
   useTheme, useSEO, useToast, ToastContainer, useConfirm, ConfirmModal, useFocusTrap,
   compressImage, ACCENT,
@@ -2051,9 +2052,29 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
   // Category filtering
   const categories = initialSalon.categories || [];
-  const filteredServices = activeCategory === "all"
-    ? initialSalon.services
-    : initialSalon.services.filter(s => s.category_id === activeCategory);
+  // Hoofdcategorieën (05-12-2026). Filterwaarde: "all", een categorie-id of
+  // "g:"+hoofdcategorie-id. Zonder hoofdcategorieën precies het oude gedrag.
+  const categoryGroups = initialSalon.categoryGroups || [];
+  const filteredServices = servicesForFilter(initialSalon.services, categories, activeCategory);
+  // Tweede, lichtere rij onder de gewone knoppen: alleen bij een gekozen
+  // hoofdcategorie met 2+ categorieën (chipRows).
+  const renderSubCats = (row2, active, onPick, small) => row2 && (
+    <div data-sub-cats style={{ borderTop: `1px solid ${c.inputBorder}`, paddingTop: small ? 7 : 8, marginTop: small ? -2 : -4, marginBottom: small ? 8 : 10 }}>
+      <ChipScroller lang={lang} c={c} size={small ? 22 : 24} step={160} gap={4} paddingBottom={2}>
+        {row2.map(r => {
+          const on = active === r.id;
+          return (
+            <button key={r.id} type="button" data-sub-cat={r.id} aria-pressed={on} onClick={() => onPick(r.id)}
+              style={{ flexShrink: 0, padding: small ? "5px 10px" : "6px 12px", borderRadius: 8, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit",
+                fontSize: small ? 11 : 11.5, fontWeight: on ? 600 : 500, background: on ? `${accent}1a` : "transparent",
+                border: `1px solid ${on ? `${accent}59` : "transparent"}`, color: on ? accentText : c.textSub, transition: "all 0.2s" }}>
+              {r.label}
+            </button>
+          );
+        })}
+      </ChipScroller>
+    </div>
+  );
 
   // Get active discount codes
   // Let op: dit zijn uitsluitend de PUBLIEKE codes van de salon. Persoonlijke
@@ -4131,9 +4152,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     return { ...obj, serviceName: svcName(s) };
   }));
 
-  const profileFilteredServices = profileCategory === "all"
-    ? initialSalon.services
-    : initialSalon.services.filter(s => s.category_id === profileCategory);
+  const profileFilteredServices = servicesForFilter(initialSalon.services, categories, profileCategory);
 
   const scrollToProfileSection = (tabId) => {
     setProfileTab(tabId);
@@ -4422,19 +4441,23 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
               {renderAgainCard("profile")}
               
               {(() => {
-                const usedCats = categories.filter(cat => initialSalon.services.some(s => s.category_id === cat.id));
-                if (usedCats.length === 0) return null;
+                const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, initialSalon.services, profileCategory, lang);
+                if (row1.length === 0) return null;
+                const kies = (id) => { setProfileCategory(id); setServicesExpanded(false); };
                 return (
-                  <ChipScroller className="profile-cat-scroll" data-profile-cats lang={lang} c={c} size={28} step={220} gap={7} paddingBottom={14}>
-                    <button className={`profile-cat-pill ${profileCategory === "all" ? "active" : ""}`}
-                      onClick={() => { setProfileCategory("all"); setServicesExpanded(false); }}>{t.allCategories}</button>
-                    {usedCats.map(cat => (
-                      <button key={cat.id} className={`profile-cat-pill ${profileCategory === cat.id ? "active" : ""}`}
-                        onClick={() => { setProfileCategory(cat.id); setServicesExpanded(false); }}>
-                        {lang === "nl" ? (cat.name_nl || cat.name) : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl || cat.name) : (cat.name_en || cat.name_nl || cat.name)}
-                      </button>
-                    ))}
-                  </ChipScroller>
+                  <>
+                    <ChipScroller className="profile-cat-scroll" data-profile-cats lang={lang} c={c} size={28} step={220} gap={7} paddingBottom={row2 ? 10 : 14}>
+                      <button className={`profile-cat-pill ${row1Active === "all" ? "active" : ""}`}
+                        onClick={() => kies("all")}>{t.allCategories}</button>
+                      {row1.map(r => (
+                        <button key={r.id} className={`profile-cat-pill ${row1Active === r.id ? "active" : ""}`}
+                          onClick={() => kies(r.id)}>
+                          {r.label}
+                        </button>
+                      ))}
+                    </ChipScroller>
+                    {renderSubCats(row2, row2Active, kies, false)}
+                  </>
                 );
               })()}
 
@@ -5542,34 +5565,29 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 
                 {/* Category tabs — scrollable with arrows for long lists */}
                 {(() => {
-                  const usedCats = categories.filter(cat => initialSalon.services.some(s => s.category_id === cat.id));
-                  if (usedCats.length === 0) return null;
+                  const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, initialSalon.services, activeCategory, lang);
+                  if (row1.length === 0) return null;
+                  const knop = (id, label) => (
+                    <div
+                      key={id}
+                      onClick={() => setActiveCategory(id)}
+                      style={{
+                        padding: "8px 16px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
+                        background: row1Active === id ? accent : c.inputBg,
+                        border: `1px solid ${row1Active === id ? accent : c.inputBorder}`,
+                        color: row1Active === id ? c.btnOnDark : c.textSub,
+                        fontSize: 12, fontWeight: 500, transition: "all 0.2s"
+                      }}
+                    >{label}</div>
+                  );
                   return (
-                    <ChipScroller data-flow-cats lang={lang} c={c} size={28} step={220} gap={6} paddingBottom={12} style={{ marginBottom: 8 }}>
-                      <div
-                        onClick={() => setActiveCategory("all")}
-                        style={{
-                          padding: "8px 16px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
-                          background: activeCategory === "all" ? accent : c.inputBg,
-                          border: `1px solid ${activeCategory === "all" ? accent : c.inputBorder}`,
-                          color: activeCategory === "all" ? c.btnOnDark : c.textSub,
-                          fontSize: 12, fontWeight: 500, transition: "all 0.2s"
-                        }}
-                      >{t.allCategories}</div>
-                      {usedCats.map(cat => (
-                        <div
-                          key={cat.id}
-                          onClick={() => setActiveCategory(cat.id)}
-                          style={{
-                            padding: "8px 16px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
-                            background: activeCategory === cat.id ? accent : c.inputBg,
-                            border: `1px solid ${activeCategory === cat.id ? accent : c.inputBorder}`,
-                            color: activeCategory === cat.id ? c.btnOnDark : c.textSub,
-                            fontSize: 12, fontWeight: 500, transition: "all 0.2s"
-                          }}
-                        >{lang === "nl" ? (cat.name_nl || cat.name) : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl || cat.name) : (cat.name_en || cat.name_nl || cat.name)}</div>
-                      ))}
-                    </ChipScroller>
+                    <>
+                      <ChipScroller data-flow-cats lang={lang} c={c} size={28} step={220} gap={6} paddingBottom={12} style={{ marginBottom: 8 }}>
+                        {knop("all", t.allCategories)}
+                        {row1.map(r => knop(r.id, r.label))}
+                      </ChipScroller>
+                      {renderSubCats(row2, row2Active, setActiveCategory, false)}
+                    </>
                   );
                 })()}
 
@@ -6362,34 +6380,29 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     
                     {/* Category tabs — scrollable with arrows for long lists */}
                     {(() => {
-                      const usedCats = categories.filter(cat => initialSalon.services.some(s => s.category_id === cat.id));
-                      if (usedCats.length === 0) return null;
+                      const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, initialSalon.services, activeCategory, lang);
+                      if (row1.length === 0) return null;
+                      const knop = (id, label) => (
+                        <div
+                          key={id}
+                          onClick={() => setActiveCategory(id)}
+                          style={{
+                            padding: "7px 14px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
+                            background: row1Active === id ? accent : c.inputBg,
+                            border: `1px solid ${row1Active === id ? accent : c.inputBorder}`,
+                            color: row1Active === id ? c.btnOnDark : c.textSub,
+                            fontSize: 11, fontWeight: 500, transition: "all 0.2s"
+                          }}
+                        >{label}</div>
+                      );
                       return (
-                        <ChipScroller data-flow-cats lang={lang} c={c} size={24} step={180} gap={6} paddingBottom={10} style={{ marginBottom: 6 }}>
-                          <div
-                            onClick={() => setActiveCategory("all")}
-                            style={{
-                              padding: "7px 14px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
-                              background: activeCategory === "all" ? accent : c.inputBg,
-                              border: `1px solid ${activeCategory === "all" ? accent : c.inputBorder}`,
-                              color: activeCategory === "all" ? c.btnOnDark : c.textSub,
-                              fontSize: 11, fontWeight: 500, transition: "all 0.2s"
-                            }}
-                          >{t.allCategories}</div>
-                          {usedCats.map(cat => (
-                            <div
-                              key={cat.id}
-                              onClick={() => setActiveCategory(cat.id)}
-                              style={{
-                                padding: "7px 14px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
-                                background: activeCategory === cat.id ? accent : c.inputBg,
-                                border: `1px solid ${activeCategory === cat.id ? accent : c.inputBorder}`,
-                                color: activeCategory === cat.id ? c.btnOnDark : c.textSub,
-                                fontSize: 11, fontWeight: 500, transition: "all 0.2s"
-                              }}
-                            >{lang === "nl" ? (cat.name_nl || cat.name) : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl || cat.name) : (cat.name_en || cat.name_nl || cat.name)}</div>
-                          ))}
-                        </ChipScroller>
+                        <>
+                          <ChipScroller data-flow-cats lang={lang} c={c} size={24} step={180} gap={6} paddingBottom={10} style={{ marginBottom: 6 }}>
+                            {knop("all", t.allCategories)}
+                            {row1.map(r => knop(r.id, r.label))}
+                          </ChipScroller>
+                          {renderSubCats(row2, row2Active, setActiveCategory, true)}
+                        </>
                       );
                     })()}
 

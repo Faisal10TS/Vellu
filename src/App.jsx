@@ -857,7 +857,8 @@ function SalonRoute({ lang, setLang }) {
         { data: categories },
         { data: locData },
         { data: staffBlocksData },
-        { data: productsData }
+        { data: productsData },
+        { data: categoryGroupsData }
       ] = await Promise.all([
         // public_reviews is een kolom-veilige VIEW over reviews. select("*") op
         // de tabel zelf stuurde client_email en appointment_id mee naar iedere
@@ -890,6 +891,9 @@ function SalonRoute({ lang, setLang }) {
           supabase.from("public_products").select("*").eq("owner_id", data.id).order("position"),
           () => supabase.from("products").select("id, owner_id, name_nl, name_en, name_es, description_nl, description_en, description_es, price, photo_url, position, created_at").eq("owner_id", data.id).eq("active", true).eq("visible_online", true).order("position")
         ),
+        // Hoofdcategorieën (05-12-2026): alleen namen, publiek leesbaar zoals
+        // service_categories. Mislukt het, dan gewoon de knoppen van vroeger.
+        supabase.from("service_category_groups").select("id, name_nl, name_en, name_es, position").eq("owner_id", data.id).order("position").then(r => r, () => ({ data: [] })),
       ]);
       setSalon({
         id: data.slug,
@@ -1010,6 +1014,7 @@ function SalonRoute({ lang, setLang }) {
         staff_blocks: (staffBlocksData || []).filter(r => (r.kind || "block") !== "exception"),
         staff_exceptions: (staffBlocksData || []).filter(r => r.kind === "exception"),
         categories: categories || [],
+        categoryGroups: categoryGroupsData || [],
         locations: locData || []
       });
       setLoading(false);

@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 05-12-2026: hoofdcategorieën (verzoek van een salon met veel diensten:
+    // "Face, Nails, Pedicures, hair removal"). Optioneel; zonder blijft alles gelijk.
+    id: "2026-12-05b",
+    date: "2026-12-05",
+    title: { nl: "Hoofdcategorieën", en: "Main categories", es: "Categorías principales" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Veel categorieën? Groepeer ze in hoofdcategorieën, zoals Face, Nails of Hair removal. Ga naar Instellingen > Diensten en tik op \"+ Hoofdcategorie\". Klanten kiezen op je boekingspagina eerst de hoofdcategorie en daarna de categorie.",
+          en: "Lots of categories? Group them into main categories, like Face, Nails or Hair removal. Go to Settings > Services and tap \"+ Main category\". On your booking page, clients pick the main category first, then the category.",
+          es: "¿Muchas categorías? Agrúpalas en categorías principales, como Rostro, Uñas o Depilación. Ve a Ajustes > Servicios y toca \"+ Categoría principal\". En tu página de reservas, los clientes eligen primero la categoría principal y luego la categoría.",
+        },
+      },
+    ],
+  },
+  {
     // 03-12-2026: één reviewmail per bezoekdag (verzoek van een teamsalon):
     // losse afspraken van één klant op één dag = één mail, één review met
     // sterren voor iedereen; oude reviews tellen mee voor die teamleden.

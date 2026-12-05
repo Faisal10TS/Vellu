@@ -45,6 +45,7 @@ import { computeTax, linesFromSale, buildSnapshot, taxForSale, cfgFromSnapshot }
 // Small helper for period presets lives in a separate file so it can be
 // imported eagerly without pulling in the heavy deps:
 import { periodPreset } from "./revenueReport.helpers.js";
+import { categoryTree, flattenTree, treeToRows, moveCatInTree, catNameOf } from "./categoryGroups.js";
 
 // Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
 // geladen (~100KB) zodat het de dashboard-bundle niet raakt; werkt daarmee
@@ -7000,6 +7001,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [editCategoryForm, setEditCategoryForm] = useState({ name_nl: "", name_en: "" });
   const [showNewCategoryForm, setShowNewCategoryForm] = useState(false);
   const [newCategoryForm, setNewCategoryForm] = useState({ name_nl: "", name_en: "" });
+  // Hoofdcategorie (05-12-2026): "new" = nieuw formulier, anders het id dat
+  // bewerkt wordt. Formulier = namen + de aangevinkte categorieën.
+  const [groupFormFor, setGroupFormFor] = useState(null);
+  const [groupForm, setGroupForm] = useState({ name_nl: "", name_en: "", name_es: "", catIds: [] });
+  const [groupBusy, setGroupBusy] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
   const [editStaffForm, setEditStaffForm] = useState({ name: "", role: "", bio: "", working_hours: {}, service_ids: [], iban: "", iban_holder: "", payment_link: "" });
   // Manual appointment
@@ -7217,7 +7223,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           { data: noShowRows },
           { count: referralCount },
           { data: manualClients },
-          { data: staffBlocksData }
+          { data: staffBlocksData },
+          { data: catGroupData }
         ] = await Promise.all([
           // De grens van dit venster is de referentie voor alle "zit deze dag al
           // in het geheugen?"-controles verderop — daarom één gedeelde helper.
@@ -7244,7 +7251,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           // Staff-authored blocks (staff_day_overrides). Owner sees them in
           // the agenda so they know why a stylist isn't bookable, and can
           // remove one on their behalf if it was a mistake.
-          supabase.from("staff_day_overrides").select("*").eq("owner_id", data.id).or(`date.gte.${new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]},weekday.not.is.null`)
+          supabase.from("staff_day_overrides").select("*").eq("owner_id", data.id).or(`date.gte.${new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]},weekday.not.is.null`),
+          // Hoofdcategorieën (05-12-2026); lukt het niet, dan gewoon geen.
+          supabase.from("service_category_groups").select("*").eq("owner_id", data.id).order("position").then(r => r, () => ({ data: [] }))
         ]);
         // Shape client_no_shows as a lookup by email so renderApptCard is O(1).
         const clientNoShowsMap = {};
@@ -7425,6 +7434,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             .sort((a, b) => ((b.user_id === data.id) - (a.user_id === data.id)) || ((a.position ?? 0) - (b.position ?? 0)))
             .map(s => ({ ...s, service_ids: (s.staff_services || []).map(ss => ss.service_id), price_overrides: s.staff_service_prices || [], working_hours: s.working_hours || null })),
           categories: catData || [],
+          categoryGroups: catGroupData || [],
           locations: locData || []
         }));
         // Show onboarding if no services exist yet — tenzij de eigenaar hem al
@@ -8689,29 +8699,52 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       toast.show(lang === "nl" ? "Volgorde opslaan mislukt" : lang === "es" ? "No se pudo guardar el orden" : "Could not save order", "error");
     }
   };
+  // Categorieën + hoofdcategorieën (05-12-2026) opslaan vanuit een boom
+  // (categoryGroups.js): alles opnieuw genummerd, alleen gewijzigde rijen
+  // naar de database. prevCats/prevGroups = de stand vóór deze wijziging
+  // (salonData in deze closure kan al achterlopen na een eerdere update).
+  const saveCategoryTree = async (top, prevCats = salonData.categories || [], prevGroups = salonData.categoryGroups || []) => {
+    const { cats, groups, catChanges, groupChanges } = treeToRows(top, prevCats, prevGroups);
+    update(d => { d.categories = cats; d.categoryGroups = groups; return d; });
+    try {
+      const res = await Promise.all([
+        ...groupChanges.map(g => supabase.from("service_category_groups").update({ position: g.position }).eq("id", g.id).eq("owner_id", salonData.owner_id)),
+        ...catChanges.map(x => supabase.from("service_categories").update({ position: x.position, group_id: x.group_id || null }).eq("id", x.id).eq("owner_id", salonData.owner_id)),
+      ]);
+      if (res.some(r => r.error)) throw res.find(r => r.error).error;
+      return true;
+    } catch (e) {
+      console.error("Category tree save failed:", e);
+      toast.show(lang === "nl" ? "Volgorde opslaan mislukt" : lang === "es" ? "No se pudo guardar el orden" : "Could not save order", "error");
+      return false;
+    }
+  };
   // Same pattern as handleServiceDragEnd — categories drive the order of the
-  // filter pills on the public profile and in the booking flow.
+  // filter pills on the public profile and in the booking flow. Bovenste laag:
+  // losse categorieën en hoofdcategorieën ("g:<id>") door elkaar.
   const handleCategoryDragEnd = async (event) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    const cats = salonData.categories || [];
-    const oldIdx = cats.findIndex(x => x.id === active.id);
-    const newIdx = cats.findIndex(x => x.id === over.id);
+    const top = categoryTree(salonData.categories, salonData.categoryGroups);
+    const oldIdx = top.findIndex(x => x.key === active.id);
+    const newIdx = top.findIndex(x => x.key === over.id);
     if (oldIdx < 0 || newIdx < 0) return;
-    const reordered = arrayMove(cats, oldIdx, newIdx).map((x, idx) => ({ ...x, position: idx }));
-    update(d => { d.categories = reordered; return d; });
-    try {
-      const res = await Promise.all(reordered.map((x, idx) =>
-        supabase.from("service_categories")
-          .update({ position: idx })
-          .eq("id", x.id)
-          .eq("owner_id", salonData.owner_id)
-      ));
-      if (res.some(r => r.error)) throw res.find(r => r.error).error;
-    } catch (e) {
-      console.error("Category reorder save failed:", e);
-      toast.show(lang === "nl" ? "Volgorde opslaan mislukt" : lang === "es" ? "No se pudo guardar el orden" : "Could not save order", "error");
-    }
+    await saveCategoryTree(arrayMove(top, oldIdx, newIdx));
+  };
+  // Categorieën binnen één hoofdcategorie verslepen.
+  const handleGroupCatDragEnd = async (groupId, event) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const top = categoryTree(salonData.categories, salonData.categoryGroups);
+    const gi = top.findIndex(x => x.type === "group" && x.group.id === groupId);
+    if (gi < 0) return;
+    const list = top[gi].cats;
+    const oldIdx = list.findIndex(x => x.id === active.id);
+    const newIdx = list.findIndex(x => x.id === over.id);
+    if (oldIdx < 0 || newIdx < 0) return;
+    const next = top.slice();
+    next[gi] = { ...top[gi], cats: arrayMove(list, oldIdx, newIdx) };
+    await saveCategoryTree(next);
   };
   // Reorder variants/extras inside ONE service card — same pattern as
   // categories: optimistic local swap, then per-row position writes.
@@ -20150,6 +20183,141 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 return !!tekstVan(stored[veld]) || !["name_nl", "name_en", "name_es"].some(k => tekstVan(form[k]));
               };
               const naamVerplicht = () => toast.show(lang === "nl" ? "Naam is verplicht" : lang === "es" ? "El nombre es obligatorio" : "Name is required", "error");
+              // ── Hoofdcategorieën (05-12-2026) ──
+              // Opslaan van het formulier: nieuw of bewerken. De aangevinkte
+              // categorieën gaan erin; bij een nieuwe komt het blok op de plek
+              // van de eerste aangevinkte categorie, bij bewerken komen nieuw
+              // aangevinkte achteraan en staan uitgevinkte los direct eronder.
+              const hoofdcatOpslaan = async () => {
+                if (groupBusy) return;
+                const bestaand = groupFormFor && groupFormFor !== "new" ? (salonData.categoryGroups || []).find(x => x.id === groupFormFor) : null;
+                if (naamOntbreekt(groupForm, bestaand || {})) { naamVerplicht(); return; }
+                setGroupBusy(true);
+                try {
+                  const paren = [{ nl: "name_nl", en: "name_en" }];
+                  const filled = await autoFillTranslations(bestaand ? verouderdeVertalingenLeeg(groupForm, bestaand, paren) : groupForm, paren, lang);
+                  const nlName = (filled.name_nl || filled.name_en || filled.name_es || "").trim();
+                  const namen = { name_nl: nlName, name_en: (filled.name_en || "").trim() || null, name_es: (filled.name_es || "").trim() || null };
+                  const gekozen = new Set(groupForm.catIds || []);
+                  const prevCats = salonData.categories || [];
+                  let prevGroups = salonData.categoryGroups || [];
+                  let top;
+                  if (!bestaand) {
+                    const { data: g, error } = await supabase.from("service_category_groups")
+                      .insert({ owner_id: salonData.owner_id, ...namen, position: prevCats.length }).select().single();
+                    if (error || !g) { toast.show(t.somethingWrong, "error"); return; }
+                    prevGroups = [...prevGroups, g];
+                    const blok = { type: "group", key: "g:" + g.id, group: g, cats: [] };
+                    top = [];
+                    for (const it of categoryTree(prevCats, salonData.categoryGroups || [])) {
+                      const lijst = it.type === "cat" ? [it.cat] : it.cats;
+                      const pak = lijst.filter(x => gekozen.has(x.id));
+                      if (pak.length && !top.includes(blok)) top.push(blok);
+                      blok.cats.push(...pak);
+                      if (it.type === "cat") { if (!gekozen.has(it.cat.id)) top.push(it); }
+                      else top.push({ ...it, cats: it.cats.filter(x => !gekozen.has(x.id)) });
+                    }
+                    if (!top.includes(blok)) top.push(blok);
+                  } else {
+                    const { error } = await supabase.from("service_category_groups").update(namen).eq("id", bestaand.id).eq("owner_id", salonData.owner_id);
+                    if (error) { toast.show(t.somethingWrong, "error"); return; }
+                    prevGroups = prevGroups.map(x => x.id === bestaand.id ? { ...x, ...namen } : x);
+                    top = categoryTree(prevCats, prevGroups);
+                    const nu = (top.find(x => x.key === "g:" + bestaand.id)?.cats || []).map(x => x.id);
+                    for (const id of nu.slice().reverse()) if (!gekozen.has(id)) top = moveCatInTree(top, id, null);
+                    for (const x of flattenTree(top)) if (gekozen.has(x.id) && !nu.includes(x.id)) top = moveCatInTree(top, x.id, bestaand.id);
+                  }
+                  await saveCategoryTree(top, prevCats, prevGroups);
+                  setGroupFormFor(null);
+                  setGroupForm({ name_nl: "", name_en: "", name_es: "", catIds: [] });
+                } finally { setGroupBusy(false); }
+              };
+              const hoofdcatVerwijderen = async (g) => {
+                const naam = catNameOf(g, lang);
+                const msg = lang === "nl" ? `Hoofdcategorie "${naam}" verwijderen? De categorieën en diensten erin blijven gewoon staan.`
+                  : lang === "es" ? `¿Eliminar la categoría principal "${naam}"? Sus categorías y servicios se quedan como están.`
+                  : `Delete main category "${naam}"? Its categories and services stay as they are.`;
+                if (!(await showConfirm(msg))) return;
+                const { error } = await supabase.from("service_category_groups").delete().eq("id", g.id).eq("owner_id", salonData.owner_id);
+                if (error) { toast.show(t.somethingWrong, "error"); return; }
+                if (groupFormFor === g.id) setGroupFormFor(null);
+                update(d => {
+                  d.categoryGroups = (d.categoryGroups || []).filter(x => x.id !== g.id);
+                  d.categories = (d.categories || []).map(x => x.group_id === g.id ? { ...x, group_id: null } : x);
+                  return d;
+                });
+              };
+              // <option>s voor een categorie-keuzelijst: per hoofdcategorie een
+              // <optgroup>, losse categorieën gewoon (zonder hoofdcategorieën = de oude lijst).
+              const categorieOpties = (optStijl) => categoryTree(salonData.categories, salonData.categoryGroups).map(it => it.type === "cat"
+                ? <option key={it.cat.id} value={it.cat.id} style={optStijl}>{catNameOf(it.cat, lang)}</option>
+                : (it.cats.length > 0 && <optgroup key={it.key} label={catNameOf(it.group, lang)} style={optStijl}>
+                    {it.cats.map(x => <option key={x.id} value={x.id} style={optStijl}>{catNameOf(x, lang)}</option>)}
+                  </optgroup>));
+              // Formulier voor een nieuwe of bestaande hoofdcategorie: naam (met
+              // vertaling zoals bij categorieën) + welke categorieën erin horen.
+              const hoofdcatFormulier = () => {
+                const nieuw = groupFormFor === "new";
+                const alle = flattenTree(categoryTree(salonData.categories, salonData.categoryGroups));
+                const telDiensten = (id) => (salonData.services || []).filter(sv => sv.category_id === id).length;
+                const groepVan = (gid) => (salonData.categoryGroups || []).find(x => x.id === gid);
+                const sluit = () => { setGroupFormFor(null); setGroupForm({ name_nl: "", name_en: "", name_es: "", catIds: [] }); };
+                return (
+                  <div data-main-cat-form style={{ background: c.bgCard, border: `1px solid ${accent}44`, borderRadius: 12, padding: 12, marginBottom: 10 }}>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: c.text, marginBottom: 2 }}>
+                      {nieuw ? (lang === "nl" ? "Nieuwe hoofdcategorie" : lang === "es" ? "Nueva categoría principal" : "New main category") : (lang === "nl" ? "Hoofdcategorie bewerken" : lang === "es" ? "Editar categoría principal" : "Edit main category")}
+                    </div>
+                    <div style={{ fontSize: 11, color: c.textMuted, lineHeight: 1.45, marginBottom: 10 }}>
+                      {lang === "nl" ? "Groepeer categorieën, bijvoorbeeld Face, Nails of Hair removal. Klanten kiezen eerst de hoofdcategorie en daarna de categorie."
+                        : lang === "es" ? "Agrupa categorías, por ejemplo Rostro, Uñas o Depilación. Los clientes eligen primero la categoría principal y luego la categoría."
+                        : "Group categories, for example Face, Nails or Hair removal. Clients pick the main category first, then the category."}
+                    </div>
+                    <div style={{ marginBottom: 10 }}>
+                      <AutoTranslateField
+                        nlValue={groupForm.name_nl}
+                        enValue={groupForm.name_en}
+                        esValue={groupForm.name_es}
+                        setNl={v => setGroupForm(f => ({ ...f, name_nl: v }))}
+                        setEn={v => setGroupForm(f => ({ ...f, name_en: v }))}
+                        onEsChange={v => setGroupForm(f => ({ ...f, name_es: v }))}
+                        lang={lang} accent={accent}
+                        placeholder={lang === "nl" ? "bijv. Nagels" : lang === "es" ? "p. ej. Uñas" : "e.g. Nails"}
+                      />
+                    </div>
+                    <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 2, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>
+                      {lang === "nl" ? "Welke categorieën horen erbij?" : lang === "es" ? "¿Qué categorías van aquí?" : "Which categories belong here?"}
+                    </div>
+                    <div style={{ maxHeight: 320, overflowY: "auto", marginBottom: 10 }}>
+                      {alle.map(x => {
+                        const aan = (groupForm.catIds || []).includes(x.id);
+                        const elders = x.group_id && x.group_id !== groupFormFor ? groepVan(x.group_id) : null;
+                        const n = telDiensten(x.id);
+                        return (
+                          <button key={x.id} type="button" data-main-cat-pick={x.id}
+                            onClick={() => setGroupForm(f => ({ ...f, catIds: aan ? f.catIds.filter(id => id !== x.id) : [...(f.catIds || []), x.id] }))}
+                            style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", background: "transparent", border: "none", borderBottom: `1px solid ${c.border}`, cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "'Jost',sans-serif", fontSize: 13 }}>
+                            <span aria-hidden="true" style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: `1.5px solid ${aan ? accent : c.inputBorder}`, background: aan ? accent : "transparent", color: c.btnOnDark }}>
+                              {aan && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="5 12.5 10 17 19 7.5" /></svg>}
+                            </span>
+                            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{catNameOf(x, lang)}</span>
+                            {elders && <span style={{ fontSize: 10, color: c.textMuted, whiteSpace: "nowrap" }}>{lang === "nl" ? "nu in" : lang === "es" ? "ahora en" : "now in"} {catNameOf(elders, lang)}</span>}
+                            <span style={{ marginLeft: "auto", fontSize: 10.5, color: c.textMuted, whiteSpace: "nowrap" }}>
+                              {n} {lang === "nl" ? (n === 1 ? "dienst" : "diensten") : lang === "es" ? (n === 1 ? "servicio" : "servicios") : (n === 1 ? "service" : "services")}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button className="btn-ghost" data-main-cat-save disabled={groupBusy} onClick={hoofdcatOpslaan}
+                        style={{ flex: 1, padding: "9px 14px", display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center", color: accent, borderColor: `${accent}55`, opacity: groupBusy ? 0.6 : 1 }}>
+                        <NavIcon name="check" size={12} color="currentColor" /> {nieuw ? (lang === "nl" ? "Toevoegen" : lang === "es" ? "Añadir" : "Add") : t.saveChanges}
+                      </button>
+                      <button className="btn-ghost" style={{ padding: "9px 14px" }} onClick={sluit} aria-label={lang === "nl" ? "Annuleren" : lang === "es" ? "Cancelar" : "Cancel"}><NavIcon name="xmark" size={12} color="currentColor" /></button>
+                    </div>
+                  </div>
+                );
+              };
               // Teamsalon met 2+ actieve teamleden: een dienst die niemand doet kan
               // niet geboekt worden (book-appointment: staff_required) en staat
               // daarom niet online. Zelfde regel als de boekingspagina.
@@ -20376,9 +20544,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 4, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Categorie" : lang === "es" ? "Categoría" : "Category"}</div>
                             <select className="input-field" value={editSvcForm.category_id || ""} onChange={e => setEditSvcForm(f => ({...f, category_id: e.target.value}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }}>
                               <option value="" style={{ background: c.selectBg, color: c.text }}>{lang === "nl" ? "Geen categorie" : lang === "es" ? "Sin categoría" : "No category"}</option>
-                              {(salonData.categories || []).map(cat => (
-                                <option key={cat.id} value={cat.id} style={{ background: c.selectBg, color: c.text }}>{lang === "nl" ? cat.name_nl : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl) : (cat.name_en || cat.name_nl)}</option>
-                              ))}
+                              {categorieOpties({ background: c.selectBg, color: c.text })}
                             </select>
                             {(salonData.categories || []).length === 0 && (
                               <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4, fontStyle: "italic" }}>
@@ -20517,9 +20683,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", appearance: "none", WebkitAppearance: "none", border: "none", margin: 0 }}
                                         >
                                           <option value="">{lang === "nl" ? "+ Categorie" : lang === "es" ? "+ Categoría" : "+ Category"}</option>
-                                          {(salonData.categories || []).map(ct => (
-                                            <option key={ct.id} value={ct.id}>{lang === "nl" ? ct.name_nl : lang === "es" ? (ct.name_es || ct.name_en || ct.name_nl) : (ct.name_en || ct.name_nl)}</option>
-                                          ))}
+                                          {categorieOpties()}
                                         </select>
                                       </span>
                                     )}
@@ -21230,12 +21394,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           beheer — klik = open/dicht met de diensten eronder,
                           sleep = volgorde, potlood = hernoemen, × = verwijderen.
                           Het losse "Categorieën"-CRUD-blok erboven is hiermee weg. */}
-                      <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={handleCategoryDragEnd}>
-                      <SortableContext items={groups.filter(gg => !gg.isUncat).map(gg => gg.key)} strategy={verticalListSortingStrategy}>
-                      {groups.map((g) => {
+                      {(() => {
+                      // Eén categorieblok (kop + diensten). toonGreep = sleepgreep tonen
+                      // (alleen als er in dezelfde laag iets te verslepen valt).
+                      const catBlok = (g, drag, toonGreep) => {
                         const isCollapsed = collapsedGroups.has(g.key);
                         const cat = g.isUncat ? null : (salonData.categories || []).find(x => x.id === g.key);
-                        const kopEnInhoud = (drag) => (
+                        return (
                           <div ref={drag.setNodeRef} style={{ ...(drag.sortStyle || {}), marginBottom: 14 }}>
                             {cat && editingCategoryId === cat.id ? (
                               <div style={{ background: c.bgCard, border: `1px solid ${accent}44`, borderRadius: 12, padding: 10, marginBottom: 8 }}>
@@ -21251,6 +21416,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     placeholder={lang === "nl" ? "Naam" : lang === "es" ? "Nombre" : "Name"}
                                   />
                                 </div>
+                                {(salonData.categoryGroups || []).length > 0 && (
+                                  <div style={{ marginBottom: 8 }}>
+                                    <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 4, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Hoofdcategorie" : lang === "es" ? "Categoría principal" : "Main category"}</div>
+                                    <select className="input-field" data-cat-main-select value={editCategoryForm.group_id || ""} onChange={e => setEditCategoryForm(f => ({...f, group_id: e.target.value}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }}>
+                                      <option value="" style={{ background: c.selectBg, color: c.text }}>{lang === "nl" ? "Geen (los)" : lang === "es" ? "Ninguna (suelta)" : "None (on its own)"}</option>
+                                      {categoryTree(salonData.categories, salonData.categoryGroups).filter(it => it.type === "group").map(it => (
+                                        <option key={it.group.id} value={it.group.id} style={{ background: c.selectBg, color: c.text }}>{catNameOf(it.group, lang)}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
                                 <div style={{ display: "flex", gap: 6 }}>
                                   <button className="btn-ghost" style={{ flex: 1, padding: "9px 14px", display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center", color: accent, borderColor: `${accent}55` }} onClick={async () => {
                                     if (naamOntbreekt(editCategoryForm, cat)) { naamVerplicht(); return; }
@@ -21262,6 +21438,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     const { error } = await supabase.from("service_categories").update({ name_nl: nlName, name_en: enName || null, name_es: esName || null }).eq("id", cat.id);
                                     if (error) { toast.show(t.somethingWrong, "error"); return; }
                                     update(d => { d.categories = (d.categories || []).map(x => x.id === cat.id ? {...x, name_nl: nlName, name_en: enName || null, name_es: esName || null} : x); return d; });
+                                    // Andere hoofdcategorie gekozen: achteraan in die hoofdcategorie,
+                                    // of los direct onder het oude blok.
+                                    const nieuweHoofd = editCategoryForm.group_id || null;
+                                    if (nieuweHoofd !== (cat.group_id || null)) {
+                                      const catsNu = (salonData.categories || []).map(x => x.id === cat.id ? {...x, name_nl: nlName, name_en: enName || null, name_es: esName || null} : x);
+                                      await saveCategoryTree(moveCatInTree(categoryTree(catsNu, salonData.categoryGroups), cat.id, nieuweHoofd), catsNu, salonData.categoryGroups || []);
+                                    }
                                     setEditingCategoryId(null);
                                   }}><NavIcon name="check" size={12} color="currentColor" /> {t.saveChanges}</button>
                                   <button className="btn-ghost" style={{ padding: "9px 14px" }} onClick={() => setEditingCategoryId(null)}><NavIcon name="xmark" size={12} color="currentColor" /></button>
@@ -21269,7 +21452,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               </div>
                             ) : (
                             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px 6px 12px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: isCollapsed ? 0 : 8 }}>
-                              {cat && groups.filter(gg => !gg.isUncat).length > 1 && (
+                              {cat && toonGreep && (
                                 <DragHandle listeners={drag.listeners} attributes={drag.attributes} color={c.textMuted} />
                               )}
                               <button
@@ -21294,7 +21477,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               </button>
                               {cat && (
                                 <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                                  <button onClick={() => { setEditingCategoryId(cat.id); setEditCategoryForm({ name_nl: cat.name_nl, name_en: cat.name_en || "", name_es: cat.name_es || "" }); }}
+                                  <button onClick={() => { setEditingCategoryId(cat.id); setEditCategoryForm({ name_nl: cat.name_nl, name_en: cat.name_en || "", name_es: cat.name_es || "", group_id: cat.group_id || "" }); setGroupFormFor(null); }}
                                     style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
                                     title={lang === "nl" ? "Categorie hernoemen" : lang === "es" ? "Renombrar categoría" : "Rename category"}>
                                     <NavIcon name="edit" size={11} color="currentColor" />
@@ -21335,16 +21518,102 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             )}
                           </div>
                         );
-                        return g.isUncat
-                          ? <div key={g.key}>{kopEnInhoud({ setNodeRef: undefined, sortStyle: undefined, attributes: undefined, listeners: undefined })}</div>
-                          : (
-                            <SortableService key={g.key} id={g.key}>{({ setNodeRef, style: sortStyle, attributes, listeners }) => (
-                              kopEnInhoud({ setNodeRef, sortStyle, attributes, listeners })
-                            )}</SortableService>
-                          );
-                      })}
-                      </SortableContext>
-                      </DndContext>
+                      };
+                      // Hoofdcategorie (05-12-2026): blok met de categorieën erin.
+                      const hoofdBlok = (it, drag, toonGreep) => {
+                        const dicht = collapsedGroups.has(it.key);
+                        const catIds = new Set(it.cats.map(x => x.id));
+                        const nDiensten = (salonData.services || []).filter(sv => catIds.has(sv.category_id)).length;
+                        const nCats = it.cats.length;
+                        const meta = lang === "nl"
+                          ? `Hoofdcategorie · ${nCats} ${nCats === 1 ? "categorie" : "categorieën"} · ${nDiensten} ${nDiensten === 1 ? "dienst" : "diensten"}`
+                          : lang === "es"
+                          ? `Categoría principal · ${nCats} ${nCats === 1 ? "categoría" : "categorías"} · ${nDiensten} ${nDiensten === 1 ? "servicio" : "servicios"}`
+                          : `Main category · ${nCats} ${nCats === 1 ? "category" : "categories"} · ${nDiensten} ${nDiensten === 1 ? "service" : "services"}`;
+                        return (
+                          <div ref={drag.setNodeRef} data-main-cat={it.group.id} style={{ ...(drag.sortStyle || {}), marginBottom: 14, background: `${accent}0d`, border: `1px solid ${accent}40`, borderRadius: 14, padding: "6px 6px 2px" }}>
+                            {groupFormFor === it.group.id ? hoofdcatFormulier() : (
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 0 8px 4px" }}>
+                              {toonGreep && <DragHandle listeners={drag.listeners} attributes={drag.attributes} color={c.textMuted} />}
+                              <button
+                                onClick={() => setCollapsedGroups(prev => { const next = new Set(prev); if (next.has(it.key)) next.delete(it.key); else next.add(it.key); return next; })}
+                                style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "2px 4px", background: "transparent", border: "none", cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "'Jost',sans-serif" }}>
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
+                                  style={{ transform: dicht ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.15s", color: c.textMuted, flexShrink: 0 }}>
+                                  <polyline points="6 9 12 15 18 9" />
+                                </svg>
+                                <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, fontWeight: 600, lineHeight: 1.1, color: accent, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{catNameOf(it.group, lang)}</span>
+                                  <span style={{ fontSize: 10, color: c.textMuted, marginTop: 2, lineHeight: 1.35 }}>{meta}</span>
+                                </span>
+                              </button>
+                              <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                                <button onClick={() => { setGroupFormFor(it.group.id); setGroupForm({ name_nl: it.group.name_nl || "", name_en: it.group.name_en || "", name_es: it.group.name_es || "", catIds: it.cats.map(x => x.id) }); setShowNewCategoryForm(false); setEditingCategoryId(null); }}
+                                  style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                                  title={lang === "nl" ? "Hoofdcategorie bewerken" : lang === "es" ? "Editar categoría principal" : "Edit main category"}>
+                                  <NavIcon name="edit" size={11} color="currentColor" />
+                                </button>
+                                <button onClick={() => hoofdcatVerwijderen(it.group)}
+                                  style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${c.danger}26`, background: "transparent", color: c.danger, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                                  title={lang === "nl" ? "Hoofdcategorie verwijderen" : lang === "es" ? "Eliminar categoría principal" : "Delete main category"}>
+                                  <NavIcon name="xmark" size={11} color="currentColor" />
+                                </button>
+                              </div>
+                            </div>
+                            )}
+                            {!dicht && (
+                              <div style={{ borderLeft: `1.5px solid ${accent}55`, marginLeft: 5, paddingLeft: 6 }}>
+                                {it.sub.length === 0 ? (
+                                  <div style={{ fontSize: 11, color: c.textMuted, padding: "2px 4px 12px", lineHeight: 1.45 }}>
+                                    {it.cats.length === 0
+                                      ? (lang === "nl" ? "Nog leeg. Kies categorieën via het potlood." : lang === "es" ? "Vacía. Elige categorías con el lápiz." : "Empty. Choose categories with the pencil.")
+                                      : (lang === "nl" ? "Geen diensten in deze categorieën." : lang === "es" ? "No hay servicios en estas categorías." : "No services in these categories.")}
+                                  </div>
+                                ) : (
+                                  <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={(ev) => handleGroupCatDragEnd(it.group.id, ev)}>
+                                    <SortableContext items={it.sub.map(gg => gg.key)} strategy={verticalListSortingStrategy}>
+                                      {it.sub.map(gg => (
+                                        <SortableService key={gg.key} id={gg.key}>{({ setNodeRef, style: sortStyle, attributes, listeners }) => (
+                                          catBlok(gg, { setNodeRef, sortStyle, attributes, listeners }, it.sub.length > 1)
+                                        )}</SortableService>
+                                      ))}
+                                    </SortableContext>
+                                  </DndContext>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      };
+                      // Volgorde = de boom (categoryGroups.js). Zonder hoofdcategorieën
+                      // precies de oude lijst. Een hoofdcategorie zonder treffers blijft
+                      // zichtbaar zolang er niet gezocht/gefilterd wordt (anders kon je
+                      // een lege niet meer vinden om te bewerken of te verwijderen).
+                      const perCat = new Map(groups.filter(gg => !gg.isUncat).map(gg => [gg.key, gg]));
+                      const zonderFilter = !q && svcCatFilter === "all";
+                      const lagen = categoryTree(salonData.categories, salonData.categoryGroups)
+                        .map(it => it.type === "cat"
+                          ? (perCat.has(it.key) ? { ...it, g: perCat.get(it.key) } : null)
+                          : { ...it, sub: it.cats.filter(x => perCat.has(x.id)).map(x => perCat.get(x.id)) })
+                        .filter(it => it && (it.type === "cat" || it.sub.length > 0 || zonderFilter));
+                      const zonderCat = groups.find(gg => gg.isUncat);
+                      return (
+                        <>
+                          <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={handleCategoryDragEnd}>
+                            <SortableContext items={lagen.map(it => it.key)} strategy={verticalListSortingStrategy}>
+                              {lagen.map(it => (
+                                <SortableService key={it.key} id={it.key}>{({ setNodeRef, style: sortStyle, attributes, listeners }) => (
+                                  it.type === "cat"
+                                    ? catBlok(it.g, { setNodeRef, sortStyle, attributes, listeners }, lagen.length > 1)
+                                    : hoofdBlok(it, { setNodeRef, sortStyle, attributes, listeners }, lagen.length > 1)
+                                )}</SortableService>
+                              ))}
+                            </SortableContext>
+                          </DndContext>
+                          {zonderCat && <div key={zonderCat.key}>{catBlok(zonderCat, { setNodeRef: undefined, sortStyle: undefined, attributes: undefined, listeners: undefined }, false)}</div>}
+                        </>
+                      );
+                      })()}
                       {/* Nieuwe categorie — onder de lijst, in dezelfde flow */}
                       {showNewCategoryForm ? (
                         <div style={{ background: c.bgCard, border: `1px solid ${accent}44`, borderRadius: 12, padding: 10, marginBottom: 10 }}>
@@ -21377,10 +21646,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             <button className="btn-ghost" style={{ padding: "9px 14px" }} onClick={() => { setShowNewCategoryForm(false); setNewCategoryForm({ name_nl: "", name_en: "" }); }}><NavIcon name="xmark" size={12} color="currentColor" /></button>
                           </div>
                         </div>
-                      ) : (
-                        <button className="btn-ghost" style={{ width: "100%", padding: "9px 14px", display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center", fontSize: 11, marginBottom: 10, borderStyle: "dashed" }} onClick={() => setShowNewCategoryForm(true)}>
-                          + {lang === "nl" ? "Categorie toevoegen" : lang === "es" ? "Añadir categoría" : "Add category"}
-                        </button>
+                      ) : groupFormFor === "new" ? hoofdcatFormulier() : (
+                        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                          <button className="btn-ghost" style={{ flex: 1, minWidth: 0, padding: "9px 10px", display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center", fontSize: 11, borderStyle: "dashed" }} onClick={() => { setShowNewCategoryForm(true); setGroupFormFor(null); }}>
+                            + {lang === "nl" ? "Categorie toevoegen" : lang === "es" ? "Añadir categoría" : "Add category"}
+                          </button>
+                          {/* Hoofdcategorie pas zinvol vanaf twee categorieën. */}
+                          {(salonData.categories || []).length >= 2 && (
+                            <button className="btn-ghost" data-new-main-cat style={{ flex: 1, minWidth: 0, padding: "9px 10px", display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center", fontSize: 11, borderStyle: "dashed", color: accent, borderColor: `${accent}77` }}
+                              onClick={() => { setGroupFormFor("new"); setGroupForm({ name_nl: "", name_en: "", name_es: "", catIds: [] }); setEditingCategoryId(null); }}>
+                              + {lang === "nl" ? "Hoofdcategorie" : lang === "es" ? "Categoría principal" : "Main category"}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   );
@@ -21434,9 +21712,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 4, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Categorie" : lang === "es" ? "Categoría" : "Category"}</div>
                         <select className="input-field" value={newSvc.category_id || ""} onChange={e => setNewSvc(s => ({...s, category_id: e.target.value}))} style={{ fontSize: 13, padding: "11px 13px", width: "100%" }}>
                           <option value="" style={{ background: c.selectBg, color: c.text }}>{lang === "nl" ? "Geen categorie" : lang === "es" ? "Sin categoría" : "No category"}</option>
-                          {(salonData.categories || []).map(cat => (
-                            <option key={cat.id} value={cat.id} style={{ background: c.selectBg, color: c.text }}>{lang === "nl" ? cat.name_nl : lang === "es" ? (cat.name_es || cat.name_en || cat.name_nl) : (cat.name_en || cat.name_nl)}</option>
-                          ))}
+                          {categorieOpties({ background: c.selectBg, color: c.text })}
                         </select>
                       </div>
                     )}
