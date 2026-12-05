@@ -1,5 +1,5 @@
 import{serve}from"https://deno.land/std@0.168.0/http/server.ts";
-import{staffInvoiceMoney,needsCatalog}from"./staffShare.ts";
+import { staffInvoiceMoney, needsCatalog } from "./staffShare.ts";
 const R=Deno.env.get("RESEND_API_KEY"),F="noreply@vellu.cc";
 const SU=Deno.env.get("SUPABASE_URL"),SK=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const AO=["https://vellu.cc","https://www.vellu.cc","https://vellu.io","https://www.vellu.io","http://localhost:5173","http://localhost:5174","http://localhost:5175","http://localhost:5176"];
