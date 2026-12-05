@@ -1103,9 +1103,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   };
 
   const staffSendInvoice = async (id) => {
-    // Een factuur heeft bedragen nodig; met omzet verborgen verstuurt de salon
-    // hem zelf (de knop staat er dan ook niet, audit S1-06).
-    if (processingApptId || !showMoney) return;
+    // Omzet verborgen (05-12-2026): de app kent de bedragen dan niet; send-emails
+    // rekent haar factuur zelf uit met dezelfde regels als hieronder
+    // (supabase/functions/send-emails/staffShare.ts). Tot die dag stond hier
+    // "met omzet verborgen verstuurt de salon hem" (audit S1-06), waardoor
+    // "Facturen versturen" aan bij Tammy Taylor Bonaire niets deed.
+    if (processingApptId) return;
     const a = appointments.find(x => x.id === id);
     if (!a) return;
     // Klantgegevens zichtbaar en geen adres: er is niemand om naar te mailen.
@@ -1164,46 +1167,57 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         }
         setAppointments(prev => prev.map(ap => ap.id === id ? { ...ap, invoice_number: invoiceNumber } : ap));
       }
-      // Gedeelde boeking: haar deel van wat er al betaald is, naar rato en nooit
-      // meer dan haar deel. Met paidAmountOf(a) (de hele boeking) beloofde haar
-      // factuur van €58 anders een terugbetaling van €67 (audit S1-03).
-      const total = parseFloat(a.service_price || 0) || 0;
-      const share = myShare(a);
-      const paidAll = paidAmountOf(a);
-      const myPaid = total > 0 ? Math.min(share, Math.round((paidAll * share / total) * 100) / 100) : 0;
-      const pm = a.payment_method ?? null;
-      // "Vooruitbetaald" alleen bij een echte vooruitbetaling, deelbetalingen
-      // op een open post, of als er na een betaling nog iets open staat / te
-      // veel betaald is (prijs later gewijzigd); pin/contant aan de balie
-      // volledig betaald = "Betaald" (paid_in_full). Zelfde regel als de
-      // eigenaarsfactuur (audit O4-06); client_payments is voor medewerkers
-      // niet leesbaar, dus "open post met betaling" staat daarvoor in.
-      const openAll = outstandingOf(a);
-      const sendPaid = pm === "prepaid" || (paidAll > 0 && (OPEN_PAY_METHODS.has(pm) || Math.abs(openAll) > 0.005));
+      // De bedragen van de factuur. Alleen als ze voor haar zichtbaar zijn: met
+      // omzet verborgen heeft de app service_price en amount_paid niet (de rpc
+      // stript ze) en rekent send-emails dit zelf uit, met dezelfde regels
+      // (staffShare.ts). Wijzig je hier iets, dan daar ook.
+      let money = {};
+      if (showMoney) {
+        // Gedeelde boeking: haar deel van wat er al betaald is, naar rato en nooit
+        // meer dan haar deel. Met paidAmountOf(a) (de hele boeking) beloofde haar
+        // factuur van €58 anders een terugbetaling van €67 (audit S1-03).
+        const total = parseFloat(a.service_price || 0) || 0;
+        const share = myShare(a);
+        const paidAll = paidAmountOf(a);
+        const myPaid = total > 0 ? Math.min(share, Math.round((paidAll * share / total) * 100) / 100) : 0;
+        const pm = a.payment_method ?? null;
+        // "Vooruitbetaald" alleen bij een echte vooruitbetaling, deelbetalingen
+        // op een open post, of als er na een betaling nog iets open staat / te
+        // veel betaald is (prijs later gewijzigd); pin/contant aan de balie
+        // volledig betaald = "Betaald" (paid_in_full). Zelfde regel als de
+        // eigenaarsfactuur (audit O4-06); client_payments is voor medewerkers
+        // niet leesbaar, dus "open post met betaling" staat daarvoor in.
+        const openAll = outstandingOf(a);
+        const sendPaid = pm === "prepaid" || (paidAll > 0 && (OPEN_PAY_METHODS.has(pm) || Math.abs(openAll) > 0.005));
+        money = {
+          // Gedeelde boeking: alleen háár behandelingen en haar bedrag; met
+          // meerdere eigen behandelingen elk als regel met eigen prijs.
+          service_name: myInvoiceName(a), price: share,
+          items: (() => { const sl = mySlots(a); return sl.length >= 2 && sl.every(s => s.price != null) ? sl.map(s => ({ name: s.label, staff: staffMember.name, price: s.price })) : null; })(),
+          // Betaalblok zodra de post nog open staat ("Later / factuur" = method
+          // null, of een betaalverzoek/op rekening); de klantkeuze bij het boeken
+          // bestaat sinds 25-09-2026 niet meer. Loopt naar de gegevens van DEZE
+          // medewerker.
+          payment_request: OPEN_PAY_METHODS.has(pm),
+          // Al (vooruit)betaald: de factuur trekt het af en vraagt alleen het restant.
+          amount_paid: sendPaid ? myPaid : 0,
+          paid_in_full: !sendPaid && !OPEN_PAY_METHODS.has(pm) && openAll <= 0.005,
+          // Exact OPEN amount (van háár deel) appended for bunq.me/PayPal.Me links.
+          payment_link: getPaymentLinkWithAmount(invoiceForm.payment_link || "", Math.max(0, Math.round((share - myPaid) * 100) / 100)),
+        };
+      }
       const mail = await sendEmails("invoice", {
         appointment_id: a.id,
         client_name: a.client_name, client_email: a.client_email || "",
-        // Gedeelde boeking: alleen háár behandelingen en haar bedrag; met
-        // meerdere eigen behandelingen elk als regel met eigen prijs.
-        service_name: myInvoiceName(a), date: a.date, price: share,
-        items: (() => { const sl = mySlots(a); return sl.length >= 2 && sl.every(s => s.price != null) ? sl.map(s => ({ name: s.label, staff: staffMember.name, price: s.price })) : null; })(),
+        service_name: a.service_name, date: a.date,
         salon_name: `${salonProfile.business_name} — ${myStaff.name}`,
         invoice_number: invoiceNumber,
         salon_address: invoiceForm.address || salonProfile.address || "",
         salon_kvk: invoiceForm.kvk_number || salonProfile.kvk_number || "",
         salon_btw: invoiceForm.btw_id || salonProfile.btw_id || "",
         salon_iban: invoiceForm.iban || salonProfile.iban || "",
-        // Betaalblok zodra de post nog open staat ("Later / factuur" = method
-        // null, of een betaalverzoek/op rekening); de klantkeuze bij het boeken
-        // bestaat sinds 25-09-2026 niet meer. Loopt naar de gegevens van DEZE
-        // medewerker.
-        payment_request: OPEN_PAY_METHODS.has(pm),
-        // Al (vooruit)betaald: de factuur trekt het af en vraagt alleen het restant.
-        amount_paid: sendPaid ? myPaid : 0,
-        paid_in_full: !sendPaid && !OPEN_PAY_METHODS.has(pm) && openAll <= 0.005,
         iban_holder: invoiceForm.iban_holder || myStaff.name || "",
-        // Exact OPEN amount (van háár deel) appended for bunq.me/PayPal.Me links.
-        payment_link: getPaymentLinkWithAmount(invoiceForm.payment_link || "", Math.max(0, Math.round((share - myPaid) * 100) / 100)),
+        ...money,
         salon_accent: salonProfile.accent_color || "",
         // Het dienstentarief van de salon. Nooit hardcoded 21: dat is het
         // NL-BTW-tarief en op een eilandsalon (ABB 6%/4%, BBO 7%) simpelweg
@@ -1226,7 +1240,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       // controle stond een mislukte factuur op Verstuurd (audit S1-07). Het
       // nummer blijft bij de afspraak; opnieuw versturen gebruikt hetzelfde.
       if (!mail?.success) {
-        toast.show(L3("Factuur niet verstuurd — probeer het opnieuw", "Invoice not sent — please try again", "Factura no enviada — inténtalo de nuevo"), "error");
+        // Met klantgegevens verborgen kan de app niet vooraf zien of er een
+        // adres is; send-emails zegt het dan (no_client_email, 05-12-2026).
+        const code = await emailErrorCodeOf(mail);
+        toast.show(code === "no_client_email"
+          ? L3("Geen e-mailadres bij deze afspraak — factuur niet verstuurd", "No email address on this appointment — invoice not sent", "Esta cita no tiene correo electrónico — factura no enviada")
+          : L3("Factuur niet verstuurd — probeer het opnieuw", "Invoice not sent — please try again", "Factura no enviada — inténtalo de nuevo"), "error");
         return;
       }
       const { error: sentErr } = await staffUpdate(id, { invoice_sent: true, invoice_number: invoiceNumber });
@@ -3304,11 +3323,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                             <span style={{ fontSize: 10, color: c.success, display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 12px", borderRadius: 8, background: `${c.success}14`, border: `1px solid ${c.success}33`, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase" }}>
                               <NavIcon name="check" size={10} color={c.success} /> {t.sent}
                             </span>
-                          ) : !showMoney ? (
-                            // Omzet verborgen: een factuur heeft bedragen nodig die
-                            // deze medewerker niet ziet, dus die verstuurt de salon.
-                            <span style={{ fontSize: 10, color: c.textMuted, textAlign: "right", lineHeight: 1.35 }}>{L3("Facturen verstuurt de salon", "The salon sends invoices", "Las facturas las envía el salón")}</span>
                           ) : (
+                            // Ook met omzet verborgen (05-12-2026): dan vult
+                            // send-emails de bedragen in; zij ziet ze niet.
                             <button className="btn-ghost" style={{ padding: "8px 16px", display: "inline-flex", alignItems: "center", gap: 6, opacity: processingApptId ? 0.5 : 1 }} disabled={!!processingApptId} onClick={() => staffSendInvoice(a.id)}>
                               {isSending ? (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" style={{ animation: "spin 1s linear infinite" }}>

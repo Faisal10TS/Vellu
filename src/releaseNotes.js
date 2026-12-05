@@ -14,6 +14,33 @@
 
 export const RELEASES = [
   {
+    // 05-12-2026: "Facturen versturen" aan + "Omzet & prijzen" uit deed niets
+    // (Tammy Taylor Bonaire): de medewerkersapp toonde "Facturen verstuurt de
+    // salon". Nu verstuurt het teamlid de factuur en zet send-emails de
+    // bedragen erop; in de app ziet zij ze niet.
+    id: "2026-12-06a",
+    date: "2026-12-06",
+    title: { nl: "Facturen versturen met omzet verborgen", en: "Send invoices with revenue hidden", es: "Enviar facturas con los ingresos ocultos" },
+    items: [
+      {
+        kind: "fix", audience: ["staff"],
+        text: {
+          nl: "Mag je facturen versturen maar zie je geen omzet en prijzen? Dan kun je de factuur nu gewoon versturen onder Facturen. Vellu zet de bedragen erop; in de app zie je ze niet.",
+          en: "Allowed to send invoices but revenue and prices are hidden for you? You can now send the invoice under Invoices. Vellu fills in the amounts; you won't see them in the app.",
+          es: "¿Puedes enviar facturas pero no ves ingresos ni precios? Ahora puedes enviar la factura en Facturas. Vellu añade los importes; no los verás en la app.",
+        },
+      },
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Staat \"Facturen versturen\" aan en \"Omzet & prijzen\" uit voor je team? Dan kan je team de factuur nu echt versturen, zonder de bedragen in de app te zien. Vellu zet ze erop.",
+          en: "Is \"Send invoices\" on and \"Revenue & prices\" off for your team? Your team can now actually send the invoice, without seeing the amounts in the app. Vellu fills them in.",
+          es: "¿Tienes \"Enviar facturas\" activado e \"Ingresos y precios\" desactivado para tu equipo? Ahora tu equipo puede enviar la factura de verdad, sin ver los importes en la app. Vellu los añade.",
+        },
+      },
+    ],
+  },
+  {
     // 05-12-2026: dienstfoto's zelf bijsnijden (verzoek: "salons can crop the
     // pictures to their liking"). Vervangt "tik op het belangrijkste deel";
     // de uitsnede geldt in elk vierkant en in de grote foto.

@@ -1,4 +1,5 @@
 import{serve}from"https://deno.land/std@0.168.0/http/server.ts";
+import{staffInvoiceMoney,needsCatalog}from"./staffShare.ts";
 const R=Deno.env.get("RESEND_API_KEY"),F="noreply@vellu.cc";
 const SU=Deno.env.get("SUPABASE_URL"),SK=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const AO=["https://vellu.cc","https://www.vellu.cc","https://vellu.io","https://www.vellu.io","http://localhost:5173","http://localhost:5174","http://localhost:5175","http://localhost:5176"];
@@ -217,7 +218,7 @@ const salonId=me?me.owner_id:callerId;
 // bedragen, en een medewerker met staff_view_revenue=false mag die niet lezen
 // (01-12-2026). Alleen de eigenaar-app gebruikt het voorbeeld.
 if(isPreview&&me)return deny("preview_owner_only");
-const pr=(await rest(`profiles?id=eq.${enc(salonId)}&select=business_name,salon_email,email,logo_url,accent_color,slug,country_code,timezone,iban,iban_holder,payment_link,address,kvk_number,btw_id,invoice_profiles,show_logo_on_invoice,staff_view_client_contact,staff_view_revenue,staff_see_all,deactivated_at,fee_email_enabled,cancel_deadline_hours`))?.[0];
+const pr=(await rest(`profiles?id=eq.${enc(salonId)}&select=business_name,salon_email,email,logo_url,accent_color,slug,country_code,timezone,iban,iban_holder,payment_link,address,kvk_number,btw_id,invoice_profiles,show_logo_on_invoice,staff_view_client_contact,staff_view_revenue,staff_see_all,staff_can_invoice,deactivated_at,fee_email_enabled,cancel_deadline_hours`))?.[0];
 if(!pr)return deny("no_salon");
 // Gedeactiveerde salon (23-10-2026): ook met een nog geldige login geen mails
 // meer vanuit de app.
@@ -255,13 +256,55 @@ const old=(await rest(`appointments?owner_id=eq.${enc(salonId)}&client_email=eq.
 if(old)b.appointment_id=old.id;
 }
 if(!UUID_RE.test(String(b.appointment_id||"")))return deny("appointment_id_required",400);
-const ap=(await rest(`appointments?id=eq.${enc(b.appointment_id)}&owner_id=eq.${enc(salonId)}&select=id,client_email,client_name,client_phone,staff_id,staff_assignments,service_breakdown,service_price,service_name,date,time,status,cancellation_reason,no_show_fee,late_cancel_fee,amount_paid,paid_at,fee_email_sent_at&limit=1`))?.[0];
+const ap=(await rest(`appointments?id=eq.${enc(b.appointment_id)}&owner_id=eq.${enc(salonId)}&select=id,client_email,client_name,client_phone,staff_id,staff_assignments,service_breakdown,service_price,service_name,date,time,status,cancellation_reason,no_show_fee,late_cancel_fee,amount_paid,paid_at,fee_email_sent_at,products,payment_method&limit=1`))?.[0];
 if(!ap)return deny("appointment_not_found");
 const apStaff=[...new Set([ap.staff_id,...Object.values(ap.staff_assignments||{}),...(Array.isArray(ap.service_breakdown)?ap.service_breakdown.map((p:any)=>p?.staff_id):[])].filter((x:any)=>typeof x==="string"&&x))];
 if(me&&pr.staff_see_all!==true&&!apStaff.includes(me.id))return deny("appointment_not_found");
 b.client_email=ap.client_email||"";
 b.client_name=ap.client_name||"";
 b.client_phone=ap.client_phone||null;
+// FACTUUR VAN EEN MEDEWERKER (05-12-2026, Tammy Taylor Bonaire: "Facturen
+// versturen" aan, "Omzet & prijzen" uit). Met omzet verborgen kent de app de
+// bedragen niet en stuurt ze niet mee; daarom rekent de server haar factuur
+// ALTIJD zelf uit, met dezelfde regels als de app (staffShare.ts; 100.000
+// willekeurige afspraken gaven 0 verschil in de bedragen met wat de app stuurt
+// als de omzet zichtbaar is). Ook met omzet zichtbaar: een tabblad dat nog "omzet uit"
+// denkt (de eigenaar zette hem net aan) stuurt anders niets en kreeg dan de
+// hele boeking zonder betaalregels. Wat de aanvraag aan bedragen meestuurt telt
+// voor een medewerker dus nooit. Alleen haar eigen afspraak, ook als het team
+// elkaars agenda ziet: haar aandeel in de afspraak van een collega bestaat
+// niet, en de app biedt alleen eigen afspraken aan.
+// Volgorde: eerst "mag zij factureren" (van DEZE salon; staffMayInvoice verderop
+// zoekt op user_id en kan bij iemand in twee salons de andere vinden), dan de
+// afspraak, dan het adres (klantgegevens kunnen verborgen zijn, dan weet de app
+// het niet; een eigen foutcode zodat de app "geen e-mailadres" meldt).
+// Lezen van team of catalogus mislukt: geen factuur (fout 500, de app zegt
+// "probeer opnieuw") in plaats van een factuur met de verkeerde bedragen.
+if(type==="invoice"&&me){
+if(pr.staff_can_invoice===false)return deny("invoicing_not_allowed");
+if(!apStaff.includes(me.id))return deny("appointment_not_found");
+if(!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(String(ap.client_email||"").trim()))return deny("no_client_email",400);
+let svcs:any[]=[],ovStaff:any[]=[];const names:string[]=[String(me.name||"")].filter(Boolean);
+// Teamnamen zoals de app ze heeft: alleen actieve leden, op positie, haar eigen
+// naam eerst (partLabelOf stopt bij de eerste naam die het vindt).
+const team=await rest(`staff_members?owner_id=eq.${enc(salonId)}&active=eq.true&select=id,name&order=position.asc`);for(const t of (team||[]))if(t?.id!==me.id&&t?.name&&!names.includes(t.name))names.push(String(t.name));
+if(needsCatalog(ap)){
+// Oudere gedeelde boeking zonder opgeslagen deelprijzen: de prijzen per deel uit
+// de catalogus, net als de app (diensten met varianten en extra's, teamprijzen).
+const ids=[...new Set(ap.service_breakdown.map((p:any)=>p?.service_id).filter((x:any)=>typeof x==="string"&&UUID_RE.test(x)))];
+if(ids.length){
+const rows=await rest(`services?owner_id=eq.${enc(salonId)}&id=in.(${ids.join(",")})&select=id,price,service_variants(id,name_nl,name_en,name_es,price,position),service_extras(name_nl,name_en,name_es,price,position)`);
+svcs=(rows||[]).map((s:any)=>({id:s.id,price:s.price,variants:(s.service_variants||[]).sort((x:any,y:any)=>(x.position||0)-(y.position||0)),extras:(s.service_extras||[]).sort((x:any,y:any)=>(x.position||0)-(y.position||0))}));
+const ov=await rest(`staff_service_prices?service_id=in.(${ids.join(",")})&select=staff_id,service_id,variant_id,price`);const per:Record<string,any[]>={};for(const o of (ov||[]))(per[o.staff_id]=per[o.staff_id]||[]).push({service_id:o.service_id,variant_id:o.variant_id,price:o.price});ovStaff=Object.entries(per).map(([id,price_overrides])=>({id,price_overrides}));
+}
+}
+const mny=staffInvoiceMoney(ap,{id:me.id,name:String(me.name||"")},svcs,ovStaff,names);
+b.price=mny.price;b.items=mny.items;b.service_name=mny.service_name;b.amount_paid=mny.amount_paid;b.paid_in_full=mny.paid_in_full;b.payment_request=mny.payment_request;
+b.date=ap.date||b.date;
+// De app rekent de belasting voor een medewerker met één tarief (salon_btw_rate);
+// regels per tarief horen bij de eigenaarsfactuur en passen niet bij dit bedrag.
+delete b.tax_lines;
+}
 // Een medewerker zonder zicht op omzet stuurt geen prijs mee (StaffApp); dan het
 // bedrag van de afspraak zelf, anders stond er "Totaal 0,00" in de bevestiging.
 if(b.price===undefined||b.price===null||b.price==="")b.price=ap.service_price;

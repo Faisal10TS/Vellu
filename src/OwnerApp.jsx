@@ -22442,6 +22442,15 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 11, color: c.text }}>{row.label}</div>
                           <div style={{ fontSize: 9.5, color: c.textMuted, marginTop: 1 }}>{row.sub}</div>
+                          {/* Facturen aan, omzet uit (05-12-2026): het team kan
+                              gewoon versturen; send-emails zet de bedragen erop. */}
+                          {row.key === "staff_can_invoice" && salonData.staff_can_invoice !== false && salonData.staff_view_revenue === false && (
+                            <div data-invoice-hidden-amounts style={{ fontSize: 9.5, color: c.textMuted, marginTop: 3 }}>
+                              {lang === "nl" ? "Omzet staat uit: je team verstuurt de factuur zonder de bedragen in de app te zien; Vellu zet ze erop."
+                                : lang === "es" ? "Los ingresos están ocultos: tu equipo envía la factura sin ver los importes en la app; Vellu los añade."
+                                : "Revenue is hidden: your team sends the invoice without seeing the amounts in the app; Vellu fills them in."}
+                            </div>
+                          )}
                         </div>
                         <div
                           onClick={async () => {
