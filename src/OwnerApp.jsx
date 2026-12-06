@@ -6619,15 +6619,22 @@ function settingsChangedTabs(base, sd) {
 // telefoon van de eigenaar blijft alles tonen. Aan = de app opent op de
 // agenda, totalen en rapporten zijn weg (bedragen per afspraak of verkoop
 // blijven: die heb je nodig bij het afrekenen), en Dashboard, Analytics,
-// Facturen en Instellingen vragen de pincode van de eigenaar. Na 10 minuten
-// zonder klik of toets gaat het slot er vanzelf weer op.
+// Facturen en Instellingen vragen de pincode van de eigenaar. Het slot gaat er
+// vanzelf weer op: meteen na het aanzetten, zodra je een scherm zonder slotje
+// opent, na 2 minuten zonder klik/toets/scrollen en als het scherm uitgaat of
+// de app naar de achtergrond gaat. Bij die laatste twee blijft het scherm staan
+// onder een dicht slot-scherm (pincode = verder waar je was), zodat niets
+// verloren gaat: niet-opgeslagen instellingen, een prijslijst die wordt
+// ingelezen. (06-12-2026, TT Bonaire: eerst bleef het open na het aanzetten, en
+// elke tik van het team telde als gebruik, dus een druk gebruikte iPad ging
+// nooit meer op slot.)
 // Dit is een slot in de app, geen beveiliging: de sessie is die van de
 // eigenaar, dus wie de ontwikkeltools van de browser kent komt erlangs.
 // PIN vergeten: "PIN vergeten?" zet een vlag en logt uit. De eerstvolgende
 // keer dat OwnerApp voor dit account opent (= opnieuw ingelogd, met het
 // wachtwoord) gaat de modus op dit apparaat uit.
 const SALON_PC_LOCKED_VIEWS = new Set(["dashboard", "analytics", "facturen", "instellingen"]);
-const SALON_PC_IDLE_MS = 10 * 60 * 1000;
+const SALON_PC_IDLE_MS = 2 * 60 * 1000;
 const SALON_PC_MAX_TRIES = 5;       // daarna even wachten
 const SALON_PC_WAIT_MS = 30 * 1000;
 const salonPcKey = (ownerId) => `vellu_salon_pc_${ownerId}`;
@@ -6690,7 +6697,10 @@ function PinBoxes({ value, onChange, onDone, c, accent, disabled = false, error 
 // De pincode-vraag. mode "unlock": pincode invoeren om een afgeschermd deel te
 // openen. mode "setup": nieuwe pincode kiezen en herhalen (aanzetten of
 // wijzigen in Instellingen > Team).
-function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock, onSave, onForgotLogout }) {
+// cover: het slot ging erop terwijl een afgeschermd scherm openstond. Dan een
+// dicht scherm over alles heen (het scherm eronder blijft bestaan), geen
+// klik-ernaast-om-te-sluiten, en Annuleren wordt "Naar de agenda".
+function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock, onSave, onForgotLogout, cover = false }) {
   const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
   const tt = T[lang] || T.en;
   const [pin, setPin] = useState("");
@@ -6712,10 +6722,27 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
     return () => clearInterval(id);
   }, [waitUntil]);
   useEffect(() => {
+    // Op het slot-scherm doet Escape niets: weggaan zet niet-opgeslagen
+    // instellingen terug, dat gaat alleen via de knop "Naar de agenda".
+    if (cover) return;
     const onKey = (e) => { if (e.key === "Escape" && !busy) onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+  }, [busy, onClose, cover]);
+  // Slot-scherm: de focus blijft in de vraag, zodat niemand met Tab in het
+  // afgedekte scherm eronder kan typen.
+  const boxRef = useRef(null);
+  useEffect(() => {
+    if (!cover) return;
+    const onFocus = (e) => {
+      const box = boxRef.current;
+      if (!box || box.contains(e.target)) return;
+      const input = box.querySelector("[data-pin-input]");
+      if (input && !input.disabled) input.focus(); else e.target.blur?.();
+    };
+    document.addEventListener("focusin", onFocus, true);
+    return () => document.removeEventListener("focusin", onFocus, true);
+  }, [cover]);
   const waiting = waitUntil > Date.now();
   const done = async (v) => {
     if (busy || waiting) return;
@@ -6762,10 +6789,10 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
       : L("Voer dezelfde vier cijfers nog een keer in.", "Enter the same four digits again.", "Introduce las mismas cuatro cifras otra vez.");
   const secs = waiting ? Math.ceil((waitUntil - Date.now()) / 1000) : 0;
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="salon-pc-title" data-salon-pc-dialog={mode}
-      onClick={() => { if (!busy) onClose(); }}
-      style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", zIndex: 520, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center", boxShadow: "0 30px 60px -30px rgba(0,0,0,0.45)" }}>
+    <div role="dialog" aria-modal="true" aria-labelledby="salon-pc-title" data-salon-pc-dialog={cover ? "cover" : mode}
+      onClick={() => { if (!busy && !cover) onClose(); }}
+      style={{ position: "fixed", inset: 0, background: cover ? c.bg : c.overlay, ...(cover ? {} : { backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)" }), zIndex: cover ? 2000 : 520, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div ref={boxRef} onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center", boxShadow: "0 30px 60px -30px rgba(0,0,0,0.45)" }}>
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 10, color: accent }}><LockIcon size={22} /></div>
         <div id="salon-pc-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>{title}</div>
         <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: 18 }}>{sub}</div>
@@ -6796,7 +6823,7 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
         )}
         <button type="button" className="btn-ghost" data-salon-pc-cancel onClick={onClose} disabled={busy}
           style={{ width: "100%", marginTop: 14, fontSize: 11 }}>
-          {L("Annuleren", "Cancel", "Cancelar")}
+          {cover ? L("Naar de agenda", "Go to the calendar", "Ir al calendario") : L("Annuleren", "Cancel", "Cancelar")}
         </button>
       </div>
     </div>
@@ -8356,17 +8383,30 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (target) setViewRaw(target);
   };
   const savePcPin = async (pin) => {
+    // Pincode wijzigen kan alleen ontgrendeld. Ging het slot er intussen op,
+    // dan zit er misschien iemand anders achter de computer.
+    if (salonPc && pcLockedRef.current) { setPcDialog(null); return; }
     try {
       const cfg = await salonPcMake(pin);
       localStorage.setItem(salonPcKey(user.id), JSON.stringify(cfg));
       const wasOn = !!salonPc;
       setSalonPc(cfg);
-      pcActivityRef.current = Date.now();
-      setPcUnlocked(true);
       setPcDialog(null);
+      if (wasOn) {
+        pcActivityRef.current = Date.now();
+        setPcUnlocked(true);
+      } else {
+        // Aanzetten = meteen op slot. Anders bleef het open tot de eigenaar zelf
+        // op Vergrendel tikte, en kon het team overal bij. Niets niet-opgeslagen:
+        // naar de agenda; anders blijft Instellingen staan onder het slot-scherm.
+        setPcUnlocked(false);
+        if (!settingsDirtyRef.current) setViewRaw(v => SALON_PC_LOCKED_VIEWS.has(v) ? "agenda" : v);
+      }
       toast.show(wasOn
         ? (lang === "nl" ? "Nieuwe pincode opgeslagen" : lang === "es" ? "PIN nuevo guardado" : "New PIN saved")
-        : (lang === "nl" ? "Saloncomputer staat aan op deze computer" : lang === "es" ? "Ordenador del salón activado en este ordenador" : "Salon computer is on for this computer"));
+        : (lang === "nl" ? `Saloncomputer staat aan en op slot. ${t.dashboard}, ${t.analytics}, ${t.invoices} en ${t.settings} vragen nu je pincode.`
+          : lang === "es" ? `Ordenador del salón activado y bloqueado. ${t.dashboard}, ${t.analytics}, ${t.invoices} y ${t.settings} piden ahora tu PIN.`
+          : `Salon computer is on and locked. ${t.dashboard}, ${t.analytics}, ${t.invoices} and ${t.settings} now ask for your PIN.`));
     } catch {
       toast.show(lang === "nl" ? "Dit lukte niet in deze browser. Staat privé-browsen aan?" : lang === "es" ? "No funcionó en este navegador. ¿Está activada la navegación privada?" : "This didn't work in this browser. Is private browsing on?", "error");
     }
@@ -8378,32 +8418,67 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         : "Turn off salon computer on this computer? The app opens on the dashboard again and everything is visible without a PIN.",
       { confirmText: lang === "nl" ? "Uitzetten" : lang === "es" ? "Desactivar" : "Turn off" });
     if (!ok) return;
+    // Ging het slot erop terwijl de vraag openstond: niet uitzetten.
+    if (pcLockedRef.current) return;
     try { localStorage.removeItem(salonPcKey(user.id)); } catch { /* niets te wissen */ }
     setSalonPc(null);
     setPcUnlocked(false);
     toast.show(lang === "nl" ? "Saloncomputer staat uit" : lang === "es" ? "Ordenador del salón desactivado" : "Salon computer is off", "info");
   };
+  // Pincode vergeten > Uitloggen kan alleen vanaf het slot. Dus niet via
+  // "Wijzigingen opslaan?" (die viel onder het slot-scherm, er gebeurde niets
+  // en de vlag bleef staan): wat niet was opgeslagen gaat terug en dan echt
+  // uitloggen. De vlag pas vlak voor het uitloggen.
   const forgotPcLogout = () => {
-    try { localStorage.setItem(salonPcResetKey(user.id), "1"); } catch { /* privémodus */ }
+    if (settingsDirtyRef.current) revertSettings();
     setPcDialog(null);
-    logoutGuarded();
+    setLeaveAsk(null);
+    allowUnloadRef.current = true;
+    try { localStorage.setItem(salonPcResetKey(user.id), "1"); } catch { /* privémodus */ }
+    onLogout();
   };
-  // Na 10 minuten zonder klik of toets gaat het slot er weer op. Niet midden
-  // in niet-opgeslagen instellingen: die zouden anders ongevraagd verdwijnen.
+  // Het slot gaat er weer op na 2 minuten zonder klik, toets of scrollen, en
+  // zodra het scherm uitgaat of de app naar de achtergrond gaat. Het scherm
+  // blijft staan onder het slot-scherm (zie SalonPcDialog cover), dus ook
+  // niet-opgeslagen instellingen blijven bewaard. Wat de eigenaar openzette
+  // (pincode wijzigen, uitzetten, "Wijzigingen opslaan?") gaat dicht.
   const settingsDirtyRef = useRef(false);
   settingsDirtyRef.current = settingsDirty;
+  const confirmNoRef = useRef(null);
+  confirmNoRef.current = confirmNo;
   useEffect(() => {
     if (!salonPc || !pcUnlocked) return;
+    const relock = () => {
+      setPcUnlocked(false);
+      setPcDialog(null);
+      setLeaveAsk(null);
+      setCropEditor(null); // staat boven het slot-scherm
+      confirmNoRef.current?.();
+    };
     const bump = () => { pcActivityRef.current = Date.now(); };
+    const onVisibility = () => { if (document.visibilityState === "hidden") relock(); };
     window.addEventListener("pointerdown", bump, true);
     window.addEventListener("keydown", bump, true);
+    window.addEventListener("wheel", bump, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
     const id = setInterval(() => {
-      if (Date.now() - pcActivityRef.current < SALON_PC_IDLE_MS || settingsDirtyRef.current) return;
-      setPcUnlocked(false);
-      setViewRaw(v => SALON_PC_LOCKED_VIEWS.has(v) ? "agenda" : v);
+      if (Date.now() - pcActivityRef.current < SALON_PC_IDLE_MS) return;
+      relock();
     }, 15000);
-    return () => { window.removeEventListener("pointerdown", bump, true); window.removeEventListener("keydown", bump, true); clearInterval(id); };
+    return () => {
+      window.removeEventListener("pointerdown", bump, true);
+      window.removeEventListener("keydown", bump, true);
+      window.removeEventListener("wheel", bump, true);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearInterval(id);
+    };
   }, [salonPc, pcUnlocked]);
+  // Ontgrendeld geldt alleen voor de schermen met een slotje: wie een scherm
+  // zonder slotje opent (agenda, kassa, klanten), zet het slot er meteen weer
+  // op. Zo blijft het niet open als de eigenaar vergeet te vergrendelen.
+  useEffect(() => {
+    if (salonPc && pcUnlocked && !SALON_PC_LOCKED_VIEWS.has(view)) setPcUnlocked(false);
+  }, [salonPc, pcUnlocked, view]);
   // Aan- of uitgezet in een ander tabblad: hier meteen meedoen.
   useEffect(() => {
     const id = user?.id;
@@ -8412,11 +8487,24 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       if (e.key !== salonPcKey(id)) return;
       const next = salonPcRead(id);
       setSalonPc(next);
-      if (next) { setPcUnlocked(false); setViewRaw(v => SALON_PC_LOCKED_VIEWS.has(v) ? "agenda" : v); }
+      // Het scherm blijft staan onder het slot-scherm; weggaan (en
+      // niet-opgeslagen instellingen terugzetten) gaat via "Naar de agenda".
+      if (next) { setPcUnlocked(false); setPcDialog(null); setLeaveAsk(null); setCropEditor(null); confirmNoRef.current?.(); }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [user?.id]);
+  // Slot-scherm "Naar de agenda": iemand anders dan de eigenaar wil verder.
+  // Wat in Instellingen nog niet was opgeslagen gaat terug (zoals "Niet
+  // opslaan"); anders telt het de volgende keer in Instellingen als opgeslagen.
+  const leavePcCover = () => {
+    if (settingsDirtyRef.current) revertSettings();
+    setLeaveAsk(null);
+    setInvDesk(null);
+    closeInvoicePreview();
+    setCropEditor(null);
+    setViewRaw("agenda");
+  };
   // "Niet opslaan": alle velden van Opslaan terug naar de momentopname. Een
   // factuur die intussen is verstuurd hoogde een teller op; die blijft staan.
   const revertSettings = () => {
@@ -23291,9 +23379,12 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       {lang === "nl" ? `Werkt je team op één computer of iPad in de salon, ingelogd met jouw account? Zet dit dan aan óp die computer. De app opent dan op de agenda, omzet en rapporten zijn weg, en ${t.dashboard}, ${t.analytics}, ${t.invoices} en ${t.settings} vragen jouw pincode. Op je eigen telefoon blijft alles gewoon zichtbaar.`
                         : lang === "es" ? `¿Tu equipo trabaja en un solo ordenador o iPad del salón, con tu cuenta? Actívalo en ese ordenador. La app se abrirá en el calendario, los ingresos y los informes desaparecen, y ${t.dashboard}, ${t.analytics}, ${t.invoices} y ${t.settings} piden tu PIN. En tu propio teléfono lo sigues viendo todo.`
                         : `Does your team work on one computer or iPad in the salon, logged in with your account? Turn this on on that computer. The app then opens on the calendar, revenue and reports are hidden, and ${t.dashboard}, ${t.analytics}, ${t.invoices} and ${t.settings} ask for your PIN. Your own phone still shows everything.`}
-                      {salonPc && (lang === "nl" ? " Na 10 minuten zonder gebruik gaat het slot er vanzelf weer op."
-                        : lang === "es" ? " Tras 10 minutos sin uso, se vuelve a bloquear solo."
-                        : " After 10 minutes without use, it locks again by itself.")}
+                      {salonPc && (lang === "nl" ? " Na je pincode gaat het slot er weer op zodra je een scherm zonder slotje opent (zoals de agenda), na 2 minuten zonder gebruik en als het scherm uitgaat of je naar een andere app gaat."
+                        : lang === "es" ? " Tras tu PIN se vuelve a bloquear en cuanto abres una pantalla sin candado (como el calendario), tras 2 minutos sin uso y cuando se apaga la pantalla o cambias de app."
+                        : " After your PIN it locks again as soon as you open a screen without the lock (like the calendar), after 2 minutes without use, and when the screen turns off or you switch apps.")}
+                      {lang === "nl" ? " Zet het aan in de browser of app die je team echt gebruikt (het Vellu-icoon op het beginscherm telt apart), en niet in een privévenster: dat vergeet het zodra je het sluit."
+                        : lang === "es" ? " Actívalo en el navegador o la app que usa tu equipo (el icono de Vellu en la pantalla de inicio cuenta aparte), no en una ventana privada: esa lo olvida en cuanto la cierras."
+                        : " Turn it on in the browser or app your team actually uses (the Vellu icon on the home screen counts separately), not in a private window: that forgets it as soon as you close it."}
                     </div>
                     {salonPc ? (
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -27325,6 +27416,12 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
         {pcDialog && (
           <SalonPcDialog mode={pcDialog.mode} cfg={salonPc} lang={lang} c={c} accent={accent} isMobile={isMobile}
             onClose={() => setPcDialog(null)} onUnlock={unlockPc} onSave={savePcPin} onForgotLogout={forgotPcLogout} />
+        )}
+        {/* Saloncomputer op slot terwijl een afgeschermd scherm openstaat (na 2
+            minuten of scherm uit): dicht slot-scherm eroverheen. */}
+        {!pcDialog && pcLocked && SALON_PC_LOCKED_VIEWS.has(view) && (
+          <SalonPcDialog cover mode="unlock" cfg={salonPc} lang={lang} c={c} accent={accent} isMobile={isMobile}
+            onClose={leavePcCover} onUnlock={unlockPc} onSave={savePcPin} onForgotLogout={forgotPcLogout} />
         )}
 
         {/* Instellingen verlaten met iets niet opgeslagen (06-12-2026): opslaan,

@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (TT Bonaire): saloncomputer aangezet, maar het team kon nog
+    // bij het dashboard. Slot gaat er nu vanzelf weer op.
+    id: "2026-12-06k",
+    date: "2026-12-06",
+    title: { nl: "Saloncomputer gaat vanzelf op slot", en: "Salon computer locks by itself", es: "El ordenador del salón se bloquea solo" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De saloncomputer staat nu meteen op slot als je hem aanzet. Na je pincode gaat het slot er weer op zodra je een scherm zonder slotje opent (zoals de agenda), na 2 minuten zonder gebruik en als het scherm uitgaat of je naar een andere app gaat. Zo blijft hij niet open staan als je vergeet te vergrendelen.",
+          en: "The salon computer is now locked as soon as you turn it on. After your PIN it locks again as soon as you open a screen without the lock (like the calendar), after 2 minutes without use, and when the screen turns off or you switch apps. So it doesn't stay open if you forget to lock it.",
+          es: "El ordenador del salón ahora queda bloqueado en cuanto lo activas. Tras tu PIN se vuelve a bloquear en cuanto abres una pantalla sin candado (como el calendario), tras 2 minutos sin uso y cuando se apaga la pantalla o cambias de app. Así no se queda abierto si olvidas bloquearlo.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026: "Wijzigingen opslaan?" nu ook in de medewerkers-app
     // (Instellingen > Werktijden en Facturatie), zoals bij de eigenaar.
     id: "2026-12-06j",
