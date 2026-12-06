@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026: "Wijzigingen opslaan?" nu ook in de medewerkers-app
+    // (Instellingen > Werktijden en Facturatie), zoals bij de eigenaar.
+    id: "2026-12-06j",
+    date: "2026-12-06",
+    title: { nl: "Niets kwijt in je instellingen", en: "Nothing lost in your settings", es: "No pierdes nada en tus ajustes" },
+    items: [
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "Pas je iets aan bij Werktijden of Facturatie en ga je weg zonder op te slaan, dan vraagt Vellu nu eerst of je je wijzigingen wilt opslaan.",
+          en: "If you change something under Hours or Invoicing and leave without saving, Vellu now asks first whether you want to save your changes.",
+          es: "Si cambias algo en Horario o Facturación y sales sin guardar, Vellu ahora te pregunta primero si quieres guardar los cambios.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (Tammy Taylor Bonaire): één computer in de salon voor het hele
     // team, ingelogd als eigenaar. Saloncomputer per apparaat: opent op de
     // agenda, geen omzet, Dashboard/Analytics/Facturen/Instellingen achter een

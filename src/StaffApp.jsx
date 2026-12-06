@@ -170,7 +170,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     return () => window.removeEventListener("vellu:mail-limit", onLimit);
   }, []);
 
-  const [view, setView] = useState("dashboard");
+  // Weggaan uit Instellingen met iets niet opgeslagen gaat langs leaveGuardRef
+  // (verderop gezet, bij saveWorkingHours); setViewRaw wisselt zonder vraag.
+  const [view, setViewRaw] = useState("dashboard");
+  const leaveGuardRef = useRef(null);
+  const setView = (next) => { if (leaveGuardRef.current?.(next)) return; setViewRaw(next); };
   // Scroll-nudge na iOS-toetsenbord-dismiss voor overgebleven fixed elementen;
   // de onderbalk zelf is sinds de app-shell-ombouw een flex-sibling.
   useVisualBottomLock();
@@ -933,7 +937,93 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
     setMyStaff(s => ({...s, working_hours: whForm}));
     setSaved(true); setTimeout(() => setSaved(false), 2000);
+    return true;
   };
+  // Facturatie > Opslaan (sinds 06-12-2026 een eigen functie, zodat ook de
+  // vraag "Wijzigingen opslaan?" hem kan gebruiken). true = opgeslagen.
+  const saveInvoiceDetails = async () => {
+    // Zonder next_invoice_number: die teller hoogt alleen de RPC op.
+    // Uit de (mogelijk verouderde) formulierkopie zette hij de reeks
+    // na verzendingen op een ander toestel terug (audit S1-11).
+    const fields = {
+      address: invoiceForm.address || null, kvk_number: invoiceForm.kvk_number || null,
+      btw_id: invoiceForm.btw_id || null, iban: invoiceForm.iban || null,
+      iban_holder: invoiceForm.iban_holder || null, payment_link: invoiceForm.payment_link || null,
+      invoice_prefix: effectivePrefix(invoiceForm.invoice_prefix),
+    };
+    const { error } = await supabase.from("staff_members").update(fields).eq("id", staffMember.id).eq("owner_id", salonProfile.id);
+    if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
+    setMyStaff(s => ({ ...s, ...fields }));
+    setInvoiceForm(f => ({ ...f, invoice_prefix: fields.invoice_prefix }));
+    setInvoiceSaved(true); setTimeout(() => setInvoiceSaved(false), 2000);
+    return true;
+  };
+
+  // ─── Niet-opgeslagen instellingen (06-12-2026, zoals bij de eigenaar) ───
+  // Werktijden en Facturatie hebben een eigen Opslaan-knop. De opgeslagen stand
+  // is myStaff (bijgewerkt na elk Opslaan); wijkt het formulier daarvan af, dan
+  // vraagt "Wijzigingen opslaan?" bij weggaan. We vergelijken wat ze ZIET: een
+  // dag zonder gegevens staat in het formulier aan, 09:00-17:30. Nieuwe klanten
+  // en Diensten slaan direct op en tellen niet mee.
+  const hoursViewOf = (wh) => [0, 1, 2, 3, 4, 5, 6].map(day => {
+    const d = (wh || {})[day];
+    return d && d.closed ? "-" : `${d?.open || "09:00"}-${d?.close || "17:30"}`;
+  }).join("|");
+  const INVOICE_TEXT_KEYS = ["address", "kvk_number", "btw_id", "iban", "iban_holder", "payment_link"];
+  const invoiceViewOf = (f) => [...INVOICE_TEXT_KEYS.map(k => String(f[k] || "")), effectivePrefix(f.invoice_prefix)].join("\n");
+  const inStaffSettings = view === "instellingen";
+  const staffDirtyTabs = !inStaffSettings ? [] : [
+    ...(hoursViewOf(whForm) !== hoursViewOf(myStaff.working_hours) ? ["werktijden"] : []),
+    ...(canInvoice && invoiceViewOf(invoiceForm) !== invoiceViewOf(myStaff) ? ["facturatie"] : []),
+  ];
+  const staffSettingsDirty = staffDirtyTabs.length > 0;
+  // Pagina sluiten of herladen met iets niet opgeslagen: de vraag van de browser.
+  const allowUnloadRef = useRef(false);
+  useEffect(() => { if (inStaffSettings) allowUnloadRef.current = false; }, [inStaffSettings]);
+  useEffect(() => {
+    if (!staffSettingsDirty) return;
+    const onUnload = (e) => { if (allowUnloadRef.current) return; e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [staffSettingsDirty]);
+  // { target: een view of "__logout" } zolang "Wijzigingen opslaan?" openstaat.
+  const [leaveAsk, setLeaveAsk] = useState(null);
+  const [leaveSaving, setLeaveSaving] = useState(false);
+  useEffect(() => {
+    if (!leaveAsk) return;
+    const onKey = (e) => { if (e.key === "Escape" && !leaveSaving) setLeaveAsk(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [leaveAsk, leaveSaving]);
+  leaveGuardRef.current = (next) => {
+    if (!inStaffSettings || typeof next !== "string" || next === "instellingen" || !staffSettingsDirty) return false;
+    setLeaveAsk({ target: next });
+    return true;
+  };
+  const logoutGuarded = () => {
+    if (staffSettingsDirty) { setLeaveAsk({ target: "__logout" }); return; }
+    onLogout();
+  };
+  const finishLeave = (target) => {
+    setLeaveAsk(null);
+    if (target === "__logout") { allowUnloadRef.current = true; onLogout(); return; }
+    setViewRaw(target);
+  };
+  // Niet opslaan: terug naar de opgeslagen stand (het volgnummer blijft).
+  const revertStaffSettings = () => {
+    setWhForm(myStaff.working_hours || {});
+    setInvoiceForm(f => ({ ...f, ...Object.fromEntries(INVOICE_TEXT_KEYS.map(k => [k, myStaff[k] || ""])), invoice_prefix: effectivePrefix(myStaff.invoice_prefix) }));
+  };
+  // Opslaan vanuit de vraag: elk gewijzigd tabblad met zijn eigen Opslaan.
+  // Mislukt er een, dan blijft ze op dat tabblad; de melding zegt waarom.
+  const saveStaffSettings = async () => {
+    for (const tab of staffDirtyTabs) {
+      const ok = tab === "werktijden" ? await saveWorkingHours() : await saveInvoiceDetails();
+      if (!ok) { setStaffSettingsTab(tab); return false; }
+    }
+    return true;
+  };
+
   // Klantenstop per medewerker (26-11-2026): slaat direct op, op haar eigen
   // rij, net als de werktijden. Mag de salon dit niet (staff_may_set_client_stop
   // uit), dan weigert de guard met 42501: melding en de knoppen op alleen-lezen.
@@ -2034,7 +2124,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                 <ThemeToggle /><LangToggle lang={lang} setLang={setLang} />
               </div>
-              <button className="btn-ghost" style={{ width: "100%", marginTop: 4, fontSize: 11, color: c.textLabel, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }} onClick={onLogout}>
+              <button className="btn-ghost" style={{ width: "100%", marginTop: 4, fontSize: 11, color: c.textLabel, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }} onClick={logoutGuarded}>
                 <NavIcon name="logout" size={14} color={c.textLabel} />{t.logout}
               </button>
             </div>
@@ -3720,22 +3810,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       </div>
                     </div>
                   </div>
-                  <button className="btn-primary" style={{ marginTop: 14, padding: "12px 24px", fontSize: 12 }} onClick={async () => {
-                    // Zonder next_invoice_number: die teller hoogt alleen de RPC op.
-                    // Uit de (mogelijk verouderde) formulierkopie zette hij de reeks
-                    // na verzendingen op een ander toestel terug (audit S1-11).
-                    const fields = {
-                      address: invoiceForm.address || null, kvk_number: invoiceForm.kvk_number || null,
-                      btw_id: invoiceForm.btw_id || null, iban: invoiceForm.iban || null,
-                      iban_holder: invoiceForm.iban_holder || null, payment_link: invoiceForm.payment_link || null,
-                      invoice_prefix: effectivePrefix(invoiceForm.invoice_prefix),
-                    };
-                    const { error } = await supabase.from("staff_members").update(fields).eq("id", staffMember.id).eq("owner_id", salonProfile.id);
-                    if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
-                    setMyStaff(s => ({ ...s, ...fields }));
-                    setInvoiceForm(f => ({ ...f, invoice_prefix: fields.invoice_prefix }));
-                    setInvoiceSaved(true); setTimeout(() => setInvoiceSaved(false), 2000);
-                  }}>{invoiceSaved ? <><NavIcon name="check" size={13} color={c.btnOnDark} /> {lang === "nl" ? "Opgeslagen" : lang === "es" ? "Guardado" : "Saved"}</> : t.saveChanges}</button>
+                  <button className="btn-primary" style={{ marginTop: 14, padding: "12px 24px", fontSize: 12 }} onClick={saveInvoiceDetails}>{invoiceSaved ? <><NavIcon name="check" size={13} color={c.btnOnDark} /> {lang === "nl" ? "Opgeslagen" : lang === "es" ? "Guardado" : "Saved"}</> : t.saveChanges}</button>
                 </div>
               )}
 
@@ -3987,11 +4062,70 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 </div>
               )}
 
-              <button className="btn-ghost" style={{ width: "100%", marginTop: 16, display: isMobile ? "block" : "none" }} onClick={onLogout}>{t.logout}</button>
+              <button className="btn-ghost" style={{ width: "100%", marginTop: 16, display: isMobile ? "block" : "none" }} onClick={logoutGuarded}>{t.logout}</button>
             </div>
           )}
           </div>
         </div>
+
+        {/* Instellingen verlaten met iets niet opgeslagen (06-12-2026), zoals
+            bij de eigenaar: opslaan, niet opslaan (terug naar hoe het was) of
+            verder aanpassen. De tabbladnamen springen naar de wijziging. */}
+        {leaveAsk && (() => {
+          const tabName = (k) => k === "werktijden" ? (lang === "nl" ? "Werktijden" : lang === "es" ? "Horario" : "Hours") : (lang === "nl" ? "Facturatie" : lang === "es" ? "Facturación" : "Invoicing");
+          const target = leaveAsk.target;
+          return (
+            <div role="dialog" aria-modal="true" aria-labelledby="unsaved-settings-title" data-unsaved-settings
+              onClick={() => { if (!leaveSaving) setLeaveAsk(null); }}
+              style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+              <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center" }}>
+                <div id="unsaved-settings-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>
+                  {lang === "nl" ? "Wijzigingen opslaan?" : lang === "es" ? "¿Guardar los cambios?" : "Save your changes?"}
+                </div>
+                <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: staffDirtyTabs.length ? 12 : 20 }}>
+                  {lang === "nl" ? "Je hebt iets aangepast in je instellingen, maar nog niet opgeslagen."
+                    : lang === "es" ? "Cambiaste algo en tus ajustes, pero aún no lo has guardado."
+                    : "You changed something in your settings but haven't saved it yet."}
+                </div>
+                {staffDirtyTabs.length > 0 && (
+                  <div data-unsaved-tabs style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", alignItems: "center", marginBottom: 20 }}>
+                    <span style={{ fontSize: 11, color: c.textMuted }}>{lang === "nl" ? "Gewijzigd in" : lang === "es" ? "Cambios en" : "Changed in"}</span>
+                    {staffDirtyTabs.map(k => (
+                      <button key={k} type="button" data-unsaved-tab={k} disabled={leaveSaving}
+                        onClick={() => { setLeaveAsk(null); setStaffSettingsTab(k); }}
+                        title={lang === "nl" ? "Bekijk dit tabblad" : lang === "es" ? "Ver esta pestaña" : "View this tab"}
+                        style={{ fontSize: 11, fontWeight: 600, padding: "5px 10px", borderRadius: 8, border: `1px solid ${accent}44`, background: `${accent}12`, color: accent, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                        {tabName(k)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row-reverse", gap: 8 }}>
+                  <button type="button" className="btn-primary" data-unsaved-save autoFocus disabled={leaveSaving}
+                    onClick={async () => {
+                      setLeaveSaving(true);
+                      const ok = await saveStaffSettings();
+                      setLeaveSaving(false);
+                      // Mislukt: blijven, de melding zegt wat er mis is.
+                      if (ok) finishLeave(target); else setLeaveAsk(null);
+                    }}
+                    style={{ flex: 1, borderRadius: 8, opacity: leaveSaving ? 0.6 : 1 }}>
+                    {leaveSaving ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Guardando…" : "Saving…") : (lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save")}
+                  </button>
+                  <button type="button" className="btn-ghost" data-unsaved-discard disabled={leaveSaving}
+                    onClick={() => { revertStaffSettings(); finishLeave(target); }}
+                    style={{ flex: 1, borderRadius: 8 }}>
+                    {lang === "nl" ? "Niet opslaan" : lang === "es" ? "No guardar" : "Don't save"}
+                  </button>
+                </div>
+                <button type="button" data-unsaved-stay disabled={leaveSaving} onClick={() => setLeaveAsk(null)}
+                  style={{ marginTop: 10, background: "none", border: "none", color: c.textSub, fontSize: 12, cursor: "pointer", padding: "8px 12px", fontFamily: "'Jost',sans-serif", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  {lang === "nl" ? "Verder aanpassen" : lang === "es" ? "Seguir editando" : "Keep editing"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Add Appointment Modal */}
         {showAddAppt && (
