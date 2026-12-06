@@ -3166,7 +3166,15 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         if (day.closed) return false;
         const staffOpen = toMin(day.open || gatFbOpen);
         const staffClose = toMin(day.close || gatFbClose);
-        return !(startMin < staffOpen || endMin > staffClose);
+        if (startMin < staffOpen || endMin > staffClose) return false;
+        // Eigen pauze van deze medewerker (06-12-2026, staffBreak.jsx). Geldt
+        // alleen voor haar weekrooster: een uitzonderingsdag kent geen pauze.
+        // Zelfde regel in book-appointment en reschedule-appointment.
+        if (day.break_start && day.break_end) {
+          const bs = toMin(day.break_start), be = toMin(day.break_end);
+          if (be > bs && startMin < be && endMin > bs) return false;
+        }
+        return true;
       };
       if (exc.length > 0) {
         const fits = exc.some(e => {

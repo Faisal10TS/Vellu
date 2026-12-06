@@ -47,6 +47,7 @@ import { computeTax, linesFromSale, buildSnapshot, taxForSale, cfgFromSnapshot }
 import { periodPreset } from "./revenueReport.helpers.js";
 import { categoryTree, flattenTree, treeToRows, moveCatInTree, catNameOf } from "./categoryGroups.js";
 import PhotoCropEditor from "./PhotoCropEditor.jsx";
+import { BreakChip, BreakLine, BreakRow, dayWithValidBreak, overlapsBreak, breakMinutesOf } from "./staffBreak.jsx";
 import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import { cropImgStyle } from "./photoCrop.js";
 
@@ -10641,6 +10642,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         : lang === "es" ? `${who || "un miembro del equipo"} está bloqueado entonces${b.reason ? ` (${b.reason})` : ""}`
         : `${who || "a team member"} is blocked then${b.reason ? ` (${b.reason})` : ""}`);
     }
+    // Pauze van een gekozen medewerker (06-12-2026). Op een uitzonderingsdag
+    // geldt haar weekrooster niet, dus ook haar pauze niet.
+    for (const id of staffIds) {
+      const m = (salonData.staff || []).find(s => s.id === id);
+      const ov = (salonData.day_overrides || {})[date];
+      const hasExc = (ov?.type === "exception" && (!ov.staff_id || ov.staff_id === id))
+        || (salonData.staff_exceptions || []).some(r => r.date === date && r.block_time_start && r.block_time_end && (!r.staff_id || r.staff_id === id));
+      const wd = m?.working_hours?.[new Date(`${date}T12:00:00`).getDay()];
+      if (!m || hasExc || !overlapsBreak(wd, start, end)) continue;
+      w.push(lang === "nl" ? `${m.name} heeft dan pauze (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`
+        : lang === "es" ? `${m.name} tiene pausa entonces (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`
+        : `${m.name} is on a break then (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`);
+    }
     // Overlap met bestaande afspraken. Geannuleerde afspraken en no-shows
     // bezetten geen tijd meer, kassaverkopen staan niet in de agenda.
     const clash = (salonData.appointments || []).filter(x => {
@@ -17263,7 +17277,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   if (!wh || wh.closed || dayClosedByBlock) return [];
                   const openMin = Math.max(dayStartMin, toMin(wh.open || "08:00"));
                   const closeMin = Math.min(endHour * 60, toMin(wh.close || "20:00"));
+                  // Pauze (van haar, of de middagpauze van de salon) is geen vrij gat.
+                  const pauze = wh === baseWh ? breakMinutesOf(baseWh) : null;
                   const busy = [
+                    ...(pauze ? [[pauze.start, pauze.end]] : []),
                     ...rawBlocks.filter(b => b.timeStart && b.timeEnd).map(b => [toMin(b.timeStart), toMin(b.timeEnd)]),
                     ...dayAppts.filter(a => a.status !== "cancelled" && a.status !== "no_show").map(a => { const s = toMin(a.time); return [s, s + Math.max(15, parseInt(a.service_duration || 60))]; }),
                   ].sort((x, y) => x[0] - y[0]);
@@ -23974,8 +23991,13 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           const isOn = staffDay ? !staffDay.closed : true;
                           const openTime = staffDay?.open || "09:00";
                           const closeTime = staffDay?.close || "17:30";
+                          // Pauze per teamlid (06-12-2026): blijft staan bij een andere
+                          // begin- of eindtijd zolang hij erbinnen valt (dayWithValidBreak).
+                          const setStaffDay = (nd) => setEditStaffForm(f => ({ ...f, working_hours: { ...(f.working_hours || {}), [day]: dayWithValidBreak(nd) } }));
+                          const shownDay = { ...(staffDay || {}), closed: false, open: openTime, close: closeTime };
                           return (
-                            <div key={day} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, padding: "4px 0" }}>
+                            <div key={day} style={{ marginBottom: 4, padding: "4px 0" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                               <div style={{ width: 28, fontSize: 10, fontWeight: 500, color: c.textSub, flexShrink: 0 }}>{DAY_FULL[day].slice(0,2)}</div>
                               <div onClick={() => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; if (isOn) wh[day] = { closed: true }; else wh[day] = { closed: false, open: openTime, close: closeTime }; return {...f, working_hours: wh}; }); }}
                                 style={{ width: 28, height: 16, borderRadius: 8, background: isOn ? accent : c.bgCardHover, cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
@@ -23983,15 +24005,20 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                               </div>
                               {isOn ? (
                                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                                  <select value={openTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = { closed: false, open: e.target.value, close: wh[day]?.close || closeTime }; return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "'Jost',sans-serif" }}>
+                                  <select value={openTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = dayWithValidBreak({ ...(wh[day] || {}), closed: false, open: e.target.value, close: wh[day]?.close || closeTime }); return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "'Jost',sans-serif" }}>
                                     {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                                   </select>
                                   <span style={{ fontSize: 10, color: c.textMuted }}>–</span>
-                                  <select value={closeTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = { closed: false, open: wh[day]?.open || openTime, close: e.target.value }; return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "'Jost',sans-serif" }}>
+                                  <select value={closeTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = dayWithValidBreak({ ...(wh[day] || {}), closed: false, open: wh[day]?.open || openTime, close: e.target.value }); return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "'Jost',sans-serif" }}>
                                     {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                                   </select>
+                                  {!isMobile && <BreakChip small day={shownDay} onChange={setStaffDay} lang={lang} c={c} accent={accent} />}
                                 </div>
                               ) : (<span style={{ fontSize: 10, color: c.textMuted, fontStyle: "italic" }}>{t.closed}</span>)}
+                            </div>
+                            {isOn && (isMobile
+                              ? <BreakRow small day={shownDay} onChange={setStaffDay} lang={lang} c={c} accent={accent} style={{ margin: "4px 0 2px 34px" }} />
+                              : <BreakLine small day={shownDay} onChange={setStaffDay} lang={lang} c={c} style={{ margin: "4px 0 2px 62px" }} />)}
                             </div>
                           );
                         })}
@@ -24000,7 +24027,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                             vandaag krijgen nieuwe medewerkers de salonuren als
                             startpunt — dus dat is wat we hier uitleggen. */}
                         <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4, marginBottom: 14 }}>{salonData.account_type === "team"
-                          ? (lang === "nl" ? "Nieuwe medewerkers krijgen automatisch de openingstijden van de salon; pas ze hier aan. Zonder werktijden is deze medewerker niet boekbaar." : lang === "es" ? "Los nuevos empleados reciben automáticamente el horario del salón; ajústalo aquí. Sin horario laboral este empleado no se puede reservar." : "New staff automatically get the salon's opening hours; adjust them here. Without working hours this staff member can't be booked.")
+                          ? (lang === "nl" ? "Nieuwe medewerkers krijgen automatisch de openingstijden van de salon; pas ze hier aan. Zonder werktijden is deze medewerker niet boekbaar. Met Pauze geef je haar per dag een eigen pauze; dan kan niemand haar in die tijd boeken." : lang === "es" ? "Los nuevos empleados reciben automáticamente el horario del salón; ajústalo aquí. Sin horario laboral este empleado no se puede reservar. Con Pausa le das su propia pausa por día; en ese tiempo nadie puede reservarla." : "New staff automatically get the salon's opening hours; adjust them here. Without working hours this staff member can't be booked. With Break you give her her own break per day; nobody can book her during it.")
                           : (lang === "nl" ? "Nieuwe medewerkers krijgen automatisch de openingstijden van de salon; pas ze hier aan." : lang === "es" ? "Los nuevos empleados reciben automáticamente el horario del salón; ajústalo aquí." : "New staff automatically get the salon's opening hours; adjust them here.")}</div>
                         {salonData.services.length > 0 && (
                           <div style={{ marginBottom: 14 }}>

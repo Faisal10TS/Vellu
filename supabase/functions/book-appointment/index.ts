@@ -1039,6 +1039,13 @@ serve(async (req) => {
       const sOpen = toMinutes(day.open || dayHours.open);
       const sClose = toMinutes(day.close || dayHours.close);
       if (eigenVensters.some(v => v.start < sOpen || v.end > sClose)) return err(400, "staff_not_available", origin);
+      // Eigen pauze van deze medewerker (06-12-2026). Alleen in haar
+      // weekrooster; een uitzonderingsdag (hierboven) kent geen pauze. Zelfde
+      // regel als staffCoversWindow in ClientApp.jsx.
+      if (day.break_start && day.break_end) {
+        const bs = toMinutes(day.break_start), be = toMinutes(day.break_end);
+        if (be > bs && eigenVensters.some(v => v.start < be && v.end > bs)) return err(400, "staff_not_available", origin);
+      }
     }
   }
 

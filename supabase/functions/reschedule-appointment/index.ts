@@ -399,6 +399,9 @@ serve(async (req) => {
         const o = toMinutes(wh.open || fbOpen);
         const c = toMinutes(wh.close || fbClose);
         if (eigen.some((d) => d.start < o || d.end > c)) return err(400, "outside_hours", origin);
+        // Eigen pauze van deze stylist (06-12-2026): elk van haar delen moet
+        // ervóór of erna vallen. Zelfde regel als book-appointment/ClientApp.
+        if (!eigen.every((d) => fitsMiddayBreak(wh, d.start, d.end))) return err(400, "outside_hours", origin);
         continue;
       }
       // Geen eigen rooster → deze delen tegen de salon-/teamuren hieronder.

@@ -45,9 +45,14 @@ export function workWindowOf({ dow, salonData, agendaStaff, exceptions = [], off
   const openWh = (wh) => (wh && !wh.closed ? [{ open: wh.open || "08:00", close: wh.close || "20:00" }] : []);
   const exc = exceptions.map(ex => ({ open: ex.open || "08:00", close: ex.close || "20:00" }));
   let wins;
+  // Pauze (06-12-2026): met filter die van haar (of de salon als ze geen eigen
+  // dagrooster heeft); zonder filter alleen bij een salon zonder team (bij een
+  // team werkt een ander misschien door). Een uitzonderingsdag kent geen pauze.
+  let pauzeDag = null;
   if (agendaStaff) {
     const sm = staffList.find(s => s.id === agendaStaff);
     wins = exc.length ? exc : openWh(sm?.working_hours?.[dow] || bh);
+    if (!exc.length) pauzeDag = sm?.working_hours?.[dow] || bh;
   } else {
     const team = salonData.account_type === "team" && staffList.length > 0;
     // Wie die dag de hele dag vrij is, telt niet mee (anders lijkt de dag open).
@@ -55,9 +60,12 @@ export function workWindowOf({ dow, salonData, agendaStaff, exceptions = [], off
     // een uitgezette stylist maakt haar oude dagen niet "open".
     const base = team ? staffList.filter(s => s.active !== false && !offIds.includes(s.id)).flatMap(s => openWh(s.working_hours?.[dow] || bh)) : openWh(bh);
     wins = [...exc, ...base];
+    if (!team && !exc.length) pauzeDag = bh;
   }
   if (!wins.length) return null;
-  return { open: Math.min(...wins.map(w => toMin(w.open))), close: Math.max(...wins.map(w => toMin(w.close))) };
+  const pauze = pauzeDag && !pauzeDag.closed && pauzeDag.break_start && pauzeDag.break_end && pauzeDag.break_end > pauzeDag.break_start
+    ? { start: toMin(pauzeDag.break_start), end: toMin(pauzeDag.break_end) } : null;
+  return { open: Math.min(...wins.map(w => toMin(w.open))), close: Math.max(...wins.map(w => toMin(w.close))), pauze };
 }
 
 // dates: ["YYYY-MM-DD" x7]; appts: de agenda-rijen zoals de dagweergave ze
@@ -445,6 +453,7 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
                 <>
                   {w.open > dayStart && <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: toPx(w.open), background: `${c.text}0d` }} />}
                   {w.close < endHour * 60 && <div aria-hidden="true" style={{ position: "absolute", top: toPx(w.close), left: 0, right: 0, bottom: 0, background: `${c.text}0d` }} />}
+                  {w.pauze && w.pauze.end > dayStart && w.pauze.start < endHour * 60 && <div aria-hidden="true" data-week-break style={{ position: "absolute", top: toPx(Math.max(w.pauze.start, dayStart)), height: toPx(Math.min(w.pauze.end, endHour * 60)) - toPx(Math.max(w.pauze.start, dayStart)), left: 0, right: 0, background: `${c.text}0d` }} />}
                 </>
               )}
               {/* nu-lijn */}

@@ -21,6 +21,7 @@ import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import { VariantAdder, ExtraAdder, RevenueReportBlock, hertaalNaBewerken } from "./OwnerApp.jsx";
 import InstallAppPrompt from "./InstallAppPrompt.jsx";
 import WeekTimeGrid, { buildStaffWeekDays } from "./WeekTimeGrid.jsx";
+import { BreakRow, dayWithValidBreak } from "./staffBreak.jsx";
 
 // Ophaalvenster van de agenda: 90 dagen terug, op de klok van de salon.
 const windowStartFor = (countryCode) => { const d = salonNow(countryCode); d.setDate(d.getDate() - 90); return fmt(d); };
@@ -967,7 +968,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   // en Diensten slaan direct op en tellen niet mee.
   const hoursViewOf = (wh) => [0, 1, 2, 3, 4, 5, 6].map(day => {
     const d = (wh || {})[day];
-    return d && d.closed ? "-" : `${d?.open || "09:00"}-${d?.close || "17:30"}`;
+    return d && d.closed ? "-" : `${d?.open || "09:00"}-${d?.close || "17:30"}${d?.break_start && d?.break_end ? ` ${d.break_start}-${d.break_end}` : ""}`;
   }).join("|");
   const INVOICE_TEXT_KEYS = ["address", "kvk_number", "btw_id", "iban", "iban_holder", "payment_link"];
   const invoiceViewOf = (f) => [...INVOICE_TEXT_KEYS.map(k => String(f[k] || "")), effectivePrefix(f.invoice_prefix)].join("\n");
@@ -3541,9 +3542,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     const isOn = staffDay ? !staffDay.closed : true;
                     const openTime = staffDay?.open || "09:00";
                     const closeTime = staffDay?.close || "17:30";
+                    // Eigen pauze per dag (06-12-2026), zie staffBreak.jsx.
+                    const shownDay = { ...(staffDay || {}), closed: false, open: openTime, close: closeTime };
+                    const setDay = (nd) => setWhForm(wh => ({ ...wh, [day]: dayWithValidBreak(nd) }));
                     return (
                       <div key={day} style={{
-                        display: "flex", alignItems: "center", gap: 10, marginBottom: 8, padding: "10px 12px",
+                        display: "flex", alignItems: "center", gap: 10, marginBottom: 8, padding: "10px 12px", flexWrap: "wrap",
                         background: isOn ? `${accent}08` : c.bgCard,
                         border: `1px solid ${isOn ? `${accent}22` : c.border}`,
                         borderRadius: 12, opacity: isOn ? 1 : 0.6, transition: "all 0.2s"
@@ -3561,17 +3565,18 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         </div>
                         {isOn ? (
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1 }}>
-                            <select value={openTime} onChange={e => setWhForm(wh => ({...wh, [day]: {...wh[day], closed: false, open: e.target.value}}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
+                            <select value={openTime} onChange={e => setWhForm(wh => ({...wh, [day]: dayWithValidBreak({...wh[day], closed: false, open: e.target.value, close: wh[day]?.close || closeTime})}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
                               {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                             </select>
                             <span style={{ fontSize: 11, color: c.textLabel }}>—</span>
-                            <select value={closeTime} onChange={e => setWhForm(wh => ({...wh, [day]: {...wh[day], closed: false, close: e.target.value}}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
+                            <select value={closeTime} onChange={e => setWhForm(wh => ({...wh, [day]: dayWithValidBreak({...wh[day], closed: false, open: wh[day]?.open || openTime, close: e.target.value})}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
                               {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                             </select>
                           </div>
                         ) : (
                           <div style={{ fontSize: 11, color: c.textLabel, fontStyle: "italic" }}>{t.closed}</div>
                         )}
+                        {isOn && <BreakRow day={shownDay} onChange={setDay} lang={lang} c={c} accent={accent} style={{ flexBasis: "100%", paddingLeft: isMobile ? 0 : 141 }} />}
                       </div>
                     );
                   })}

@@ -14,6 +14,32 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (Tammy Taylor Bonaire): "ze hebben niet dezelfde pauzes". Pauze
+    // per teamlid per werkdag (staffBreak.jsx); boekingspagina, book-appointment
+    // en reschedule-appointment houden er rekening mee.
+    id: "2026-12-06p",
+    date: "2026-12-06",
+    title: { nl: "Eigen pauze per teamlid", en: "Own break per team member", es: "Pausa propia por miembro del equipo" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Elk teamlid kan nu per werkdag een eigen pauze krijgen: Instellingen > Team > Bewerk, knop Pauze achter de tijden. Klanten kunnen haar in die tijd niet boeken, en in de weekweergave van haar agenda staat de pauze grijs.",
+          en: "Each team member can now get her own break per working day: Settings > Team > Edit, the Break button next to the times. Clients can't book her during it, and her break shows in grey in the week view of the calendar.",
+          es: "Cada miembro del equipo puede tener ahora su propia pausa por día laborable: Ajustes > Equipo > Editar, botón Pausa junto al horario. Los clientes no pueden reservarla en ese tiempo, y su pausa aparece en gris en la vista semanal de la agenda.",
+        },
+      },
+      {
+        kind: "new", audience: ["staff"],
+        text: {
+          nl: "Je kunt nu per werkdag een eigen pauze zetten in Instellingen > Werktijden (+ Pauze). Klanten kunnen je in die tijd niet boeken.",
+          en: "You can now set your own break per working day in Settings > Hours (+ Break). Clients can't book you during it.",
+          es: "Ahora puedes poner tu propia pausa por día laborable en Ajustes > Horario (+ Pausa). Los clientes no pueden reservarte en ese tiempo.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (Tammy Taylor Bonaire): de klantenimport uit SARA nam geen
     // telefoonnummers mee (kolom "MobielNummer" niet herkend). Kolommen nu in
     // elke schrijfwijze; opnieuw importeren vult aan, nooit dubbel.
