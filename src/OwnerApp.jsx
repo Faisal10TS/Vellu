@@ -6345,6 +6345,271 @@ const CANCEL_REASON_OPTIONS = [
 ];
 const CANCEL_NOTE_MAX = 500;
 
+// ─── INSTELLINGEN: OPSLAAN EN "WIJZIGINGEN OPSLAAN?" ─────────
+// Alles wat de grote Opslaan-knop in Instellingen naar profiles schrijft, uit de
+// huidige staat (06-12-2026 uit de knop hierheen verhuisd). Opslaan zet er zelf
+// de gemergde factuurprofielen en het vertaalde beleid overheen. Dezelfde
+// functie bepaalt of er iets niet is opgeslagen: wijkt deze payload af van die
+// bij binnenkomst in Instellingen (of na het laatste Opslaan), dan vraagt de app
+// bij het verlaten "Wijzigingen opslaan?". Zo klopt de vraag precies met wat
+// Opslaan zou doen, waar en hoe het veld ook verandert.
+// Nieuw veld in Opslaan? Ook in SETTINGS_RAW_KEYS en SETTINGS_FIELD_TAB.
+function settingsPayloadOf(sd) {
+  return {
+    business_name: sd.name,
+    city: sd.city,
+    // Region → drives currency + tax label everywhere (read live from country_code).
+    country_code: sd.country_code || "NL",
+    // Alleen de VS heeft een eigen tijdzone (profiles_timezone_check).
+    timezone: sd.country_code === "US" ? tzFor(sd) : null,
+    accent_color: sd.accent,
+    address: sd.address || null,
+    kvk_number: sd.kvk_number || null,
+    btw_id: sd.btw_id || null,
+    // Leeg tariefveld: terugvallen op het landtarief, niet op 21 —
+    // dat zou een Bonaire-salon op het Nederlandse tarief zetten.
+    // Heeft het land zelf géén vastgesteld tarief (Curaçao,
+    // rateUnknown), dan schrijven we NULL: 0% is een tárief en zou
+    // in de database ten onrechte "niets verschuldigd" beweren.
+    // resolveTax kan daar tegen (num(null) → landregel-terugval).
+    btw_rate: sd.btw_rate === "" || sd.btw_rate == null
+      ? (taxRuleFor(sd.country_code, sd.tax_region).serviceRate ?? null)
+      : sd.btw_rate,
+    // null NIET platslaan naar false: null betekent "nooit bewust
+    // gezet" en resolveTax valt dan terug op wel/geen fiscaal
+    // nummer (shared.jsx). !!null zou dat verschil wegschrijven.
+    tax_registered: sd.tax_registered == null ? null : !!sd.tax_registered,
+    tax_region: sd.tax_region || null,
+    products_taxable: sd.products_taxable == null
+      ? taxRuleFor(sd.country_code, sd.tax_region).productsTaxable
+      : !!sd.products_taxable,
+    product_tax_rate: sd.product_tax_rate === "" || sd.product_tax_rate == null ? null : sd.product_tax_rate,
+    iban: sd.iban || null,
+    iban_holder: sd.iban_holder || null,
+    payment_link: sd.payment_link || null,
+    prepay_enabled: !!sd.prepay_enabled,
+    prepay_term_hours: [12, 24, 48, 72, 168].includes(sd.prepay_term_hours) ? sd.prepay_term_hours : 24,
+    no_show_fee_enabled: !!sd.no_show_fee_enabled,
+    no_show_fee_pct: sd.no_show_fee_pct ?? 20,
+    late_cancel_fee_enabled: !!sd.late_cancel_fee_enabled,
+    fee_email_enabled: !!sd.fee_email_enabled,
+    invoice_prefix: sd.invoice_prefix || "INV",
+    // Extras staan in ÉÉN jsonb-kolom, dus we schrijven de hele
+    // array. Opslaan zet hier de gemergde variant overheen, zodat
+    // een verouderd tabblad de per-profiel factuurtellers nooit
+    // terugdraait.
+    invoice_profiles: sd.invoice_profiles || [],
+    // NOTE: next_invoice_number is intentionally excluded from this save.
+    // It's owned by sendInvoice() exclusively — saving settings after an
+    // invoice was sent would otherwise roll the counter back to the stale
+    // local value, producing duplicate invoice numbers.
+    business_hours: sd.business_hours || DEFAULT_HOURS,
+    booking_policy: sd.booking_policy || null,
+    booking_policy_en: sd.booking_policy_en || null,
+    booking_policy_es: sd.booking_policy_es || null,
+    salon_phone: sd.salon_phone || null,
+    salon_instagram: sd.salon_instagram || null,
+    salon_email: sd.salon_email || null,
+    whatsapp_number: sd.whatsapp_number || null,
+    phone_required: sd.phone_required || false,
+    waitlist_enabled: sd.waitlist_enabled !== false,
+    birthday_email_enabled: !!sd.birthday_email_enabled,
+    birthday_email_discount_pct: sd.birthday_email_discount_pct ?? null,
+    birthday_email_code_prefix: (sd.birthday_email_code_prefix || "").trim() || null,
+    // Leeg = "Deze maand"; anders 7 t/m 365 dagen (check in de database).
+    birthday_code_days: Number.isFinite(parseInt(sd.birthday_code_days)) ? Math.max(7, Math.min(365, parseInt(sd.birthday_code_days))) : null,
+    birthday_feature_enabled: !!sd.birthday_feature_enabled,
+    ask_birthday_on_booking: !!sd.ask_birthday_on_booking,
+    birthday_notify_owner: !!sd.birthday_notify_owner,
+    loyalty_enabled: !!sd.loyalty_enabled,
+    loyalty_visits: Math.max(1, Math.min(100, parseInt(sd.loyalty_visits) || 10)),
+    loyalty_discount_pct: Math.max(1, Math.min(100, parseInt(sd.loyalty_discount_pct) || 10)),
+    loyalty_code_days: Math.max(7, Math.min(730, parseInt(sd.loyalty_code_days) || 90)),
+    loyalty_code_prefix: (sd.loyalty_code_prefix || "").trim() || null,
+    loyalty_since: sd.loyalty_since || null,
+    loyalty_per_staff: !!sd.loyalty_per_staff,
+    loyalty_scope: sd.loyalty_scope === "selected" ? "selected" : "all",
+    break_minutes: sd.break_minutes || 0,
+    slot_interval_minutes: sd.slot_interval_minutes || 30,
+    logo_url: sd.logo_url || null,
+    show_logo_on_invoice: sd.show_logo_on_invoice !== false,
+    cover_image_url: sd.cover_image_url || null,
+    cover_focal_y: sd.cover_focal_y ?? 50,
+    cover_focal_x: sd.cover_focal_x ?? 50,
+    cover_zoom: Number(sd.cover_zoom) || 1,
+    page_font: sd.page_font || "classic",
+    booking_theme: ["auto", "light", "dark"].includes(sd.booking_theme) ? sd.booking_theme : "dark",
+    discount_codes: sd.discount_codes || [],
+    // day_overrides staat hier sinds 02-12-2026 bewust NIET meer
+    // in: elke wijziging (blokkeren, deblokkeren, uitzonderingsdag)
+    // schrijft al direct naar profiles. Meesturen liet een oud
+    // tabblad blokkades terugzetten die intussen verwijderd waren
+    // (knop "Verwijder alle eerdere blokkades", de opruimronde van
+    // auto_delete_past_blocks of een ander apparaat). Niet toevoegen.
+    account_type: sd.account_type || "joint",
+    show_owner_on_booking: !!sd.show_owner_on_booking,
+    directory_visible: sd.directory_visible !== false,
+    staff_see_all: !!sd.staff_see_all,
+    // De vier medewerker-rechten (staff_view_revenue,
+    // staff_view_client_contact, staff_can_invoice,
+    // staff_can_edit_services) staan hier bewust NIET in: elke
+    // toggle schrijft ze al direct naar profiles ("Wijzigingen
+    // gelden direct", zie de rechten-kaart bij Medewerkers). Ze
+    // ook hier meesturen liet een oud tabblad dat later op
+    // Opslaan drukte die directe wijzigingen terugdraaien.
+    // Om dezelfde reden staat new_clients_paused (Klantenstop,
+    // Planning & boekingen) hier NIET in: die schakelaar slaat
+    // ook direct op. Niet toevoegen. Hetzelfde geldt voor
+    // staff_may_set_client_stop ("Medewerkers mogen dit zelf
+    // instellen", 26-11-2026) en voor staff_members.new_clients_mode
+    // (Team-tab): ook die slaan direct op. En voor
+    // auto_delete_past_blocks ("Voorbije blokkades automatisch
+    // verwijderen", 02-12-2026) en staff_reviews_public ("Toon
+    // beoordeling per teamlid", Team-tab, 02-12-2026).
+    min_advance_hours: sd.min_advance_hours || 0,
+    max_advance_days: sd.max_advance_days || 60,
+    cancel_deadline_hours: sd.cancel_deadline_hours || 0,
+    reminder_hours: sd.reminder_hours ?? 24,
+    // Tweede herinnering alleen opslaan als die korter is dan de
+    // eerste; anders leeg (send-reminders negeert hem dan ook).
+    reminder_hours_2: (sd.reminder_hours ?? 24) > 0 && sd.reminder_hours_2 > 0 && sd.reminder_hours_2 < (sd.reminder_hours ?? 24) ? sd.reminder_hours_2 : null,
+    rebook_nudge_days: sd.rebook_nudge_days ?? 28,
+    google_place_id: sd.google_place_id || null,
+    auto_block_no_show_threshold: sd.auto_block_no_show_threshold ?? 0
+  };
+}
+// Deze vier stuurt Opslaan ook mee, maar hun eigen schakelaar of knop slaat ze
+// al direct op: die zijn dus nooit "niet opgeslagen".
+const SETTINGS_DIRECT_SAVED = new Set(["account_type","show_owner_on_booking","staff_see_all","discount_codes"]);
+// De salonData-sleutels die settingsPayloadOf leest (zonder de vier hierboven):
+// de momentopname bij binnenkomst, en wat "Niet opslaan" terugzet.
+const SETTINGS_RAW_KEYS = [
+  "name", "city", "country_code", "timezone", "accent", "address", "kvk_number", "btw_id",
+  "btw_rate", "tax_registered", "tax_region", "products_taxable", "product_tax_rate", "iban",
+  "iban_holder", "payment_link", "prepay_enabled", "prepay_term_hours", "no_show_fee_enabled",
+  "no_show_fee_pct", "late_cancel_fee_enabled", "fee_email_enabled", "invoice_prefix",
+  "invoice_profiles", "business_hours", "booking_policy", "booking_policy_en",
+  "booking_policy_es", "salon_phone", "salon_instagram", "salon_email", "whatsapp_number",
+  "phone_required", "waitlist_enabled", "birthday_email_enabled",
+  "birthday_email_discount_pct", "birthday_email_code_prefix", "birthday_code_days",
+  "birthday_feature_enabled", "ask_birthday_on_booking", "birthday_notify_owner",
+  "loyalty_enabled", "loyalty_visits", "loyalty_discount_pct", "loyalty_code_days",
+  "loyalty_code_prefix", "loyalty_since", "loyalty_per_staff", "loyalty_scope",
+  "break_minutes", "slot_interval_minutes", "logo_url", "show_logo_on_invoice",
+  "cover_image_url", "cover_focal_y", "cover_focal_x", "cover_zoom", "page_font",
+  "booking_theme", "directory_visible", "min_advance_hours", "max_advance_days",
+  "cancel_deadline_hours", "reminder_hours", "reminder_hours_2", "rebook_nudge_days",
+  "google_place_id", "auto_block_no_show_threshold",
+];
+// Op welk tabblad staat het veld (voor "Gewijzigd in").
+const SETTINGS_FIELD_TAB = {
+  // salon
+  business_name: "salon",
+  city: "salon",
+  country_code: "salon",
+  timezone: "salon",
+  accent_color: "salon",
+  address: "salon",
+  kvk_number: "salon",
+  btw_id: "salon",
+  btw_rate: "salon",
+  tax_registered: "salon",
+  tax_region: "salon",
+  products_taxable: "salon",
+  product_tax_rate: "salon",
+  iban: "salon",
+  iban_holder: "salon",
+  payment_link: "salon",
+  prepay_enabled: "salon",
+  prepay_term_hours: "salon",
+  invoice_prefix: "salon",
+  invoice_profiles: "salon",
+  salon_phone: "salon",
+  salon_instagram: "salon",
+  salon_email: "salon",
+  whatsapp_number: "salon",
+  logo_url: "salon",
+  show_logo_on_invoice: "salon",
+  cover_image_url: "salon",
+  cover_focal_y: "salon",
+  cover_focal_x: "salon",
+  cover_zoom: "salon",
+  page_font: "salon",
+  booking_theme: "salon",
+  directory_visible: "salon",
+  // planning
+  no_show_fee_enabled: "planning",
+  no_show_fee_pct: "planning",
+  late_cancel_fee_enabled: "planning",
+  fee_email_enabled: "planning",
+  business_hours: "planning",
+  booking_policy: "planning",
+  booking_policy_en: "planning",
+  booking_policy_es: "planning",
+  phone_required: "planning",
+  waitlist_enabled: "planning",
+  break_minutes: "planning",
+  slot_interval_minutes: "planning",
+  min_advance_hours: "planning",
+  max_advance_days: "planning",
+  cancel_deadline_hours: "planning",
+  reminder_hours: "planning",
+  reminder_hours_2: "planning",
+  rebook_nudge_days: "planning",
+  auto_block_no_show_threshold: "planning",
+  // facturatie
+  birthday_email_enabled: "facturatie",
+  birthday_email_discount_pct: "facturatie",
+  birthday_email_code_prefix: "facturatie",
+  birthday_code_days: "facturatie",
+  birthday_feature_enabled: "facturatie",
+  ask_birthday_on_booking: "facturatie",
+  birthday_notify_owner: "facturatie",
+  loyalty_enabled: "facturatie",
+  loyalty_visits: "facturatie",
+  loyalty_discount_pct: "facturatie",
+  loyalty_code_days: "facturatie",
+  loyalty_code_prefix: "facturatie",
+  loyalty_since: "facturatie",
+  loyalty_per_staff: "facturatie",
+  loyalty_scope: "facturatie",
+  google_place_id: "facturatie",
+};
+const SETTINGS_TAB_ORDER = ["salon", "planning", "facturatie"];
+// JSON met vaste sleutelvolgorde; getallen en getal-tekst gelijk ("30" = 30),
+// want invoervelden geven tekst terug waar de database getallen gaf.
+function settingsJson(v) {
+  if (v === undefined || v === null) return "null";
+  if (typeof v === "number") return JSON.stringify(String(v));
+  if (Array.isArray(v)) return "[" + v.map(settingsJson).join(",") + "]";
+  if (typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + settingsJson(v[k])).join(",") + "}";
+  return JSON.stringify(v);
+}
+// Per veld de payload als tekst, zonder de direct opgeslagen velden en zonder
+// de factuurtellers (die hoogt het versturen van een factuur op).
+function settingsCompareOf(sd) {
+  const out = {};
+  for (const [k, v] of Object.entries(settingsPayloadOf(sd))) {
+    if (SETTINGS_DIRECT_SAVED.has(k)) continue;
+    const val = k === "invoice_profiles" && Array.isArray(v) ? v.map(p => { const { next_invoice_number: _n, ...rest } = p || {}; return rest; }) : v;
+    out[k] = settingsJson(val);
+  }
+  return out;
+}
+function settingsBaseOf(sd) {
+  const raw = {};
+  for (const k of SETTINGS_RAW_KEYS) raw[k] = sd[k];
+  return { rawJson: JSON.stringify(raw), cmp: settingsCompareOf(sd) };
+}
+// Tabbladen met een veld dat afwijkt van de momentopname, in tabvolgorde.
+function settingsChangedTabs(base, sd) {
+  if (!base) return [];
+  const now = settingsCompareOf(sd);
+  const tabs = new Set();
+  for (const k of Object.keys(now)) if (now[k] !== base.cmp[k]) tabs.add(SETTINGS_FIELD_TAB[k] || "other");
+  return [...SETTINGS_TAB_ORDER, "other"].filter(t => tabs.has(t));
+}
+
 // ─── OWNER DASHBOARD ─────────────────────────────────────────
 function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate }) {
   const { colors: themeC, theme } = useTheme();
@@ -6352,7 +6617,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const t = T[lang];
   const DAY = lang === "nl" ? DAY_NL : lang === "es" ? DAY_ES : DAY_EN;
 
-  const [view, setView] = useState("dashboard");
+  const [view, setViewRaw] = useState("dashboard");
+  // Instellingen verlaten met iets niet opgeslagen (06-12-2026): elke setView
+  // gaat langs leaveGuardRef (verderop gezet, waar de rest bestaat). Houdt die
+  // hem tegen, dan blijft de eigenaar in Instellingen en verschijnt de vraag
+  // "Wijzigingen opslaan?", die daarna zelf verder navigeert.
+  const leaveGuardRef = useRef(null);
+  const setView = (next) => { if (leaveGuardRef.current?.(next)) return; setViewRaw(next); };
+  // Momentopname van wat Opslaan schrijft (settingsBaseOf), alleen in Instellingen.
+  const settingsBaseRef = useRef(null);
+  // true = de pagina mag weg zonder de vraag van de browser (al bevestigd).
+  const allowUnloadRef = useRef(false);
   const [calDate, setCalDate] = useState(fmt(getToday()));
   const [agendaStaff, setAgendaStaff] = useState(null); // null = all, or staff member id
   // Dashboard has its own staff scope (kept separate from the agenda's so
@@ -6558,6 +6833,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           if ((d.booking_policy_es || "").trim()) return d;
           policyLoadedRef.current = { ...policyLoadedRef.current, es: String(es).trim() };
           d.booking_policy_es = es;
+          // Ook in de momentopname: dit vulde de app zelf in, niet de eigenaar.
+          if (settingsBaseRef.current) {
+            const raw = JSON.parse(settingsBaseRef.current.rawJson);
+            raw.booking_policy_es = es;
+            settingsBaseRef.current = settingsBaseOf(raw);
+          }
           return d;
         });
       }, () => {});
@@ -6571,16 +6852,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Google-koppeling, abonnementspagina) gooit alles weg wat nog niet via de
   // grote Opslaan-knop is bewaard. Eén gedeelde bevestiging in plaats van vier
   // losse kopieën, zodat de toon overal gelijk is aan die van "Link bijwerken".
-  // Bewust GEEN dirty-vlag: de instellingen worden op tientallen plekken met
-  // update() gemuteerd, dus een vlag die niet 100% klopt zou de waarschuwing
-  // onbetrouwbaar maken en de eigenaar leren hem weg te klikken.
+  // Deze vraag staat er altijd, ook zonder wijzigingen. Voor het verlaten van
+  // Instellingen binnen de app is er sinds 06-12-2026 "Wijzigingen opslaan?",
+  // die alleen komt als Opslaan echt iets anders zou schrijven
+  // (settingsPayloadOf), want een vlag per update() klopte nooit helemaal.
   const confirmLeaveSettings = async (what) => {
     const msg = lang === "nl"
       ? `Dit opent ${what} en verlaat je instellingen. Nog niet opgeslagen wijzigingen gaan verloren. Doorgaan?`
       : lang === "es"
       ? `Esto abre ${what} y sale de tus ajustes. Los cambios sin guardar se perderán. ¿Continuar?`
       : `This opens ${what} and leaves your settings. Unsaved changes will be lost. Continue?`;
-    return showConfirm(msg, { tone: "primary" });
+    const ok = await showConfirm(msg, { tone: "primary" });
+    // Al bevestigd: niet nog eens de vraag van de browser bij het wegnavigeren.
+    if (ok) allowUnloadRef.current = true;
+    return ok;
   };
   const [newSvc, setNewSvc] = useState({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "60", category_id: "" });
   const [svcError, setSvcError] = useState("");
@@ -7788,6 +8073,190 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (onSalonUpdate) onSalonUpdate(updated);
     return updated;
   });
+
+  // ─── Niet-opgeslagen instellingen (06-12-2026) ───
+  // Momentopname bij binnenkomst in Instellingen, zodra de gegevens er zijn en
+  // niet tijdens de onboarding (die schrijft zelf); opnieuw na elk geslaagd
+  // Opslaan. Wijkt de Opslaan-payload ervan af, dan is er iets niet opgeslagen.
+  const inSettingsView = view === "instellingen";
+  useEffect(() => {
+    if (!inSettingsView) { settingsBaseRef.current = null; return; }
+    if (!dataLoaded || showOnboarding) return;
+    allowUnloadRef.current = false;
+    settingsBaseRef.current = settingsBaseOf(salonData);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inSettingsView, dataLoaded, showOnboarding]);
+  const settingsDirtyTabs = inSettingsView ? settingsChangedTabs(settingsBaseRef.current, salonData) : [];
+  const settingsDirty = settingsDirtyTabs.length > 0;
+  // Pagina sluiten of herladen met iets niet opgeslagen: de vraag van de browser.
+  useEffect(() => {
+    if (!settingsDirty) return;
+    const onUnload = (e) => { if (allowUnloadRef.current) return; e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [settingsDirty]);
+  // { target: een view of "__logout" } zolang "Wijzigingen opslaan?" openstaat.
+  const [leaveAsk, setLeaveAsk] = useState(null);
+  const [leaveSaving, setLeaveSaving] = useState(false);
+  useEffect(() => {
+    if (!leaveAsk) return;
+    const onKey = (e) => { if (e.key === "Escape" && !leaveSaving) setLeaveAsk(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [leaveAsk, leaveSaving]);
+  leaveGuardRef.current = (next) => {
+    if (!inSettingsView || typeof next !== "string" || next === "instellingen" || !settingsDirty) return false;
+    setLeaveAsk({ target: next });
+    return true;
+  };
+  const logoutGuarded = () => {
+    if (settingsDirty) { setLeaveAsk({ target: "__logout" }); return; }
+    onLogout();
+  };
+  const finishLeave = (target) => {
+    setLeaveAsk(null);
+    if (target === "__logout") { allowUnloadRef.current = true; onLogout(); return; }
+    setViewRaw(target);
+  };
+  // "Niet opslaan": alle velden van Opslaan terug naar de momentopname. Een
+  // factuur die intussen is verstuurd hoogde een teller op; die blijft staan.
+  const revertSettings = () => {
+    const base = settingsBaseRef.current;
+    if (!base) return;
+    const raw = JSON.parse(base.rawJson);
+    update(d => {
+      const cur = Array.isArray(d.invoice_profiles) ? d.invoice_profiles : [];
+      for (const k of SETTINGS_RAW_KEYS) { if (k in raw) d[k] = raw[k]; else delete d[k]; }
+      if (Array.isArray(d.invoice_profiles)) {
+        d.invoice_profiles = d.invoice_profiles.map((p, i) => {
+          const now = (p?.id && cur.find(x => x?.id === p.id)) || cur[i];
+          return now ? { ...p, next_invoice_number: Math.max(p.next_invoice_number || 1, now.next_invoice_number || 1) } : p;
+        });
+      }
+      return d;
+    });
+  };
+  // De grote Opslaan-knop van Instellingen, sinds 06-12-2026 een eigen functie:
+  // ook "Opslaan" in de vraag "Wijzigingen opslaan?" roept hem aan. Geeft true
+  // terug als alles is opgeslagen.
+  const saveSettings = async () => {
+    let ok = false;
+    // De salonnaam staat op de publieke boekingspagina, in elke
+    // e-mail en op elke factuur. Leeg opslaan kon gewoon, en dan
+    // stond er nergens meer een naam.
+    if (!String(salonData.name || "").trim()) {
+      toast.show(lang === "nl" ? "Vul een salonnaam in" : lang === "es" ? "Introduce el nombre del salón" : "Enter a salon name", "error");
+      setSettingsTab("salon");
+      return false;
+    }
+    // Boekingsbeleid in drie talen. De taal van de interface is de
+    // bron; de andere twee zijn vertalingen, die autoFillTranslations
+    // vult als ze leeg zijn. Wat de eigenaar sinds het laden
+    // veranderde (policyLoadedRef) bepaalt wat opnieuw moet:
+    //  - Spaanse interface, Spaanse tekst veranderd: NL en EN
+    //    opnieuw uit het Spaans (NL niet als de eigenaar die zelf in
+    //    "Editar versión NL" aanpaste). Zo deed het veld het ook
+    //    vóór de es-kolom.
+    //  - NL/EN-interface, NL of EN veranderd: de Spaanse versie
+    //    opnieuw. Die ziet de eigenaar hier niet, dus anders bleef
+    //    hij ongemerkt het oude beleid tonen. EN blijft zoals altijd
+    //    alleen gevuld als hij leeg is.
+    // Mislukt een vertaling, dan blijft de oude NL/EN-tekst staan
+    // (een leeg NL-beleid heft de akkoordplicht bij boeken op); een
+    // lege ES valt op de boekingspagina terug op EN.
+    const polIn = { booking_policy: salonData.booking_policy || "", booking_policy_en: salonData.booking_policy_en || "", booking_policy_es: salonData.booking_policy_es || "" };
+    const polLoaded = policyLoadedRef.current || { nl: "", en: "", es: "" };
+    const polWork = { ...polIn };
+    if (lang === "es") {
+      const esNow = polIn.booking_policy_es.trim();
+      if (esNow && esNow !== polLoaded.es) {
+        if (!NL_SET_IN_ES.has(polIn.booking_policy.trim())) polWork.booking_policy = "";
+        polWork.booking_policy_en = "";
+      }
+    } else if (polIn.booking_policy.trim() !== polLoaded.nl || polIn.booking_policy_en.trim() !== polLoaded.en) {
+      polWork.booking_policy_es = "";
+    }
+    const filledPolicy = await autoFillTranslations(polWork, [{ nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" }], lang);
+    if (!String(filledPolicy.booking_policy || "").trim()) filledPolicy.booking_policy = polIn.booking_policy;
+    if (!String(filledPolicy.booking_policy_en || "").trim()) filledPolicy.booking_policy_en = polIn.booking_policy_en;
+    if (filledPolicy.booking_policy !== polIn.booking_policy || filledPolicy.booking_policy_en !== polIn.booking_policy_en || filledPolicy.booking_policy_es !== polIn.booking_policy_es) {
+      update(d => { d.booking_policy = filledPolicy.booking_policy; d.booking_policy_en = filledPolicy.booking_policy_en; d.booking_policy_es = filledPolicy.booking_policy_es; return d; });
+    }
+    // Extra factuurprofielen leven in ÉÉN jsonb-kolom, inclusief hun
+    // next_invoice_number-teller die sendInvoiceWith ophoogt. Een
+    // tweede tabblad dat later op Opslaan drukt zou die teller met
+    // zijn verouderde lokale state terugdraaien → twee facturen met
+    // hetzelfde nummer. Zelfde geest als de bescherming van het
+    // hoofdprofiel hieronder (next_invoice_number uitgesloten): vlak
+    // vóór het schrijven de verse rij ophalen en per profiel de
+    // HOOGSTE teller van (db, state) nemen. Matchen op id; oudere
+    // profielen zonder id op positie + label.
+    let mergedProfiles = salonData.invoice_profiles || [];
+    if (mergedProfiles.length > 0) {
+      const { data: freshRow } = await supabase.from("profiles").select("invoice_profiles").eq("id", salonData.owner_id).maybeSingle();
+      const dbProfiles = Array.isArray(freshRow?.invoice_profiles) ? freshRow.invoice_profiles : [];
+      mergedProfiles = mergedProfiles.map((p, i) => {
+        const dbMatch = (p.id && dbProfiles.find(x => x.id === p.id))
+          || (dbProfiles[i] && (dbProfiles[i].label || "") === (p.label || "") ? dbProfiles[i] : null);
+        const hoogste = Math.max(p.next_invoice_number || 1, dbMatch?.next_invoice_number || 1);
+        return { ...p, next_invoice_number: hoogste };
+      });
+      // Lokale state gelijktrekken, anders drukt een tweede keer
+      // Opslaan alsnog de oude teller door.
+      update(d => { d.invoice_profiles = mergedProfiles; return d; });
+    }
+    const updateData = {
+      ...settingsPayloadOf(salonData),
+      // De gemergde factuurprofielen (tellers, zie hierboven) en het
+      // beleid met de vertalingen erbij.
+      invoice_profiles: mergedProfiles,
+      booking_policy: filledPolicy.booking_policy || null,
+      booking_policy_en: filledPolicy.booking_policy_en || null,
+      booking_policy_es: filledPolicy.booking_policy_es || null,
+    };
+    const { data: updatedRows, error } = await supabase.from("profiles").update(updateData).eq("id", salonData.owner_id).select();
+    if (error) {
+      console.error("Save error:", error);
+      // De database weigert twee factuurprofielen met hetzelfde
+      // voorvoegsel (trigger profiles_invoice_prefix_unique): dan
+      // zeggen wat er mis is en naar de plek waar het op te lossen is.
+      if (String(error.message || "").includes("duplicate_invoice_prefix")) {
+        setSettingsTab("salon");
+        toast.show(lang === "nl" ? "Twee factuurprofielen hebben hetzelfde voorvoegsel. Geef elk profiel een eigen voorvoegsel (Instellingen, Salon)." : lang === "es" ? "Dos perfiles de factura tienen el mismo prefijo. Da a cada perfil su propio prefijo (Ajustes, Salón)." : "Two invoice profiles share the same prefix. Give each profile its own prefix (Settings, Salon).", "error");
+      } else {
+        toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
+      }
+    } else if (!updatedRows || updatedRows.length === 0) {
+      console.error("Save: no rows updated");
+      toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
+    } else {
+      // Settings saved successfully
+      policyLoadedRef.current = { nl: (filledPolicy.booking_policy || "").trim(), en: (filledPolicy.booking_policy_en || "").trim(), es: (filledPolicy.booking_policy_es || "").trim() };
+      setSaved(true); setTimeout(() => setSaved(false), 2000);
+      // Nieuwe momentopname: dit is nu wat er in de database staat.
+      settingsBaseRef.current = settingsBaseOf({ ...salonData, invoice_profiles: mergedProfiles, booking_policy: filledPolicy.booking_policy, booking_policy_en: filledPolicy.booking_policy_en, booking_policy_es: filledPolicy.booking_policy_es });
+      ok = true;
+      toast.show(lang === "nl" ? "Instellingen opgeslagen" : lang === "es" ? "Ajustes guardados" : "Settings saved");
+      // Vangnet, géén blokkade: belastingplichtig zonder dienstentarief
+      // (Curaçao-pad: het land heeft geen vastgesteld tarief, dus we
+      // schreven net NULL weg) betekent bonnen/facturen zonder
+      // belastingregel. Waarschuwen zodat de eigenaar het tarief van
+      // zijn boekhouder invult, maar opslaan mag gewoon doorgaan.
+      const tariefOntbreekt = (salonData.btw_rate === "" || salonData.btw_rate == null)
+        && taxRuleFor(salonData.country_code, salonData.tax_region).serviceRate == null;
+      if (salonData.tax_registered && tariefOntbreekt) {
+        toast.show(
+          lang === "nl"
+            ? "Let op: je staat als belastingplichtig ingesteld maar je dienstentarief is leeg — vraag het tarief na bij je boekhouder en vul het in."
+            : lang === "es"
+            ? "Atención: figuras como sujeto a impuestos pero el tipo de tus servicios está vacío — consulta el tipo con tu contable e introdúcelo."
+            : "Note: you're set as tax-registered but your service tax rate is empty — check the rate with your accountant and fill it in.",
+          "error",
+        );
+      }
+    }
+    return ok;
+  };
 
   // Eerdere blokkades (what = "blocks") of uitzonderingsdagen ("exceptions")
   // in één keer verwijderen via de RPC delete_my_past_blocks (02-12-2026,
@@ -14324,7 +14793,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               <button
                 className="btn-ghost"
                 style={{ width: "100%", marginTop: 4, fontSize: 11, color: c.textLabel, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-                onClick={onLogout}
+                onClick={logoutGuarded}
               >
                 <NavIcon name="logout" size={14} color={c.textLabel} />
                 {t.logout}
@@ -25773,7 +26242,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   <button
                     className="btn-ghost"
                     style={{ width: "100%", padding: "12px 16px", display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center", color: c.textLabel }}
-                    onClick={onLogout}
+                    onClick={logoutGuarded}
                   >
                     <NavIcon name="logout" size={14} color={c.textLabel} />
                     {t.logout}
@@ -26473,234 +26942,69 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
             wisselen loopt via eigen edge-function-knoppen). */}
         {view === "instellingen" && settingsTab !== "diensten" && settingsTab !== "billing" && (
           <div style={{ position: "fixed", bottom: isMobile ? "calc(80px + env(safe-area-inset-bottom, 0px))" : 24, left: isMobile ? 0 : 260, right: 0, display: "flex", justifyContent: "center", zIndex: 99, pointerEvents: "none" }}>
-            <button style={{ background: accent, color: c.btnOnDark, border: "none", borderRadius: 8, padding: isMobile ? "12px 36px" : "14px 48px", fontFamily: "'Jost',sans-serif", fontSize: isMobile ? 12 : 13, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", pointerEvents: "auto", boxShadow: `0 4px 20px ${accent}44, 0 8px 32px rgba(0,0,0,0.5)` }} onClick={async () => {
-                // De salonnaam staat op de publieke boekingspagina, in elke
-                // e-mail en op elke factuur. Leeg opslaan kon gewoon, en dan
-                // stond er nergens meer een naam.
-                if (!String(salonData.name || "").trim()) {
-                  toast.show(lang === "nl" ? "Vul een salonnaam in" : lang === "es" ? "Introduce el nombre del salón" : "Enter a salon name", "error");
-                  setSettingsTab("salon");
-                  return;
-                }
-                // Boekingsbeleid in drie talen. De taal van de interface is de
-                // bron; de andere twee zijn vertalingen, die autoFillTranslations
-                // vult als ze leeg zijn. Wat de eigenaar sinds het laden
-                // veranderde (policyLoadedRef) bepaalt wat opnieuw moet:
-                //  - Spaanse interface, Spaanse tekst veranderd: NL en EN
-                //    opnieuw uit het Spaans (NL niet als de eigenaar die zelf in
-                //    "Editar versión NL" aanpaste). Zo deed het veld het ook
-                //    vóór de es-kolom.
-                //  - NL/EN-interface, NL of EN veranderd: de Spaanse versie
-                //    opnieuw. Die ziet de eigenaar hier niet, dus anders bleef
-                //    hij ongemerkt het oude beleid tonen. EN blijft zoals altijd
-                //    alleen gevuld als hij leeg is.
-                // Mislukt een vertaling, dan blijft de oude NL/EN-tekst staan
-                // (een leeg NL-beleid heft de akkoordplicht bij boeken op); een
-                // lege ES valt op de boekingspagina terug op EN.
-                const polIn = { booking_policy: salonData.booking_policy || "", booking_policy_en: salonData.booking_policy_en || "", booking_policy_es: salonData.booking_policy_es || "" };
-                const polLoaded = policyLoadedRef.current || { nl: "", en: "", es: "" };
-                const polWork = { ...polIn };
-                if (lang === "es") {
-                  const esNow = polIn.booking_policy_es.trim();
-                  if (esNow && esNow !== polLoaded.es) {
-                    if (!NL_SET_IN_ES.has(polIn.booking_policy.trim())) polWork.booking_policy = "";
-                    polWork.booking_policy_en = "";
-                  }
-                } else if (polIn.booking_policy.trim() !== polLoaded.nl || polIn.booking_policy_en.trim() !== polLoaded.en) {
-                  polWork.booking_policy_es = "";
-                }
-                const filledPolicy = await autoFillTranslations(polWork, [{ nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" }], lang);
-                if (!String(filledPolicy.booking_policy || "").trim()) filledPolicy.booking_policy = polIn.booking_policy;
-                if (!String(filledPolicy.booking_policy_en || "").trim()) filledPolicy.booking_policy_en = polIn.booking_policy_en;
-                if (filledPolicy.booking_policy !== polIn.booking_policy || filledPolicy.booking_policy_en !== polIn.booking_policy_en || filledPolicy.booking_policy_es !== polIn.booking_policy_es) {
-                  update(d => { d.booking_policy = filledPolicy.booking_policy; d.booking_policy_en = filledPolicy.booking_policy_en; d.booking_policy_es = filledPolicy.booking_policy_es; return d; });
-                }
-                // Extra factuurprofielen leven in ÉÉN jsonb-kolom, inclusief hun
-                // next_invoice_number-teller die sendInvoiceWith ophoogt. Een
-                // tweede tabblad dat later op Opslaan drukt zou die teller met
-                // zijn verouderde lokale state terugdraaien → twee facturen met
-                // hetzelfde nummer. Zelfde geest als de bescherming van het
-                // hoofdprofiel hieronder (next_invoice_number uitgesloten): vlak
-                // vóór het schrijven de verse rij ophalen en per profiel de
-                // HOOGSTE teller van (db, state) nemen. Matchen op id; oudere
-                // profielen zonder id op positie + label.
-                let mergedProfiles = salonData.invoice_profiles || [];
-                if (mergedProfiles.length > 0) {
-                  const { data: freshRow } = await supabase.from("profiles").select("invoice_profiles").eq("id", salonData.owner_id).maybeSingle();
-                  const dbProfiles = Array.isArray(freshRow?.invoice_profiles) ? freshRow.invoice_profiles : [];
-                  mergedProfiles = mergedProfiles.map((p, i) => {
-                    const dbMatch = (p.id && dbProfiles.find(x => x.id === p.id))
-                      || (dbProfiles[i] && (dbProfiles[i].label || "") === (p.label || "") ? dbProfiles[i] : null);
-                    const hoogste = Math.max(p.next_invoice_number || 1, dbMatch?.next_invoice_number || 1);
-                    return { ...p, next_invoice_number: hoogste };
-                  });
-                  // Lokale state gelijktrekken, anders drukt een tweede keer
-                  // Opslaan alsnog de oude teller door.
-                  update(d => { d.invoice_profiles = mergedProfiles; return d; });
-                }
-                const updateData = {
-                  business_name: salonData.name,
-                  city: salonData.city,
-                  // Region → drives currency + tax label everywhere (read live from country_code).
-                  country_code: salonData.country_code || "NL",
-                  // Alleen de VS heeft een eigen tijdzone (profiles_timezone_check).
-                  timezone: salonData.country_code === "US" ? tzFor(salonData) : null,
-                  accent_color: salonData.accent,
-                  address: salonData.address || null,
-                  kvk_number: salonData.kvk_number || null,
-                  btw_id: salonData.btw_id || null,
-                  // Leeg tariefveld: terugvallen op het landtarief, niet op 21 —
-                  // dat zou een Bonaire-salon op het Nederlandse tarief zetten.
-                  // Heeft het land zelf géén vastgesteld tarief (Curaçao,
-                  // rateUnknown), dan schrijven we NULL: 0% is een tárief en zou
-                  // in de database ten onrechte "niets verschuldigd" beweren.
-                  // resolveTax kan daar tegen (num(null) → landregel-terugval).
-                  btw_rate: salonData.btw_rate === "" || salonData.btw_rate == null
-                    ? (taxRuleFor(salonData.country_code, salonData.tax_region).serviceRate ?? null)
-                    : salonData.btw_rate,
-                  // null NIET platslaan naar false: null betekent "nooit bewust
-                  // gezet" en resolveTax valt dan terug op wel/geen fiscaal
-                  // nummer (shared.jsx). !!null zou dat verschil wegschrijven.
-                  tax_registered: salonData.tax_registered == null ? null : !!salonData.tax_registered,
-                  tax_region: salonData.tax_region || null,
-                  products_taxable: salonData.products_taxable == null
-                    ? taxRuleFor(salonData.country_code, salonData.tax_region).productsTaxable
-                    : !!salonData.products_taxable,
-                  product_tax_rate: salonData.product_tax_rate === "" || salonData.product_tax_rate == null ? null : salonData.product_tax_rate,
-                  iban: salonData.iban || null,
-                  iban_holder: salonData.iban_holder || null,
-                  payment_link: salonData.payment_link || null,
-                  prepay_enabled: !!salonData.prepay_enabled,
-                  prepay_term_hours: [12, 24, 48, 72, 168].includes(salonData.prepay_term_hours) ? salonData.prepay_term_hours : 24,
-                  no_show_fee_enabled: !!salonData.no_show_fee_enabled,
-                  no_show_fee_pct: salonData.no_show_fee_pct ?? 20,
-                  late_cancel_fee_enabled: !!salonData.late_cancel_fee_enabled,
-                  fee_email_enabled: !!salonData.fee_email_enabled,
-                  invoice_prefix: salonData.invoice_prefix || "INV",
-                  // Extras staan in ÉÉN jsonb-kolom, dus we schrijven de hele
-                  // array — maar wél de gemergde variant van hierboven, zodat
-                  // een verouderd tabblad de per-profiel factuurtellers nooit
-                  // terugdraait.
-                  invoice_profiles: mergedProfiles,
-                  // NOTE: next_invoice_number is intentionally excluded from this save.
-                  // It's owned by sendInvoice() exclusively — saving settings after an
-                  // invoice was sent would otherwise roll the counter back to the stale
-                  // local value, producing duplicate invoice numbers.
-                  business_hours: salonData.business_hours || DEFAULT_HOURS,
-                  booking_policy: filledPolicy.booking_policy || null,
-                  booking_policy_en: filledPolicy.booking_policy_en || null,
-                  booking_policy_es: filledPolicy.booking_policy_es || null,
-                  salon_phone: salonData.salon_phone || null,
-                  salon_instagram: salonData.salon_instagram || null,
-                  salon_email: salonData.salon_email || null,
-                  whatsapp_number: salonData.whatsapp_number || null,
-                  phone_required: salonData.phone_required || false,
-                  waitlist_enabled: salonData.waitlist_enabled !== false,
-                  birthday_email_enabled: !!salonData.birthday_email_enabled,
-                  birthday_email_discount_pct: salonData.birthday_email_discount_pct ?? null,
-                  birthday_email_code_prefix: (salonData.birthday_email_code_prefix || "").trim() || null,
-                  // Leeg = "Deze maand"; anders 7 t/m 365 dagen (check in de database).
-                  birthday_code_days: Number.isFinite(parseInt(salonData.birthday_code_days)) ? Math.max(7, Math.min(365, parseInt(salonData.birthday_code_days))) : null,
-                  birthday_feature_enabled: !!salonData.birthday_feature_enabled,
-                  ask_birthday_on_booking: !!salonData.ask_birthday_on_booking,
-                  birthday_notify_owner: !!salonData.birthday_notify_owner,
-                  loyalty_enabled: !!salonData.loyalty_enabled,
-                  loyalty_visits: Math.max(1, Math.min(100, parseInt(salonData.loyalty_visits) || 10)),
-                  loyalty_discount_pct: Math.max(1, Math.min(100, parseInt(salonData.loyalty_discount_pct) || 10)),
-                  loyalty_code_days: Math.max(7, Math.min(730, parseInt(salonData.loyalty_code_days) || 90)),
-                  loyalty_code_prefix: (salonData.loyalty_code_prefix || "").trim() || null,
-                  loyalty_since: salonData.loyalty_since || null,
-                  loyalty_per_staff: !!salonData.loyalty_per_staff,
-                  loyalty_scope: salonData.loyalty_scope === "selected" ? "selected" : "all",
-                  break_minutes: salonData.break_minutes || 0,
-                  slot_interval_minutes: salonData.slot_interval_minutes || 30,
-                  logo_url: salonData.logo_url || null,
-                  show_logo_on_invoice: salonData.show_logo_on_invoice !== false,
-                  cover_image_url: salonData.cover_image_url || null,
-                  cover_focal_y: salonData.cover_focal_y ?? 50,
-                  cover_focal_x: salonData.cover_focal_x ?? 50,
-                  cover_zoom: Number(salonData.cover_zoom) || 1,
-                  page_font: salonData.page_font || "classic",
-                  booking_theme: ["auto", "light", "dark"].includes(salonData.booking_theme) ? salonData.booking_theme : "dark",
-                  discount_codes: salonData.discount_codes || [],
-                  // day_overrides staat hier sinds 02-12-2026 bewust NIET meer
-                  // in: elke wijziging (blokkeren, deblokkeren, uitzonderingsdag)
-                  // schrijft al direct naar profiles. Meesturen liet een oud
-                  // tabblad blokkades terugzetten die intussen verwijderd waren
-                  // (knop "Verwijder alle eerdere blokkades", de opruimronde van
-                  // auto_delete_past_blocks of een ander apparaat). Niet toevoegen.
-                  account_type: salonData.account_type || "joint",
-                  show_owner_on_booking: !!salonData.show_owner_on_booking,
-                  directory_visible: salonData.directory_visible !== false,
-                  staff_see_all: !!salonData.staff_see_all,
-                  // De vier medewerker-rechten (staff_view_revenue,
-                  // staff_view_client_contact, staff_can_invoice,
-                  // staff_can_edit_services) staan hier bewust NIET in: elke
-                  // toggle schrijft ze al direct naar profiles ("Wijzigingen
-                  // gelden direct", zie de rechten-kaart bij Medewerkers). Ze
-                  // ook hier meesturen liet een oud tabblad dat later op
-                  // Opslaan drukte die directe wijzigingen terugdraaien.
-                  // Om dezelfde reden staat new_clients_paused (Klantenstop,
-                  // Planning & boekingen) hier NIET in: die schakelaar slaat
-                  // ook direct op. Niet toevoegen. Hetzelfde geldt voor
-                  // staff_may_set_client_stop ("Medewerkers mogen dit zelf
-                  // instellen", 26-11-2026) en voor staff_members.new_clients_mode
-                  // (Team-tab): ook die slaan direct op. En voor
-                  // auto_delete_past_blocks ("Voorbije blokkades automatisch
-                  // verwijderen", 02-12-2026) en staff_reviews_public ("Toon
-                  // beoordeling per teamlid", Team-tab, 02-12-2026).
-                  min_advance_hours: salonData.min_advance_hours || 0,
-                  max_advance_days: salonData.max_advance_days || 60,
-                  cancel_deadline_hours: salonData.cancel_deadline_hours || 0,
-                  reminder_hours: salonData.reminder_hours ?? 24,
-                  // Tweede herinnering alleen opslaan als die korter is dan de
-                  // eerste; anders leeg (send-reminders negeert hem dan ook).
-                  reminder_hours_2: (salonData.reminder_hours ?? 24) > 0 && salonData.reminder_hours_2 > 0 && salonData.reminder_hours_2 < (salonData.reminder_hours ?? 24) ? salonData.reminder_hours_2 : null,
-                  rebook_nudge_days: salonData.rebook_nudge_days ?? 28,
-                  google_place_id: salonData.google_place_id || null,
-                  auto_block_no_show_threshold: salonData.auto_block_no_show_threshold ?? 0
-                };
-                const { data: updatedRows, error } = await supabase.from("profiles").update(updateData).eq("id", salonData.owner_id).select();
-                if (error) {
-                  console.error("Save error:", error);
-                  // De database weigert twee factuurprofielen met hetzelfde
-                  // voorvoegsel (trigger profiles_invoice_prefix_unique): dan
-                  // zeggen wat er mis is en naar de plek waar het op te lossen is.
-                  if (String(error.message || "").includes("duplicate_invoice_prefix")) {
-                    setSettingsTab("salon");
-                    toast.show(lang === "nl" ? "Twee factuurprofielen hebben hetzelfde voorvoegsel. Geef elk profiel een eigen voorvoegsel (Instellingen, Salon)." : lang === "es" ? "Dos perfiles de factura tienen el mismo prefijo. Da a cada perfil su propio prefijo (Ajustes, Salón)." : "Two invoice profiles share the same prefix. Give each profile its own prefix (Settings, Salon).", "error");
-                  } else {
-                    toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
-                  }
-                } else if (!updatedRows || updatedRows.length === 0) {
-                  console.error("Save: no rows updated");
-                  toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
-                } else {
-                  // Settings saved successfully
-                  policyLoadedRef.current = { nl: (filledPolicy.booking_policy || "").trim(), en: (filledPolicy.booking_policy_en || "").trim(), es: (filledPolicy.booking_policy_es || "").trim() };
-                  setSaved(true); setTimeout(() => setSaved(false), 2000);
-                  toast.show(lang === "nl" ? "Instellingen opgeslagen" : lang === "es" ? "Ajustes guardados" : "Settings saved");
-                  // Vangnet, géén blokkade: belastingplichtig zonder dienstentarief
-                  // (Curaçao-pad: het land heeft geen vastgesteld tarief, dus we
-                  // schreven net NULL weg) betekent bonnen/facturen zonder
-                  // belastingregel. Waarschuwen zodat de eigenaar het tarief van
-                  // zijn boekhouder invult, maar opslaan mag gewoon doorgaan.
-                  const tariefOntbreekt = (salonData.btw_rate === "" || salonData.btw_rate == null)
-                    && taxRuleFor(salonData.country_code, salonData.tax_region).serviceRate == null;
-                  if (salonData.tax_registered && tariefOntbreekt) {
-                    toast.show(
-                      lang === "nl"
-                        ? "Let op: je staat als belastingplichtig ingesteld maar je dienstentarief is leeg — vraag het tarief na bij je boekhouder en vul het in."
-                        : lang === "es"
-                        ? "Atención: figuras como sujeto a impuestos pero el tipo de tus servicios está vacío — consulta el tipo con tu contable e introdúcelo."
-                        : "Note: you're set as tax-registered but your service tax rate is empty — check the rate with your accountant and fill it in.",
-                      "error",
-                    );
-                  }
-                }
-              }}>{saved ? t.saved : t.save}</button>
+            <button style={{ background: accent, color: c.btnOnDark, border: "none", borderRadius: 8, padding: isMobile ? "12px 36px" : "14px 48px", fontFamily: "'Jost',sans-serif", fontSize: isMobile ? 12 : 13, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", pointerEvents: "auto", boxShadow: `0 4px 20px ${accent}44, 0 8px 32px rgba(0,0,0,0.5)` }} data-settings-save data-settings-dirty={settingsDirty ? "1" : "0"} onClick={() => { saveSettings(); }}>{saved ? t.saved : t.save}</button>
           </div>
         )}
+
+        {/* Instellingen verlaten met iets niet opgeslagen (06-12-2026): opslaan,
+            niet opslaan (terug naar hoe het was) of verder aanpassen. De
+            tabbladnamen springen naar de plek van de wijziging. */}
+        {leaveAsk && (() => {
+          const tabName = (k) => k === "salon" ? (lang === "nl" ? "Salon" : lang === "es" ? "Salón" : "Salon") : k === "planning" ? (lang === "nl" ? "Planning & boekingen" : lang === "es" ? "Horario y reservas" : "Schedule & bookings") : (lang === "nl" ? "Klanten & marketing" : lang === "es" ? "Clientes y marketing" : "Clients & marketing");
+          const tabs = settingsDirtyTabs.filter(k => k !== "other");
+          const target = leaveAsk.target;
+          return (
+            <div role="dialog" aria-modal="true" aria-labelledby="unsaved-settings-title" data-unsaved-settings
+              onClick={() => { if (!leaveSaving) setLeaveAsk(null); }}
+              style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+              <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center" }}>
+                <div id="unsaved-settings-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>
+                  {lang === "nl" ? "Wijzigingen opslaan?" : lang === "es" ? "¿Guardar los cambios?" : "Save your changes?"}
+                </div>
+                <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: tabs.length ? 12 : 20 }}>
+                  {lang === "nl" ? "Je hebt iets aangepast in je instellingen, maar nog niet opgeslagen."
+                    : lang === "es" ? "Cambiaste algo en tus ajustes, pero aún no lo has guardado."
+                    : "You changed something in your settings but haven't saved it yet."}
+                </div>
+                {tabs.length > 0 && (
+                  <div data-unsaved-tabs style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", alignItems: "center", marginBottom: 20 }}>
+                    <span style={{ fontSize: 11, color: c.textMuted }}>{lang === "nl" ? "Gewijzigd in" : lang === "es" ? "Cambios en" : "Changed in"}</span>
+                    {tabs.map(k => (
+                      <button key={k} type="button" data-unsaved-tab={k} disabled={leaveSaving}
+                        onClick={() => { setLeaveAsk(null); setSettingsTab(k); }}
+                        title={lang === "nl" ? "Bekijk dit tabblad" : lang === "es" ? "Ver esta pestaña" : "View this tab"}
+                        style={{ fontSize: 11, fontWeight: 600, padding: "5px 10px", borderRadius: 8, border: `1px solid ${accent}44`, background: `${accent}12`, color: accent, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                        {tabName(k)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row-reverse", gap: 8 }}>
+                  <button type="button" className="btn-primary" data-unsaved-save autoFocus disabled={leaveSaving}
+                    onClick={async () => {
+                      setLeaveSaving(true);
+                      const ok = await saveSettings();
+                      setLeaveSaving(false);
+                      // Mislukt (bijv. geen salonnaam): blijven, de melding zegt wat er mis is.
+                      if (ok) finishLeave(target); else setLeaveAsk(null);
+                    }}
+                    style={{ flex: 1, borderRadius: 8, opacity: leaveSaving ? 0.6 : 1 }}>
+                    {leaveSaving ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Guardando…" : "Saving…") : (lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save")}
+                  </button>
+                  <button type="button" className="btn-ghost" data-unsaved-discard disabled={leaveSaving}
+                    onClick={() => { revertSettings(); finishLeave(target); }}
+                    style={{ flex: 1, borderRadius: 8 }}>
+                    {lang === "nl" ? "Niet opslaan" : lang === "es" ? "No guardar" : "Don't save"}
+                  </button>
+                </div>
+                <button type="button" data-unsaved-stay disabled={leaveSaving} onClick={() => setLeaveAsk(null)}
+                  style={{ marginTop: 10, background: "none", border: "none", color: c.textSub, fontSize: 12, cursor: "pointer", padding: "8px 12px", fontFamily: "'Jost',sans-serif", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  {lang === "nl" ? "Verder aanpassen" : lang === "es" ? "Seguir editando" : "Keep editing"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Mobile Bottom Nav zit nu ALS FLEX-SIBLING in de app-shell-kolom
             binnen <main> (zie vl-app-scroll) — niet meer fixed/geportald. */}

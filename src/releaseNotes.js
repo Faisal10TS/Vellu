@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026: wie in Instellingen iets wijzigt en weggaat zonder Opslaan
+    // krijgt de vraag "Wijzigingen opslaan?" (Opslaan / Niet opslaan / Verder
+    // aanpassen), met de tabbladen waarin iets is gewijzigd.
+    id: "2026-12-06d",
+    date: "2026-12-06",
+    title: { nl: "Nooit meer vergeten op te slaan", en: "Never forget to save again", es: "No vuelvas a olvidar guardar" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Iets gewijzigd in Instellingen en weggeklikt zonder Opslaan? Vellu vraagt nu eerst of je het wilt opslaan en laat zien in welk tabblad je iets hebt gewijzigd. Per ongeluk iets veranderd? Kies Niet opslaan.",
+          en: "Changed something in Settings and leaving without saving? Vellu now asks whether to save it first and shows which tab you changed something in. Changed something by accident? Choose Don't save.",
+          es: "¿Cambiaste algo en Ajustes y sales sin guardar? Vellu ahora te pregunta primero si quieres guardarlo y te muestra en qué pestaña cambiaste algo. ¿Lo cambiaste sin querer? Elige No guardar.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (TTNB): in de agenda van een teamlid op de telefoon stond geen
     // knop voor een nieuwe afspraak, alleen op het dashboard. En de eigenaar
     // kan nu zelf kiezen of het team eigen tijd mag blokkeren.
