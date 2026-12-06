@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (TT Bonaire): bij een teamlid stonden alle diensten door
+    // elkaar; nu per hoofdcategorie en categorie, zoals de dienstenlijst.
+    id: "2026-12-06l",
+    date: "2026-12-06",
+    title: { nl: "Diensten per categorie bij je team", en: "Team services by category", es: "Servicios del equipo por categoría" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Bij een teamlid (Instellingen > Team > Bewerken) staan de diensten nu per hoofdcategorie en categorie, net als in je dienstenlijst. Met Alle of Geen zet je een hele categorie in één tik aan of uit. Ook als je een nieuw teamlid toevoegt.",
+          en: "On a team member (Settings > Team > Edit) the services are now grouped by main category and category, just like your service list. All or None turns a whole category on or off in one tap. Also when you add a new team member.",
+          es: "En un miembro del equipo (Ajustes > Equipo > Editar) los servicios ahora aparecen por categoría principal y categoría, igual que en tu lista de servicios. Con Todos o Ninguno activas o desactivas una categoría entera de un toque. También al añadir un miembro nuevo.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (TT Bonaire): saloncomputer aangezet, maar het team kon nog
     // bij het dashboard. Slot gaat er nu vanzelf weer op.
     id: "2026-12-06k",

@@ -47,6 +47,7 @@ import { computeTax, linesFromSale, buildSnapshot, taxForSale, cfgFromSnapshot }
 import { periodPreset } from "./revenueReport.helpers.js";
 import { categoryTree, flattenTree, treeToRows, moveCatInTree, catNameOf } from "./categoryGroups.js";
 import PhotoCropEditor from "./PhotoCropEditor.jsx";
+import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import { cropImgStyle } from "./photoCrop.js";
 
 // Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
@@ -2541,7 +2542,7 @@ function CopyExtrasModal({ source, services, categories, lang, accent, cur, onCl
 // `accountType`: optioneel ("team" | "joint"); zonder prop leest hij het type
 // van het opgeslagen profiel. Alleen bij een teamaccount gaat er na het
 // toevoegen een uitnodiging per e-mail uit.
-function StaffAdder({ ownerId, services, lang, t, accent, onAdd, salonHours, accountType, isStarter = false }) {
+function StaffAdder({ ownerId, services, categories, categoryGroups, lang, t, accent, onAdd, salonHours, accountType, isStarter = false }) {
   const { colors: c } = useTheme();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -2659,19 +2660,10 @@ function StaffAdder({ ownerId, services, lang, t, accent, onAdd, salonHours, acc
       {services.length > 0 && (
         <div style={{ marginBottom: 8 }}>
           <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textMuted, marginBottom: 6 }}>{t.services}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {services.map(s => {
-              const isOn = selServices.includes(s.id);
-              return (
-                <div key={s.id} onClick={() => setSelServices(prev => isOn ? prev.filter(x => x !== s.id) : [...prev, s.id])}
-                  style={{ fontSize: 10, padding: "5px 10px", borderRadius: 8, cursor: "pointer", border: `1px solid ${isOn ? accent : c.inputBorder}`, background: isOn ? `${accent}18` : "transparent", color: isOn ? accent : c.textSub, transition: "all 0.2s" }}>
-                  {/* Zelfde taalkeuze als op de medewerkerkaart — anders stonden
-                      de aan te vinken diensten hier altijd in het Nederlands. */}
-                  {lang === "nl" ? (s.name_nl || s.name) : lang === "es" ? (s.name_es || s.name_en || s.name_nl || s.name) : (s.name_en || s.name_nl || s.name)}
-                </div>
-              );
-            })}
-          </div>
+          {/* Per (hoofd)categorie, zoals bij een bestaand teamlid (06-12-2026). */}
+          <ServicePickerByCategory services={services} categories={categories} groups={categoryGroups}
+            selected={selServices} onChange={fn => setSelServices(prev => fn(prev))}
+            lang={lang} c={c} accent={accent} isMobile={false} />
         </div>
       )}
       <div style={{ display: "flex", gap: 6 }}>
@@ -23861,17 +23853,10 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         {salonData.services.length > 0 && (
                           <div style={{ marginBottom: 14 }}>
                             <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textMuted, marginBottom: 6 }}>{t.services}</div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-                              {salonData.services.map(s => {
-                                const isOn = editStaffForm.service_ids.includes(s.id);
-                                return (<div key={s.id} onClick={() => setEditStaffForm(f => ({...f, service_ids: isOn ? f.service_ids.filter(x => x !== s.id) : [...f.service_ids, s.id]}))}
-                                  // Mobiel groeien de chips mee zodat elke rij de
-                                  // volle breedte vult — geen rafelige gaten meer
-                                  // achter een lange chip.
-                                  style={{ fontSize: 10, padding: "4px 10px", borderRadius: 8, cursor: "pointer", border: `1px solid ${isOn ? accent : c.inputBorder}`, background: isOn ? `${accent}18` : "transparent", color: isOn ? accent : c.textSub, transition: "all 0.2s", ...(isMobile ? { flex: "1 0 auto", textAlign: "center" } : {}) }}>
-                                  {lang === "nl" ? (s.name_nl || s.name) : lang === "es" ? (s.name_es || s.name_en || s.name_nl || s.name) : (s.name_en || s.name_nl || s.name)}</div>);
-                              })}
-                            </div>
+                            {/* Per (hoofd)categorie, zoals de dienstenlijst (06-12-2026). */}
+                            <ServicePickerByCategory services={salonData.services} categories={salonData.categories} groups={salonData.categoryGroups}
+                              selected={editStaffForm.service_ids} onChange={fn => setEditStaffForm(f => ({ ...f, service_ids: fn(f.service_ids || []) }))}
+                              lang={lang} c={c} accent={accent} isMobile={isMobile} />
                             <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4 }}>{lang === "nl" ? "Leeg = alle diensten" : lang === "es" ? "Vacío = todos los servicios" : "Empty = all services"}</div>
                           </div>
                         )}
@@ -23987,7 +23972,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                 {isStarter && (salonData.staff || []).length >= 3 ? (
                   <UpgradeCard feature={lang === "nl" ? "Meer dan 3 medewerkers" : lang === "es" ? "Más de 3 empleados" : "More than 3 staff members"} compact lang={lang} c={c} accent={accent} onUpgrade={goUpgrade} />
                 ) : (
-                <StaffAdder ownerId={salonData.owner_id} services={salonData.services} lang={lang} t={t} accent={accent} salonHours={salonData.business_hours} isStarter={isStarter} onAdd={(member) => {
+                <StaffAdder ownerId={salonData.owner_id} services={salonData.services} categories={salonData.categories} categoryGroups={salonData.categoryGroups} lang={lang} t={t} accent={accent} salonHours={salonData.business_hours} isStarter={isStarter} onAdd={(member) => {
                   update(d => { d.staff = [...(d.staff || []), member]; return d; });
                   // StaffAdder mailt in een teamsalon (Professional) meteen de
                   // uitnodiging; de knop op de kaart zegt dan "Opnieuw mailen"
