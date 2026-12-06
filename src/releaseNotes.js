@@ -14,6 +14,32 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (TTNB): in de agenda van een teamlid op de telefoon stond geen
+    // knop voor een nieuwe afspraak, alleen op het dashboard. En de eigenaar
+    // kan nu zelf kiezen of het team eigen tijd mag blokkeren.
+    id: "2026-12-06b",
+    date: "2026-12-06",
+    title: { nl: "Afspraak vanuit de agenda, blokkeren regelen", en: "Appointments from the calendar, control blocking", es: "Citas desde la agenda, controla los bloqueos" },
+    items: [
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "Op je telefoon staat in de Agenda nu een knop Afspraak. Je maakt een afspraak op de dag die je bekijkt, zonder eerst naar het dashboard te gaan.",
+          en: "On your phone, the Calendar now has an Appointment button. You add an appointment on the day you're looking at, without going back to the dashboard.",
+          es: "En tu teléfono, el Calendario ahora tiene un botón Cita. Agregas una cita en el día que estás viendo, sin volver al panel.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Kies of je team zelf tijd mag blokkeren. Zet in Instellingen > Team de schakelaar Zelf tijd blokkeren uit, dan blokkeer jij voor hen: tik op Blokkeer in je agenda en kies het teamlid bij Voor wie?",
+          en: "Choose whether your team can block their own time. Turn off Block their own time under Settings > Team, and you block for them: tap Block in your calendar and pick the team member under Who?",
+          es: "Elige si tu equipo puede bloquear su propio tiempo. Desactiva Bloquear su propio tiempo en Ajustes > Equipo y tú bloqueas por ellos: toca Bloquear en tu agenda y elige al miembro en ¿Quién?",
+        },
+      },
+    ],
+  },
+  {
     // 05-12-2026: "Facturen versturen" aan + "Omzet & prijzen" uit deed niets
     // (Tammy Taylor Bonaire): de medewerkersapp toonde "Facturen verstuurt de
     // salon". Nu verstuurt het teamlid de factuur en zet send-emails de

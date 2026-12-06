@@ -91,7 +91,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   // (catalogus) en send-emails (facturen); dit is de bijpassende UI.
   const canInvoice = salonProfile.staff_can_invoice !== false;
   const canEditServices = salonProfile.staff_can_edit_services !== false;
+  // Zelf tijd blokkeren (06-12-2026): de eigenaar kan het uitzetten en blokkeert
+  // dan zelf voor het teamlid. De database (RLS op staff_day_overrides) handhaaft
+  // het; dit is de bijpassende UI. Extra werkdagen vallen er niet onder.
+  const canBlock = salonProfile.staff_can_block !== false;
   const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+  const blockByOwnerText = L3("Tijd blokkeren doet de salon voor je.", "Your salon blocks time for you.", "El salón bloquea el tiempo por ti.");
   // "Vandaag" en "nu" op de klok van de SALON, niet op die van het toestel:
   // een medewerker van een Bonaire-salon met de telefoon nog op NL-tijd zag na
   // 20:00 de afspraken van morgen onder "Vandaag" (audit S1-24).
@@ -1448,6 +1453,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
   // Open the block modal to edit an existing time-block row.
   const openBlockEdit = (b) => {
+    // Blokkeren staat uit: een tik op een blokkade opent geen bewerkscherm.
+    if (!canBlock) { toast.show(blockByOwnerText, "info"); return; }
     setBlockEditId(b.id);
     // Rijen zonder tijden (hele-dag- of dienst-blokkades) openen in dag-modus
     // zodat opslaan er geen tijdvak aan vastplakt.
@@ -1918,8 +1925,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     if (!canEditServices && staffSettingsTab === "diensten") setStaffSettingsTab("werktijden");
   }, [canInvoice, canEditServices, view, staffSettingsTab]);
 
-  // Nieuwe afspraak: kop-knop op desktop en snelle-actie-tegel (restyle 16-09).
-  const openAddAppt = () => { setShowAddAppt(true); setAddApptDone(false); setAddApptForm({ service_id: "", variant_id: "", date: fmt(salonToday()), time: "", client_name: "", client_email: "", client_phone: "", client_birthday: "", notify_client: true, lang: salonLangOf(salonProfile) }); };
+  // Nieuwe afspraak: kop-knop op desktop, snelle-actie-tegel (restyle 16-09) en
+  // sinds 06-12-2026 ook in de agenda op de telefoon. Vanuit de agenda komt de
+  // gekozen dag mee (een dag in het verleden wordt vandaag); een klik-event als
+  // argument telt niet als datum.
+  const openAddAppt = (day) => { const today = fmt(salonToday()); setShowAddAppt(true); setAddApptDone(false); setAddApptForm({ service_id: "", variant_id: "", date: typeof day === "string" && day > today ? day : today, time: "", client_name: "", client_email: "", client_phone: "", client_birthday: "", notify_client: true, lang: salonLangOf(salonProfile) }); };
 
   const navItems = [
     ["dashboard", "dashboard", t.dashboard],
@@ -2567,9 +2577,25 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", width: isMobile ? "100%" : "auto" }}>
-                  {/* Telefoon: drie gelijke knoppen op één rij en daaronder de
+                  {/* Telefoon: gelijke knoppen in een raster (vier = 2x2) en daaronder de
                       periode-navigatie (restyle 16-09); desktop alles op één rij. */}
-                  <div data-agenda-tools style={{ display: isMobile ? "grid" : "flex", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, alignItems: "center", width: isMobile ? "100%" : "auto" }}>
+                  <div data-agenda-tools style={{ display: isMobile ? "grid" : "flex", gridTemplateColumns: (() => { const n = 2 + (canBlock ? 1 + ((services || []).length > 0 ? 1 : 0) : 0); return `repeat(${n === 4 ? 2 : n}, minmax(0, 1fr))`; })(), gap: 8, alignItems: "center", flexWrap: "wrap", width: isMobile ? "100%" : "auto" }}>
+                  {/* Telefoon: afspraak toevoegen kon alleen vanaf het dashboard
+                      (TTNB, 06-12-2026). Desktop heeft de knop al in de kop. Met
+                      vier knoppen wordt het een raster van 2x2. */}
+                  {isMobile && (
+                  <button
+                    type="button"
+                    data-agenda-add
+                    onClick={() => openAddAppt(calDate)}
+                    style={{ padding: "9px 6px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: `${accent}12`, color: accent, border: `1px solid ${accent}55`, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, fontFamily: "'Jost',sans-serif", width: "100%", whiteSpace: "nowrap" }}
+                    title={t.addAppointment.replace(/^\+\s*/, "")}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                    {lang === "nl" ? "Afspraak" : lang === "es" ? "Cita" : "Appointment"}
+                  </button>
+                  )}
+                  {canBlock && (
                   <button
                     onClick={() => {
                       setBlockEditId(null);
@@ -2582,9 +2608,10 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
                     {isMobile ? (lang === "nl" ? "Blokkeer" : lang === "es" ? "Bloquear" : "Block") : (lang === "nl" ? "Blokkeer tijd" : lang === "es" ? "Bloquear hora" : "Block time")}
                   </button>
+                  )}
                   {/* Eigen ingang voor "die dag doe ik geen <behandeling>" —
                       zelfde modal, maar in de behandeling-variant. */}
-                  {(services || []).length > 0 && (
+                  {canBlock && (services || []).length > 0 && (
                   <button
                     onClick={() => {
                       setBlockEditId(null);
@@ -2609,6 +2636,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     {isMobile ? (lang === "nl" ? "Extra dag" : lang === "es" ? "Día extra" : "Extra day") : (lang === "nl" ? "Extra werkdag" : lang === "es" ? "Día de trabajo extra" : "Extra workday")}
                   </button>
+                  {!canBlock && (
+                    <div data-block-by-owner style={{ gridColumn: "1 / -1", fontSize: 11, color: c.textMuted, lineHeight: 1.4, ...(isMobile ? {} : { maxWidth: 220 }) }}>{blockByOwnerText}</div>
+                  )}
                   </div>
                   <div data-agenda-nav style={{ display: "flex", gap: 8, alignItems: "center", width: isMobile ? "100%" : "auto" }}>
                   {staffWeekOffset !== 0 && (
@@ -2885,6 +2915,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           {b.reason || (lang === "nl" ? "Geen reden opgegeven" : lang === "es" ? "Sin motivo indicado" : "No reason given")}
                         </div>
                       </div>
+                      {canBlock && (
                       <div style={{ display: "flex", gap: 6 }}>
                         <button className="btn-ghost" onClick={() => openBlockEdit(b)}
                           style={{ fontSize: 10, padding: "8px 12px", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 600, color: accent, borderColor: `${accent}55` }}>
@@ -2895,6 +2926,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           {lang === "nl" ? "Deblokkeer" : lang === "es" ? "Desbloquear" : "Unblock"}
                         </button>
                       </div>
+                      )}
                     </div>
                   );
                 })}

@@ -7385,6 +7385,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           staff_view_client_contact: data.staff_view_client_contact !== false,
           staff_can_invoice: data.staff_can_invoice !== false,
           staff_can_edit_services: data.staff_can_edit_services !== false,
+          staff_can_block: data.staff_can_block !== false,
           min_advance_hours: data.min_advance_hours || 0,
           cancel_deadline_hours: data.cancel_deadline_hours || 0,
           max_advance_days: data.max_advance_days || 60,
@@ -22437,6 +22438,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       { key: "staff_view_client_contact", label: lang === "nl" ? "Klantgegevens (e-mail, telefoon, notities)" : lang === "es" ? "Datos de clientes (correo, teléfono, notas)" : "Client details (email, phone, notes)", sub: lang === "nl" ? "Namen en de agenda blijven altijd zichtbaar — geldt ook voor hun e-mails" : lang === "es" ? "Los nombres y la agenda siguen visibles — también en sus correos" : "Names and the agenda always stay visible — applies to their emails too" },
                       { key: "staff_can_invoice", label: lang === "nl" ? "Facturen versturen" : lang === "es" ? "Enviar facturas" : "Send invoices", sub: lang === "nl" ? "Uit = jij factureert alles zelf (voor personeel in loondienst)" : lang === "es" ? "Desactivado = tú facturas todo (para personal asalariado)" : "Off = you invoice everything yourself (for salaried staff)" },
                       { key: "staff_can_edit_services", label: lang === "nl" ? "Diensten & prijzen bewerken" : lang === "es" ? "Editar servicios y precios" : "Edit services & prices", sub: lang === "nl" ? "Uit = alleen jij past de prijslijst aan" : lang === "es" ? "Desactivado = solo tú cambias la lista de precios" : "Off = only you change the price list" },
+                      // Zelf tijd blokkeren (06-12-2026). Uit = de eigenaar blokkeert
+                      // voor het teamlid via Blokkeer + "Voor wie?". RLS handhaaft het.
+                      { key: "staff_can_block", label: lang === "nl" ? "Zelf tijd blokkeren" : lang === "es" ? "Bloquear su propio tiempo" : "Block their own time", sub: lang === "nl" ? "Uit = jij blokkeert voor hen: Blokkeer in je agenda, dan bij Voor wie? het teamlid kiezen" : lang === "es" ? "Desactivado = tú bloqueas por ellos: Bloquear en tu agenda y elige al miembro en ¿Quién?" : "Off = you block for them: Block in your calendar, then pick the team member under Who?" },
                     ].map(row => (
                       <div key={row.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0", borderTop: `1px solid ${c.border}` }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
