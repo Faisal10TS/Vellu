@@ -3792,12 +3792,19 @@ function NavIcon({ name, size = 18, color = "currentColor" }) {
 // de database bewaart de sleutel als tekst (onbekend = automatisch).
 const SERVICE_ICON_PATHS = {
   scissors: <><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></>,
-  comb: <><rect x="3" y="6" width="18" height="4.5" rx="1.2"/><path d="M5 10.5V17M8 10.5V18M11 10.5V17M14 10.5V18M17 10.5V17M20 10.5V15"/></>,
+  // Kam schuin (Faisal 06-12, naar een voorbeeld; eigen tekening): volle rug
+  // met een spits begin, veel dunne tanden. Horizontaal getekend en 45 graden
+  // gedraaid.
+  comb: <g transform="rotate(45 12 12)"><path fill="currentColor" stroke="none" d="M.6 12.2c.6-3.4 3-5.4 6.2-5.4h15.4c.9 0 1.6.7 1.6 1.6v3.8H.6z"/><path strokeWidth={1.3} d="M4.2 12v4.6M6.5 12v5M8.8 12v5M11.1 12v5M13.4 12v5M15.7 12v5M18 12v5M20.3 12v5M22.6 12v3.8"/></g>,
   dryer: <><circle cx="9" cy="9" r="6"/><circle cx="9" cy="9" r="2"/><path d="M15 6.5h5.5v5H15"/><path d="M8 15l-1.2 6h3L11 15"/></>,
-  // Snor gevuld: met alleen een omtrek bleef er een wit gat in het midden.
-  beard: <path fill="currentColor" d="M12 13c-1.5-2-4-3.5-6.5-2.5C3.8 11.2 3 13 2 13c1 2.5 3.5 4 6 3.2 1.8-.6 3-2 4-3.2zm0 0c1.5-2 4-3.5 6.5-2.5C20.2 11.2 21 13 22 13c-1 2.5-3.5 4-6 3.2-1.8-.6-3-2-4-3.2z"/>,
-  // Scheermes (veiligheidsscheermes): kop, hals, steel.
-  shave: <><rect x="6" y="3" width="12" height="4.5" rx="1"/><path d="M12 7.5v3"/><path d="M12 10.5a1.2 1.2 0 011.2 1.2v8.1a1.2 1.2 0 01-2.4 0v-8.1a1.2 1.2 0 011.2-1.2z"/></>,
+  // Krulsnor, gevuld (Faisal 06-12, naar een voorbeeld; eigen tekening). De
+  // rechterhelft gespiegeld voor links; beide lopen iets over het midden, zodat
+  // er geen naad is. stroke="none": de vorm is al op dikte, anders sluiten de
+  // krullen dicht.
+  beard: <><path fill="currentColor" stroke="none" d="M11.6 10.8C12.9 8.6 15.6 7.6 17.6 8.4c1.7.7 2.2 2.4 2.8 3.2.5.7 1.5.5 1.6-.6.1-1-.5-1.8-1.4-1.6 1.8-1 3.4.4 3.2 2.3-.2 2.3-2.2 3.4-4.4 3.1-1.8-.2-3 .9-5.2.8-1.2-.1-2-.8-2.6-1.6z"/><path fill="currentColor" stroke="none" transform="matrix(-1 0 0 1 24 0)" d="M11.6 10.8C12.9 8.6 15.6 7.6 17.6 8.4c1.7.7 2.2 2.4 2.8 3.2.5.7 1.5.5 1.6-.6.1-1-.5-1.8-1.4-1.6 1.8-1 3.4.4 3.2 2.3-.2 2.3-2.2 3.4-4.4 3.1-1.8-.2-3 .9-5.2.8-1.2-.1-2-.8-2.6-1.6z"/></>,
+  // Scheermes en scheerkwast met schuim (Faisal 06-12, naar een voorbeeld;
+  // eigen tekening).
+  shave: <><rect x="1.8" y="2.4" width="8.4" height="3.4" rx="1.3"/><path d="M4.6 5.8l.8 1.8h1.2l.8-1.8"/><rect x="4.8" y="7.6" width="2.4" height="14.4" rx="1.2"/><path d="M13 8.4c-.2-1.9 1.3-3.2 3.1-2.9 1-1.4 2.9-2 5-1.6-.9.5-1.4 1.1-1.3 1.8 1.4.2 2.4 1.3 2.4 2.7"/><path d="M12.8 8.4h9.4l-1.9 7.4h-5.6z"/><rect x="14.2" y="15.8" width="6.6" height="6.2" rx=".8"/></>,
   // Nagellakflesje: brede romp, korte hals, smalle dop (het oude smalle
   // flesje las verkeerd).
   polish: <><rect x="10" y="2" width="4" height="7" rx="1"/><path d="M9 9h6v2.5H9z"/><rect x="5" y="11.5" width="14" height="10.5" rx="2.5"/><path d="M8.5 15v3.5"/></>,
@@ -3832,7 +3839,10 @@ const SERVICE_ICON_PATHS = {
   </>,
   lashes: <><path d="M3 10c2.5 3.5 5.5 5 9 5s6.5-1.5 9-5"/><path d="M6 13.2l-1.4 2.4M9 14.6l-.7 2.7M12 15v2.8M15 14.6l.7 2.7M18 13.2l1.4 2.4"/></>,
   brows: <><path d="M3 9c3-3.5 7-4.5 11-3.5 2.6.6 5 2 7 4"/><path d="M5 16s2.5-3 7-3 7 3 7 3-2.5 3-7 3-7-3-7-3z"/><circle cx="12" cy="16" r="1.3"/></>,
-  makeup: <><rect x="8" y="13" width="8" height="9" rx="1"/><rect x="9" y="10" width="6" height="3"/><path d="M9.5 10V5.5L14.5 3v7"/></>,
+  // Lippenstift: hoge punt met gebogen afschuining, kraag, slanke koker met
+  // één glanslijn (Faisal 06-12: naar een voorbeeld, eigen tekening; een
+  // glansstip erbij las op 18px als een uitroepteken).
+  makeup: <><path d="M9.5 8.5V2.9c0-.8.8-1.3 1.5-1 1.6.7 2.9 1.8 3.5 3.3v3.3"/><path d="M9.6 3.4c.4 2.1 2.2 3.4 4.8 3.5"/><rect x="9" y="8.5" width="6" height="2.8" rx=".5"/><rect x="8" y="11.3" width="8" height="11.2" rx="1"/><path d="M13.4 15v4.5"/></>,
   brush: <><path d="M3 21c0-3.5 1.5-6.5 4.5-8l3.5 3.5C9.5 19.5 6.5 21 3 21z"/><path d="M7.5 13l2-2 3.5 3.5-2 2"/><path d="M11.5 11L20 2.5 21.5 4 13 12.5"/></>,
   skincare: <><path d="M12 2.5s6.5 7 6.5 11.5a6.5 6.5 0 01-13 0C5.5 9.5 12 2.5 12 2.5z"/><path d="M9 14.5a3 3 0 002.5 3"/></>,
   spa: <><path d="M12 4c2 2 3 4.5 3 7.5S14 17 12 19c-2-2-3-4.5-3-7.5S10 6 12 4z"/><path d="M12 19c-3.5 0-7-2-8.5-6 2.2-.3 4.2.2 5.8 1.3M12 19c3.5 0 7-2 8.5-6-2.2-.3-4.2.2-5.8 1.3"/><path d="M5 21.5h14"/></>,

@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026: vier dienst-iconen opnieuw getekend naar voorbeelden (eigen
+    // tekeningen): kam, krulsnor, scheermes + kwast, lippenstift.
+    id: "2026-12-06r",
+    date: "2026-12-06",
+    title: { nl: "Nieuwe iconen voor diensten", en: "New service icons", es: "Nuevos iconos de servicios" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Vier dienst-iconen zijn opnieuw getekend: Styling (een kam), Baard (een krulsnor), Scheren (scheermes en kwast) en Make-up (een lippenstift). Je kiest een icoon bij een dienst onder Foto/icoon; het staat ook op je boekingspagina zolang de dienst geen foto heeft.",
+          en: "Four service icons have been redrawn: Styling (a comb), Beard (a handlebar moustache), Shave (razor and brush) and Make-up (a lipstick). You pick an icon for a service under Photo/icon; it also shows on your booking page as long as the service has no photo.",
+          es: "Se han redibujado cuatro iconos de servicios: Peinado (un peine), Barba (un bigote), Afeitado (maquinilla y brocha) y Maquillaje (un pintalabios). Eliges un icono para un servicio en Foto/icono; también aparece en tu página de reservas mientras el servicio no tenga foto.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026: de meldingen aan de salon (nieuwe boeking, annulering door de
     // klant, wachtlijst, vervallen reservering) hadden nog de oude opmaak.
     id: "2026-12-06q",
