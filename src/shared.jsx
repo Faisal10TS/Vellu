@@ -3838,7 +3838,11 @@ const SERVICE_ICON_PATHS = {
     <path d="M18.1 13.1l3-3 1.8 1.8-3 3zM17 16l2-2"/><path fill="currentColor" stroke="none" d="M16 14.9l2.1 2.1-3.5 1.4z"/>
   </>,
   lashes: <><path d="M3 10c2.5 3.5 5.5 5 9 5s6.5-1.5 9-5"/><path d="M6 13.2l-1.4 2.4M9 14.6l-.7 2.7M12 15v2.8M15 14.6l.7 2.7M18 13.2l1.4 2.4"/></>,
-  brows: <><path d="M3 9c3-3.5 7-4.5 11-3.5 2.6.6 5 2 7 4"/><path d="M5 16s2.5-3 7-3 7 3 7 3-2.5 3-7 3-7-3-7-3z"/><circle cx="12" cy="16" r="1.3"/></>,
+  // Gevulde wenkbrauw (dik begin links, boog, dunne staart) boven het open oog
+  // van het oude icoon (Faisal 06-12: wenkbrauw "filled in", oog houden; eigen
+  // tekening). stroke="none": de vorm is al op dikte getekend, anders wordt de
+  // staart stomp.
+  brows: <><path fill="currentColor" stroke="none" d="M3.4 10.4C3 9.6 2.9 8.2 3.6 7.6 7.4 5.6 11.5 4 15 4c2.8 0 5.1 1.6 6.6 4.6-1.8-1.3-4-1.9-6.4-1.7-3.8.3-8 1.9-11.8 3.5z"/><path d="M5 16s2.5-3 7-3 7 3 7 3-2.5 3-7 3-7-3-7-3z"/><circle cx="12" cy="16" r="1.3"/></>,
   // Lippenstift: hoge punt met gebogen afschuining, kraag, slanke koker met
   // één glanslijn (Faisal 06-12: naar een voorbeeld, eigen tekening; een
   // glansstip erbij las op 18px als een uitroepteken).

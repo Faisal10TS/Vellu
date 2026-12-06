@@ -89,15 +89,48 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const showContact = salonProfile.staff_view_client_contact !== false;
   // Mag deze medewerker factureren / de prijslijst bewerken? Uit = de eigenaar
   // doet dat zelf (personeel in loondienst). Server-side afgedwongen via RLS
-  // (catalogus) en send-emails (facturen); dit is de bijpassende UI.
-  const canInvoice = salonProfile.staff_can_invoice !== false;
+  // (catalogus) en send-emails (facturen); sinds 06-12-2026 ook in de database
+  // (factuurgegevens, factuurnummer). Verse stand: zie checkStaffRightsLive.
+  const [invoicingAllowedLive, setInvoicingAllowedLive] = useState(null);
+  const canInvoice = invoicingAllowedLive ?? (salonProfile.staff_can_invoice !== false);
   const canEditServices = salonProfile.staff_can_edit_services !== false;
   // Zelf tijd blokkeren (06-12-2026): de eigenaar kan het uitzetten en blokkeert
   // dan zelf voor het teamlid. De database (RLS op staff_day_overrides) handhaaft
   // het; dit is de bijpassende UI. Extra werkdagen vallen er niet onder.
-  const canBlock = salonProfile.staff_can_block !== false;
+  // Eigen werktijden instellen (06-12-2026): uit = de eigenaar stelt haar
+  // werktijden en extra werkdagen in. De database handhaaft het (guard op
+  // staff_members, RLS op staff_day_overrides).
+  // Het salonprofiel is van het laatste auth-event; zet de eigenaar een
+  // schakelaar om terwijl deze tab openstaat, dan vragen we de actuele stand
+  // aan de database (bij een geweigerde wijziging en bij het openen van
+  // Werktijden). null = geen verse stand, dan geldt het profiel. Een nieuw
+  // profiel (auth-event, ook de token-verversing) wist de verse stand weer,
+  // zodat het slot ook weer open kan.
+  const [blockAllowedLive, setBlockAllowedLive] = useState(null);
+  const [hoursAllowedLive, setHoursAllowedLive] = useState(null);
+  useEffect(() => { setBlockAllowedLive(null); setHoursAllowedLive(null); setInvoicingAllowedLive(null); }, [salonProfile]);
+  const canBlock = blockAllowedLive ?? (salonProfile.staff_can_block !== false);
+  const canSetHours = hoursAllowedLive ?? (salonProfile.staff_can_set_hours !== false);
+  // Vraagt de schakelaars op bij de database. Kan dat niet (geen netwerk,
+  // of de functie bestaat nog niet), dan blijft alles zoals het was.
+  const checkStaffRightsLive = async () => {
+    const [blk, hrs, inv] = await Promise.all([
+      supabase.rpc("staff_block_allowed", { p_owner: salonProfile.id }),
+      supabase.rpc("staff_hours_allowed", { p_owner: salonProfile.id }),
+      supabase.rpc("staff_invoicing_allowed", { p_owner: salonProfile.id }),
+    ]);
+    if (!blk.error && typeof blk.data === "boolean") setBlockAllowedLive(blk.data);
+    if (!hrs.error && typeof hrs.data === "boolean") setHoursAllowedLive(hrs.data);
+    if (!inv.error && typeof inv.data === "boolean") setInvoicingAllowedLive(inv.data);
+  };
   const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
   const blockByOwnerText = L3("Tijd blokkeren doet de salon voor je.", "Your salon blocks time for you.", "El salón bloquea el tiempo por ti.");
+  const hoursByOwnerText = L3("Je werktijden en extra werkdagen stelt de salon voor je in.", "Your salon sets your working hours and extra workdays.", "El salón fija tu horario y tus días extra.");
+  const salonManagesText = L3("Dit regelt de salon. Vraag het aan de eigenaar.", "Your salon manages this. Ask the owner.", "Esto lo gestiona el salón. Pregúntaselo al propietario.");
+  // Blokkade die ze zelf maakte (created_by). Staat werktijden instellen uit,
+  // dan mag ze alleen die wijzigen of weghalen; die van de salon (en oude
+  // rijen zonder created_by) niet, anders wordt die tijd weer boekbaar.
+  const ownBlock = (b) => canSetHours || (!!b?.created_by && b.created_by === staffMember.user_id);
   // "Vandaag" en "nu" op de klok van de SALON, niet op die van het toestel:
   // een medewerker van een Bonaire-salon met de telefoon nog op NL-tijd zag na
   // 20:00 de afspraken van morgen onder "Vandaag" (audit S1-24).
@@ -933,8 +966,30 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     if (!/^(no_fee_due|no_client_email|fee_email_off)$/.test(code)) console.error("fee_request mail mislukt:", code || res?.error);
     return false;
   };
+  // Werktijden zoals ze nu in de database staan. Zet de eigenaar ze (Team >
+  // Bewerk), dan kende deze tab ze nog niet: bij het openen van het tabblad
+  // Werktijden lezen we haar eigen rij opnieuw.
+  // force: ook een formulier met niet-opgeslagen wijzigingen vervangen (alleen
+  // als ze haar werktijden niet meer mag instellen; dan telt dat formulier niet).
+  const refreshMyHours = async (force = false) => {
+    const before = JSON.stringify(myStaff.working_hours || {});
+    const { data } = await supabase.from("staff_members").select("working_hours").eq("id", staffMember.id).maybeSingle();
+    if (data && data.working_hours) {
+      setMyStaff(s => ({ ...s, working_hours: data.working_hours }));
+      // Begon ze intussen iets aan te passen, dan laten we dat staan.
+      setWhForm(cur => force || JSON.stringify(cur || {}) === before ? data.working_hours : cur);
+    }
+  };
   const saveWorkingHours = async () => {
+    if (!canSetHours) { toast.show(salonManagesText, "error"); return; }
     const { error } = await supabase.from("staff_members").update({ working_hours: whForm }).eq("id", staffMember.id).eq("owner_id", salonProfile.id);
+    if (error && error.code === "42501") {
+      // Alleen werktijden gaan mee, dus 42501 = de salon stelt ze in.
+      setHoursAllowedLive(false);
+      toast.show(salonManagesText, "error");
+      refreshMyHours(true);
+      return;
+    }
     if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
     setMyStaff(s => ({...s, working_hours: whForm}));
     setSaved(true); setTimeout(() => setSaved(false), 2000);
@@ -953,6 +1008,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       invoice_prefix: effectivePrefix(invoiceForm.invoice_prefix),
     };
     const { error } = await supabase.from("staff_members").update(fields).eq("id", staffMember.id).eq("owner_id", salonProfile.id);
+    // 42501: factureren staat intussen uit; de verse stand haalt dit tabblad weg.
+    if (error?.code === "42501") { toast.show(salonManagesText, "error"); checkStaffRightsLive(); return; }
     if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
     setMyStaff(s => ({ ...s, ...fields }));
     setInvoiceForm(f => ({ ...f, invoice_prefix: fields.invoice_prefix }));
@@ -974,7 +1031,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const invoiceViewOf = (f) => [...INVOICE_TEXT_KEYS.map(k => String(f[k] || "")), effectivePrefix(f.invoice_prefix)].join("\n");
   const inStaffSettings = view === "instellingen";
   const staffDirtyTabs = !inStaffSettings ? [] : [
-    ...(hoursViewOf(whForm) !== hoursViewOf(myStaff.working_hours) ? ["werktijden"] : []),
+    // Stelt de salon haar werktijden in, dan valt er niets op te slaan.
+    ...(canSetHours && hoursViewOf(whForm) !== hoursViewOf(myStaff.working_hours) ? ["werktijden"] : []),
     ...(canInvoice && invoiceViewOf(invoiceForm) !== invoiceViewOf(myStaff) ? ["facturatie"] : []),
   ];
   const staffSettingsDirty = staffDirtyTabs.length > 0;
@@ -1230,6 +1288,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         const { data: rpcNum, error: numErr } = await supabase.rpc("next_staff_invoice_number", {
           p_staff: staffMember.id,
         });
+        // 42501: de eigenaar zette "Facturen versturen" uit; de salon factureert.
+        if (numErr?.code === "42501") { toast.show(salonManagesText, "error"); checkStaffRightsLive(); return; }
         if (numErr || !rpcNum) {
           // Zonder gegarandeerd uniek nummer gaat er geen factuur uit.
           console.error("factuurnummer ophalen mislukt:", numErr);
@@ -1546,6 +1606,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const openBlockEdit = (b) => {
     // Blokkeren staat uit: een tik op een blokkade opent geen bewerkscherm.
     if (!canBlock) { toast.show(blockByOwnerText, "info"); return; }
+    // Werktijden alleen door de eigenaar: een blokkade van de salon blijft staan.
+    if (!ownBlock(b)) { toast.show(salonManagesText, "info"); return; }
     setBlockEditId(b.id);
     // Rijen zonder tijden (hele-dag- of dienst-blokkades) openen in dag-modus
     // zodat opslaan er geen tijdvak aan vastplakt.
@@ -1577,7 +1639,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         // Dag-modus (rij zonder tijden) mag bij bewerken geen tijdvak krijgen.
         const { data: updated, error } = await supabase.from("staff_day_overrides")
           .update({ date: blockForm.from, block_time_start: blockForm.mode === "time" ? blockForm.time_start : null, block_time_end: blockForm.mode === "time" ? blockForm.time_end : null, reason, service_id: blockForm.variant === "service" ? (blockForm.service_id || null) : null, weekday: repeatWeekday })
-          .eq("id", blockEditId).eq("staff_id", staffMember.id).select("*").single();
+          .eq("id", blockEditId).eq("staff_id", staffMember.id).select("*").maybeSingle();
+        // 0 rijen (RLS) of 42501: de salon regelt deze blokkade.
+        // Rij opnieuw lezen: maakte de eigenaar hem intussen van de salon, dan
+        // verdwijnen Bewerk/Deblokkeer; was hij weg, dan verdwijnt hij hier ook.
+        if ((!error && !updated) || error?.code === "42501") { const id = blockEditId; setBlockModalOpen(false); setBlockEditId(null); await refreshBlockRow(id); toast.show(salonManagesText, "error"); checkStaffRightsLive(); return; }
         if (error || !updated) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
         setStaffBlocks(prev => prev.map(x => x.id === blockEditId ? updated : x));
         setBlockModalOpen(false);
@@ -1620,6 +1686,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         }
       }
       const { data, error } = await supabase.from("staff_day_overrides").insert(rows).select("*");
+      if (error?.code === "42501") { setBlockModalOpen(false); toast.show(salonManagesText, "error"); checkStaffRightsLive(); return; }
       if (error) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
       setStaffBlocks(prev => [...prev, ...(data || [])]);
       setBlockModalOpen(false);
@@ -1631,14 +1698,30 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     }
   };
 
+  // Bestaat deze rij nog (en mag ze hem lezen)? Na een delete met 0 rijen:
+  // ja = de database weigerde het, nee = hij was al weg.
+  const overrideStillThere = async (id) => {
+    const { data } = await supabase.from("staff_day_overrides").select("id").eq("id", id).maybeSingle();
+    return !!data;
+  };
+  // Na een geweigerde blokkade-wijziging: haal de rij opnieuw op en zet hem
+  // terug zoals hij nu is (of haal hem weg als hij al weg is). Geeft de rij of null.
+  const refreshBlockRow = async (id) => {
+    const { data } = await supabase.from("staff_day_overrides").select("*").eq("id", id).maybeSingle();
+    setStaffBlocks(prev => data ? prev.map(x => x.id === id ? data : x) : prev.filter(x => x.id !== id));
+    return data || null;
+  };
   const removeStaffBlock = async (id) => {
     const rij = staffBlocks.find(x => x.id === id);
     const weekly = rij && rij.weekday != null;
     if (!await showConfirm(weekly
       ? (lang === "nl" ? "Dit is een wekelijkse blokkade — verwijderen stopt hem voor álle komende weken. Doorgaan?" : lang === "es" ? "Este bloqueo es semanal — al quitarlo desaparece para todas las semanas. ¿Continuar?" : "This is a weekly block — removing it stops it for all future weeks. Continue?")
       : (lang === "nl" ? "Blokkade verwijderen?" : lang === "es" ? "¿Quitar el bloqueo?" : "Remove block?"))) return false;
-    const { error } = await supabase.from("staff_day_overrides").delete().eq("id", id);
+    // .select("id"): RLS die het weghalen weigert geeft 0 rijen en geen fout.
+    const { data: gone, error } = await supabase.from("staff_day_overrides").delete().eq("id", id).select("id");
     if (error) { toast.show(lang === "nl" ? "Verwijderen mislukt" : lang === "es" ? "Error al eliminar" : "Delete failed", "error"); return false; }
+    // 0 rijen: al weg (de salon haalde hem weg) of de salon regelt hem.
+    if ((!gone || gone.length === 0) && await refreshBlockRow(id)) { setBlockModalOpen(false); setBlockEditId(null); toast.show(salonManagesText, "error"); checkStaffRightsLive(); return false; }
     setStaffBlocks(prev => prev.filter(b => b.id !== id));
     toast.show(lang === "nl" ? "Blokkade verwijderd" : lang === "es" ? "Bloqueo eliminado" : "Block removed");
     return true;
@@ -1648,6 +1731,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   // bookable by clients for this stylist's services, independent of the
   // weekly schedule and of any teammate's exception on the same date.
   const saveStaffException = async () => {
+    if (!canSetHours) { setExcModalOpen(false); toast.show(salonManagesText, "error"); return; }
     if (!excForm.date) return;
     if (!(excForm.close > excForm.open)) {
       toast.show(lang === "nl" ? "Eindtijd moet ná starttijd zijn" : lang === "es" ? "La hora de fin debe ser posterior a la hora de inicio" : "End time must be after start time", "error");
@@ -1660,6 +1744,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         kind: "exception", block_time_start: excForm.open, block_time_end: excForm.close,
         reason: staffMember.name || null,
       }).select("*").single();
+      if (error?.code === "42501") { setHoursAllowedLive(false); checkStaffRightsLive(); setExcModalOpen(false); toast.show(salonManagesText, "error"); return; }
       if (error || !data) { toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error"); return; }
       setStaffExceptions(prev => [...prev, data]);
       setExcModalOpen(false);
@@ -1670,9 +1755,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   };
 
   const removeStaffException = async (id) => {
+    if (!canSetHours) { toast.show(salonManagesText, "error"); return; }
     if (!await showConfirm(lang === "nl" ? "Extra werkdag verwijderen?" : lang === "es" ? "¿Quitar el día de trabajo extra?" : "Remove extra workday?")) return;
-    const { error } = await supabase.from("staff_day_overrides").delete().eq("id", id);
+    const { data: gone, error } = await supabase.from("staff_day_overrides").delete().eq("id", id).select("id");
     if (error) { toast.show(lang === "nl" ? "Verwijderen mislukt" : lang === "es" ? "Error al eliminar" : "Delete failed", "error"); return; }
+    if ((!gone || gone.length === 0) && await overrideStillThere(id)) { setHoursAllowedLive(false); checkStaffRightsLive(); toast.show(salonManagesText, "error"); return; }
     setStaffExceptions(prev => prev.filter(b => b.id !== id));
     toast.show(lang === "nl" ? "Extra werkdag verwijderd" : lang === "es" ? "Día de trabajo extra eliminado" : "Extra workday removed");
   };
@@ -2015,6 +2102,24 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     if (!canInvoice && staffSettingsTab === "facturatie") setStaffSettingsTab("werktijden");
     if (!canEditServices && staffSettingsTab === "diensten") setStaffSettingsTab("werktijden");
   }, [canInvoice, canEditServices, view, staffSettingsTab]);
+
+  // Tabblad Werktijden open: de actuele stand van de schakelaars en haar
+  // werktijden opnieuw lezen, zodat ze ziet wat de eigenaar instelde. Een
+  // aanpassing die ze nog niet opsloeg laten we staan, behalve als ze haar
+  // werktijden niet meer mag instellen (dan toont de kaart alleen de database).
+  // Facturen en Facturatie vragen de stand ook op ("Facturen versturen").
+  useEffect(() => {
+    const opent = view === "facturen" || (view === "instellingen" && (staffSettingsTab === "werktijden" || staffSettingsTab === "facturatie"));
+    if (!opent) return;
+    checkStaffRightsLive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, staffSettingsTab]);
+  useEffect(() => {
+    if (view !== "instellingen" || staffSettingsTab !== "werktijden") return;
+    if (canSetHours && JSON.stringify(whForm || {}) !== JSON.stringify(myStaff.working_hours || {})) return;
+    refreshMyHours(!canSetHours);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, staffSettingsTab, canSetHours]);
 
   // Nieuwe afspraak: kop-knop op desktop, snelle-actie-tegel (restyle 16-09) en
   // sinds 06-12-2026 ook in de agenda op de telefoon. Vanuit de agenda komt de
@@ -2670,7 +2775,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", width: isMobile ? "100%" : "auto" }}>
                   {/* Telefoon: gelijke knoppen in een raster (vier = 2x2) en daaronder de
                       periode-navigatie (restyle 16-09); desktop alles op één rij. */}
-                  <div data-agenda-tools style={{ display: isMobile ? "grid" : "flex", gridTemplateColumns: (() => { const n = 2 + (canBlock ? 1 + ((services || []).length > 0 ? 1 : 0) : 0); return `repeat(${n === 4 ? 2 : n}, minmax(0, 1fr))`; })(), gap: 8, alignItems: "center", flexWrap: "wrap", width: isMobile ? "100%" : "auto" }}>
+                  <div data-agenda-tools style={{ display: isMobile ? "grid" : "flex", gridTemplateColumns: (() => { const n = (isMobile ? 1 : 0) + (canSetHours ? 1 : 0) + (canBlock ? 1 + ((services || []).length > 0 ? 1 : 0) : 0); return `repeat(${n === 4 ? 2 : n}, minmax(0, 1fr))`; })(), gap: 8, alignItems: "center", flexWrap: "wrap", width: isMobile ? "100%" : "auto" }}>
                   {/* Telefoon: afspraak toevoegen kon alleen vanaf het dashboard
                       (TTNB, 06-12-2026). Desktop heeft de knop al in de kop. Met
                       vier knoppen wordt het een raster van 2x2. */}
@@ -2716,6 +2821,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     {isMobile ? (lang === "nl" ? "Behandeling" : lang === "es" ? "Tratamiento" : "Treatment") : (lang === "nl" ? "Blokkeer behandeling" : lang === "es" ? "Bloquear tratamiento" : "Block treatment")}
                   </button>
                   )}
+                  {/* Extra werkdag: alleen als ze haar eigen werktijden instelt
+                      (staff_can_set_hours); anders doet de eigenaar het. */}
+                  {canSetHours && (
                   <button
                     onClick={() => {
                       setExcForm({ date: calDate || todayFmt, open: "09:00", close: "17:00" });
@@ -2727,8 +2835,13 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     {isMobile ? (lang === "nl" ? "Extra dag" : lang === "es" ? "Día extra" : "Extra day") : (lang === "nl" ? "Extra werkdag" : lang === "es" ? "Día de trabajo extra" : "Extra workday")}
                   </button>
-                  {!canBlock && (
-                    <div data-block-by-owner style={{ gridColumn: "1 / -1", fontSize: 11, color: c.textMuted, lineHeight: 1.4, ...(isMobile ? {} : { maxWidth: 220 }) }}>{blockByOwnerText}</div>
+                  )}
+                  {(!canBlock || !canSetHours) && (
+                    <div data-block-by-owner={!canBlock ? "" : undefined} data-hours-by-owner={!canSetHours ? "" : undefined} style={{ gridColumn: "1 / -1", fontSize: 11, color: c.textMuted, lineHeight: 1.4, ...(isMobile ? {} : { maxWidth: 220 }) }}>
+                      {!canBlock && !canSetHours
+                        ? L3("Tijd blokkeren en je werktijden regelt de salon voor je.", "Your salon blocks time and sets your working hours for you.", "El salón bloquea el tiempo y fija tu horario por ti.")
+                        : !canBlock ? blockByOwnerText : hoursByOwnerText}
+                    </div>
                   )}
                   </div>
                   <div data-agenda-nav style={{ display: "flex", gap: 8, alignItems: "center", width: isMobile ? "100%" : "auto" }}>
@@ -2784,7 +2897,10 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 const dates = Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return fmt(d); });
                 // Wiens week: zonder teamzicht altijd de eigen; anders volgt hij de chip (null = iedereen).
                 const days = buildStaffWeekDays({ dates, salonProfile, myStaff: { ...myStaff, id: staffMember.id }, salonStaff, viewStaff: seeAll ? staffFilter : staffMember.id,
-                  staffBlocks, staffExceptions, teamOverrides, appts: filteredAppts, todayStr: todayFmt, c, accent });
+                  // Blokkades die ze niet mag wijzigen (blokkeren uit, of van de salon
+                  // terwijl de salon haar werktijden instelt): niet aanklikbaar.
+                  staffBlocks: staffBlocks.map(b => canBlock && ownBlock(b) ? b : { ...b, _readonly: true }),
+                  staffExceptions, teamOverrides, appts: filteredAppts, todayStr: todayFmt, c, accent });
                 const nowSalon = salonToday();
                 // Afspraak in het rooster = die dag kiezen en naar de kaart in de lijst eronder.
                 const jumpToAppt = (a) => {
@@ -3006,7 +3122,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           {b.reason || (lang === "nl" ? "Geen reden opgegeven" : lang === "es" ? "Sin motivo indicado" : "No reason given")}
                         </div>
                       </div>
-                      {canBlock && (
+                      {canBlock && ownBlock(b) && (
                       <div style={{ display: "flex", gap: 6 }}>
                         <button className="btn-ghost" onClick={() => openBlockEdit(b)}
                           style={{ fontSize: 10, padding: "8px 12px", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 600, color: accent, borderColor: `${accent}55` }}>
@@ -3038,10 +3154,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         {lang === "nl" ? "Klanten kunnen je op deze tijden boeken." : lang === "es" ? "Los clientes pueden reservar contigo en este horario." : "Clients can book you during these hours."}
                       </div>
                     </div>
+                    {canSetHours && (
                     <button className="btn-ghost" onClick={() => removeStaffException(b.id)}
                       style={{ fontSize: 10, padding: "8px 14px", letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 600, color: c.danger, borderColor: `${c.danger}55` }}>
                       {lang === "nl" ? "Verwijder" : lang === "es" ? "Quitar" : "Remove"}
                     </button>
+                    )}
                   </div>
                 ))}
               {/* Appointments list + export (week/month views) */}
@@ -3536,6 +3654,36 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               {staffSettingsTab === "werktijden" && (<>
                 <div className="vl-card" style={{ padding: 18 }}>
                   <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 14 }}>{t.myWorkingHours}</div>
+                  {/* Werktijden alleen door de eigenaar (06-12-2026): alleen-lezen,
+                      uit de database (myStaff), zonder schakelaars of Opslaan.
+                      Een dag zonder gegevens tonen we eerlijk als "niet ingesteld". */}
+                  {!canSetHours ? (
+                    <div data-staff-hours-readonly>
+                      {[0,1,2,3,4,5,6].map(day => {
+                        const DAY_FULL = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
+                        const d = (myStaff.working_hours || {})[day];
+                        const isOn = !!d && !d.closed && !!d.open && !!d.close;
+                        return (
+                          <div key={day} style={{
+                            display: "flex", alignItems: "center", gap: 10, marginBottom: 8, padding: "10px 12px",
+                            background: isOn ? `${accent}08` : c.bgCard,
+                            border: `1px solid ${isOn ? `${accent}22` : c.border}`,
+                            borderRadius: 12, opacity: isOn ? 1 : 0.6
+                          }}>
+                            <div style={{ width: 85, fontSize: 12, fontWeight: 500 }}>{DAY_FULL[day]}</div>
+                            {isOn ? (
+                              <div style={{ fontSize: 12, color: c.text }}>{fmtTime(d.open)} – {fmtTime(d.close)}{d.break_start && d.break_end ? <span style={{ color: c.textMuted }}>{` · ${L3("pauze", "break", "pausa")} ${fmtTime(d.break_start)} – ${fmtTime(d.break_end)}`}</span> : null}</div>
+                            ) : d ? (
+                              <div style={{ fontSize: 11, color: c.textLabel, fontStyle: "italic" }}>{t.closed}</div>
+                            ) : (
+                              <div style={{ fontSize: 11, color: c.textLabel, fontStyle: "italic" }}>{L3("Niet ingesteld", "Not set", "Sin definir")}</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>{hoursByOwnerText}</div>
+                    </div>
+                  ) : (<>
                   {[0,1,2,3,4,5,6].map(day => {
                     const DAY_FULL = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
                     const staffDay = whForm[day];
@@ -3583,6 +3731,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   <button className="btn-primary" style={{ marginTop: 14, padding: "12px 24px", fontSize: 12 }} onClick={saveWorkingHours}>
                     {saved ? <><NavIcon name="check" size={13} color={c.btnOnDark} /> {lang === "nl" ? "Opgeslagen" : lang === "es" ? "Guardado" : "Saved"}</> : t.saveChanges}
                   </button>
+                  </>)}
                 </div>
 
                 {/* Klantenstop per medewerker (26-11-2026): wie mag haar online

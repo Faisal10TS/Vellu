@@ -19,7 +19,7 @@ begin
 exception when others then
   perform set_config('role', 'postgres', true);
   perform set_config('request.jwt.claims', '{}', true);
-  return case when p_expect = 'err' then 'PASS ' else 'FAIL ' end
+  return case when p_expect = 'err' or p_expect = 'err:' || sqlstate then 'PASS ' else 'FAIL ' end
          || p_label || ' [want ' || p_expect || '] ' || sqlstate || ' ' || left(sqlerrm, 110);
 end $f$;
 
@@ -71,6 +71,7 @@ declare
   bcode text; vcode text; vcredit_before int; zzcredit_before int; rdays int; nint int; nint2 int;
   mwcount bigint; mwvar bigint; v_secret text; h jsonb; j record;
   n1 bigint; n2 bigint; n3 bigint; n4 bigint; n5 bigint; exp1 bigint;
+  sh_exc uuid; sh_oblk uuid; sh_own uuid;
 begin
   chu1 := jsonb_build_object('sub', hu1, 'role', 'authenticated', 'email', 'zz-hu1@example.test');
   czzref := jsonb_build_object('sub', zzref, 'role', 'authenticated', 'email', 'zz-ref1@example.test');
@@ -636,6 +637,56 @@ begin
   r := r || pg_temp.t('AD01 anon admin_cron_summary', 'anon', ca, 'select public.admin_cron_summary()', 'err') || nl;
   r := r || pg_temp.t('AD02 no anon/public execute on the six', 'postgres', '{}', $q$select 1 where not exists (select 1 from unnest(array['public.admin_app_ratings()','public.admin_cron_summary()','public.admin_rating_invites()','public.admin_rating_site_visibility()','public.admin_set_app_rating_published(uuid,boolean)','public.admin_set_rating_site_visibility(boolean)']) f where has_function_privilege('anon', f, 'execute') or not has_function_privilege('authenticated', f, 'execute'))$q$, 'ok') || nl;
   r := r || pg_temp.t('AD03 non-admin user still blocked inside', 'authenticated', cb, 'select public.admin_cron_summary()', 'err') || nl;
+
+  -- ── werktijden en factuurgegevens alleen door de eigenaar (06-12-2026) ──
+  insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind, reason, created_by)
+    values (bloom, noorrow, '2099-01-05', '10:00', '14:00', 'exception', 'ZZTEST', noor) returning id into sh_exc;
+  insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind, reason, created_by)
+    values (bloom, noorrow, '2099-01-06', '10:00', '11:00', 'block', 'ZZTEST salon', bloom) returning id into sh_oblk;
+  insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind, reason, created_by)
+    values (bloom, noorrow, '2099-01-07', '10:00', '11:00', 'block', 'ZZTEST own', noor) returning id into sh_own;
+  r := r || pg_temp.t('SH01 setup: hours owner-only', 'postgres', '{}', format('update public.profiles set staff_can_set_hours = false, staff_can_block = true, staff_can_invoice = true where id = %L', bloom), 'ok') || nl;
+  r := r || pg_temp.t('SH02 staff changes own hours', 'authenticated', cn, format($q$update public.staff_members set working_hours = coalesce(working_hours, '{}'::jsonb) || '{"sh": 1}'::jsonb where id = %L$q$, noorrow), 'err:42501') || nl;
+  r := r || pg_temp.t('SH03 staff saves unchanged hours', 'authenticated', cn, format('update public.staff_members set working_hours = working_hours where id = %L', noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH04 staff adds extra workday', 'authenticated', cn, format($q$insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind) values (%L, %L, '2099-01-08', '10:00', '14:00', 'exception')$q$, bloom, noorrow), 'err:42501') || nl;
+  r := r || pg_temp.t('SH05 staff deletes extra workday', 'authenticated', cn, format('delete from public.staff_day_overrides where id = %L', sh_exc), 'zero') || nl;
+  r := r || pg_temp.t('SH05b staff moves extra workday', 'authenticated', cn, format($q$update public.staff_day_overrides set block_time_end = '15:00' where id = %L$q$, sh_exc), 'zero') || nl;
+  r := r || pg_temp.t('SH06 staff deletes salon block on her', 'authenticated', cn, format('delete from public.staff_day_overrides where id = %L', sh_oblk), 'zero') || nl;
+  r := r || pg_temp.t('SH07 staff moves salon block on her', 'authenticated', cn, format($q$update public.staff_day_overrides set block_time_end = '12:00' where id = %L$q$, sh_oblk), 'zero') || nl;
+  r := r || pg_temp.t('SH08 staff turns own block into extra workday', 'authenticated', cn, format($q$update public.staff_day_overrides set kind = 'exception' where id = %L$q$, sh_own), 'err:42501') || nl;
+  r := r || pg_temp.t('SH09 staff deletes own block', 'authenticated', cn, format('delete from public.staff_day_overrides where id = %L', sh_own), 'ok') || nl;
+  r := r || pg_temp.t('SH10 staff adds own block (blocking on)', 'authenticated', cn, format($q$insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind) values (%L, %L, '2099-01-09', '10:00', '11:00', 'block')$q$, bloom, noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH11 new block gets created_by = staff', 'postgres', '{}', format($q$select 1 from public.staff_day_overrides where staff_id = %L and date = '2099-01-09' and created_by = %L$q$, noorrow, noor), 'ok') || nl;
+  r := r || pg_temp.t('SH11b staff sends created_by = salon', 'authenticated', cn, format($q$insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind, created_by) values (%L, %L, '2099-01-10', '10:00', '11:00', 'block', %L)$q$, bloom, noorrow, bloom), 'ok') || nl;
+  r := r || pg_temp.t('SH11c server keeps created_by = staff', 'postgres', '{}', format($q$select 1 from public.staff_day_overrides where staff_id = %L and date = '2099-01-10' and created_by = %L$q$, noorrow, noor), 'ok') || nl;
+  r := r || pg_temp.t('SH12 owner sets staff hours', 'authenticated', cb, format($q$update public.staff_members set working_hours = coalesce(working_hours, '{}'::jsonb) || '{"zz": 2}'::jsonb where id = %L$q$, noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH13 owner deletes extra workday', 'authenticated', cb, format('delete from public.staff_day_overrides where id = %L', sh_exc), 'ok') || nl;
+  r := r || pg_temp.t('SH14 hours on again: staff deletes salon block', 'postgres', '{}', format('update public.profiles set staff_can_set_hours = true where id = %L', bloom), 'ok') || nl;
+  r := r || pg_temp.t('SH14a staff claims salon block', 'authenticated', cn, format('update public.staff_day_overrides set created_by = %L where id = %L', noor, sh_oblk), 'ok') || nl;
+  r := r || pg_temp.t('SH14c claim does not stick', 'postgres', '{}', format('select 1 from public.staff_day_overrides where id = %L and created_by = %L', sh_oblk, bloom), 'ok') || nl;
+  r := r || pg_temp.t('SH14b (old behaviour)', 'authenticated', cn, format('delete from public.staff_day_overrides where id = %L', sh_oblk), 'ok') || nl;
+  r := r || pg_temp.t('SH14d owner edits staff block', 'authenticated', cb, format($q$update public.staff_day_overrides set block_time_end = '11:30' where staff_id = %L and date = '2099-01-09'$q$, noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH14e it becomes the salon''s', 'postgres', '{}', format($q$select 1 from public.staff_day_overrides where staff_id = %L and date = '2099-01-09' and created_by = %L$q$, noorrow, bloom), 'ok') || nl;
+  r := r || pg_temp.t('SH14f owner hangs block on unknown staff', 'authenticated', cb, format($q$insert into public.staff_day_overrides (owner_id, staff_id, date, block_time_start, block_time_end, kind) values (%L, gen_random_uuid(), '2099-01-11', '10:00', '11:00', 'block')$q$, bloom), 'err:42501') || nl;
+  r := r || pg_temp.t('SH14g staff moves block to own owner_id', 'authenticated', cn, format($q$update public.staff_day_overrides set owner_id = %L where staff_id = %L and date = '2099-01-10'$q$, noor, noorrow), 'err:42501') || nl;
+  r := r || pg_temp.t('SH14h staff draws own invoice number (invoicing on)', 'authenticated', cn, format('select public.next_staff_invoice_number(%L)', noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH15 setup: invoicing off', 'postgres', '{}', format('update public.profiles set staff_can_invoice = false where id = %L', bloom), 'ok') || nl;
+  r := r || pg_temp.t('SH16 staff changes invoice prefix', 'authenticated', cn, format($q$update public.staff_members set invoice_prefix = 'ZZX' where id = %L$q$, noorrow), 'err:42501') || nl;
+  r := r || pg_temp.t('SH17 staff changes own IBAN', 'authenticated', cn, format($q$update public.staff_members set iban = 'NL02ABNA0123456789' where id = %L$q$, noorrow), 'err:42501') || nl;
+  r := r || pg_temp.t('SH18 staff draws own invoice number', 'authenticated', cn, format('select public.next_staff_invoice_number(%L)', noorrow), 'err:42501') || nl;
+  begin
+    perform set_config('request.jwt.claims', cn::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.staff_update_appointment((select a.id from public.appointments a where a.staff_id = noorrow order by a.date desc limit 1), '{"invoice_sent": true}'::jsonb);
+    perform set_config('role', 'postgres', true);
+    r := r || pg_temp.chk('SH19 staff marks invoice sent', false, 'no error') || nl;
+  exception when others then
+    perform set_config('role', 'postgres', true);
+    r := r || pg_temp.chk('SH19 staff marks invoice sent', sqlerrm = 'forbidden_invoicing', sqlerrm) || nl;
+  end;
+  r := r || pg_temp.t('SH20 staff still saves a visit note', 'authenticated', cn, format($q$select public.staff_update_appointment((select a.id from public.appointments a where a.staff_id = %L order by a.date desc limit 1), '{"visit_advice": "ZZ"}'::jsonb)$q$, noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH21 owner edits staff payment details', 'authenticated', cb, format($q$update public.staff_members set iban = 'NL02ABNA0123456789', invoice_prefix = 'ZZY' where id = %L$q$, noorrow), 'ok') || nl;
+  r := r || pg_temp.t('SH22 helpers: authenticated only', 'postgres', '{}', $q$select 1 where not has_function_privilege('anon', 'public.staff_hours_allowed(uuid)', 'execute') and not has_function_privilege('anon', 'public.staff_invoicing_allowed(uuid)', 'execute') and has_function_privilege('authenticated', 'public.staff_hours_allowed(uuid)', 'execute') and has_function_privilege('authenticated', 'public.staff_invoicing_allowed(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.staff_day_overrides_created_by()', 'execute')$q$, 'ok') || nl;
 
   -- ── rechten op de nieuwe functies ───────────────────────────────────────
   r := r || pg_temp.t('FN01 internal helpers not callable', 'postgres', '{}', $q$select 1 where not has_function_privilege('authenticated', 'public.staff_can_handle_appointment(uuid)', 'execute') and not has_function_privilege('anon', 'public.grant_referral_credit(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.release_codes_on_cancel()', 'execute') and not has_function_privilege('anon', 'public.claim_staff_invite(text)', 'execute') and has_function_privilege('authenticated', 'public.claim_staff_invite(text)', 'execute') and not has_function_privilege('authenticated', 'public.staff_hide_money(jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.staff_pay_state(jsonb)', 'execute')$q$, 'ok') || nl;

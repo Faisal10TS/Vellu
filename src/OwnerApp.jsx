@@ -6598,9 +6598,10 @@ function settingsPayloadOf(sd) {
     show_owner_on_booking: !!sd.show_owner_on_booking,
     directory_visible: sd.directory_visible !== false,
     staff_see_all: !!sd.staff_see_all,
-    // De vier medewerker-rechten (staff_view_revenue,
+    // De medewerker-rechten (staff_view_revenue,
     // staff_view_client_contact, staff_can_invoice,
-    // staff_can_edit_services) staan hier bewust NIET in: elke
+    // staff_can_edit_services, staff_can_block,
+    // staff_can_set_hours) staan hier bewust NIET in: elke
     // toggle schrijft ze al direct naar profiles ("Wijzigingen
     // gelden direct", zie de rechten-kaart bij Medewerkers). Ze
     // ook hier meesturen liet een oud tabblad dat later op
@@ -8064,6 +8065,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           staff_can_invoice: data.staff_can_invoice !== false,
           staff_can_edit_services: data.staff_can_edit_services !== false,
           staff_can_block: data.staff_can_block !== false,
+          staff_can_set_hours: data.staff_can_set_hours !== false,
           min_advance_hours: data.min_advance_hours || 0,
           cancel_deadline_hours: data.cancel_deadline_hours || 0,
           max_advance_days: data.max_advance_days || 60,
@@ -21045,11 +21047,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const staffReady = (salonData.staff || []).some(s => (s.iban || "").trim() || (s.payment_link || "").trim());
                   const ready = !!((salonData.iban || "").trim() || (salonData.payment_link || "").trim()) || staffReady;
                   const on = !!salonData.prepay_enabled && ready;
+                  // "of zij in haar eigen app" alleen als het team zelf mag factureren:
+                  // staat Facturen versturen uit, dan weigert de database dat.
+                  const selfFill = salonData.staff_can_invoice !== false;
                   const perStaffNote = lang === "nl"
-                    ? " Heeft een teamlid eigen betaalgegevens (jij vult ze in onder Team, via Bewerk, of zij in haar eigen app), dan gaat een vooruitbetaling voor een afspraak bij haar naar háár rekening; bij twee stylistes op één boeking, of zonder eigen gegevens, naar die van de salon."
+                    ? ` Heeft een teamlid eigen betaalgegevens (jij vult ze in onder Team, via Bewerk${selfFill ? ", of zij in haar eigen app" : ""}), dan gaat een vooruitbetaling voor een afspraak bij haar naar háár rekening; bij twee stylistes op één boeking, of zonder eigen gegevens, naar die van de salon.`
                     : lang === "es"
-                    ? " Si un miembro del equipo tiene sus propios datos de pago (los rellenas tú en Equipo, con Editar, o ella en su app), el pago por adelantado de una cita con ella va a su cuenta; con dos estilistas en una reserva, o sin datos propios, a la del salón."
-                    : " If a team member has her own payment details (you fill them in under Team, via Edit, or she does in her own app), a prepayment for an appointment with her goes to her account; with two stylists on one booking, or without her own details, to the salon's.";
+                    ? ` Si un miembro del equipo tiene sus propios datos de pago (los rellenas tú en Equipo, con Editar${selfFill ? ", o ella en su app" : ""}), el pago por adelantado de una cita con ella va a su cuenta; con dos estilistas en una reserva, o sin datos propios, a la del salón.`
+                    : ` If a team member has her own payment details (you fill them in under Team, via Edit${selfFill ? ", or she does in her own app" : ""}), a prepayment for an appointment with her goes to her account; with two stylists on one booking, or without her own details, to the salon's.`;
                   return (<>
                     <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -23336,10 +23341,10 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                             ? <>Una sola cuenta de salón para todo el equipo. Entras con el mismo acceso en vellu.cc/owner y lo gestionas todo desde este panel. Práctico si trabajas por tu cuenta o si el equipo siempre comparte un mismo portátil o iPad.<br /><br /><strong>Elige esto si:</strong> trabajas sola, o tu equipo solo atiende la caja y no necesita agenda propia ni datos de facturación propios.</>
                             : <>One salon account for everyone. You log in on vellu.cc/owner and manage everything from this dashboard. Handy if you work solo or the team always shares one device.<br /><br /><strong>Pick this when:</strong> you're solo, or your team only works at the front desk and doesn't need a personal agenda or invoice profile.</>)
                         : (lang === "nl"
-                            ? <>Elke medewerker krijgt een eigen login op vellu.cc/staff. Ze zien alleen hun eigen afspraken, klanten en facturen. Ze kunnen hun eigen werktijden aanpassen, tijdvakken blokkeren en persoonlijke factuurgegevens (KVK, BTW, IBAN) invullen zodat facturen van hen persoonlijk uitgaan.<br /><br /><strong>Kies dit als:</strong> je met meerdere zelfstandige stylisten werkt, of iedereen een eigen agenda + factuurstroom wil.</>
+                            ? <>Elke medewerker krijgt een eigen login op vellu.cc/staff. Ze zien alleen hun eigen afspraken, klanten en facturen. Afhankelijk van wat je aanzet bij Wat medewerkers zien passen ze hun eigen werktijden aan, blokkeren ze tijdvakken en vullen ze persoonlijke factuurgegevens (KVK, BTW, IBAN) in zodat facturen van hen persoonlijk uitgaan.<br /><br /><strong>Kies dit als:</strong> je met meerdere zelfstandige stylisten werkt, of iedereen een eigen agenda + factuurstroom wil.</>
                             : lang === "es"
-                            ? <>Cada persona del equipo tiene su propio acceso en vellu.cc/staff. Solo ve sus propias citas, clientes y facturas. Puede ajustar su horario, bloquear franjas y rellenar sus propios datos de facturación para que las facturas salgan a su nombre.<br /><br /><strong>Elige esto si:</strong> trabajas con varios profesionales autónomos o cada persona quiere su propia agenda y su propia facturación.</>
-                            : <>Every staff member gets their own login at vellu.cc/staff. They only see their own appointments, clients and invoices. They can edit their own working hours, block time and add personal invoice details (VAT/IBAN) so invoices go out in their name.<br /><br /><strong>Pick this when:</strong> you work with independent stylists or everyone needs their own agenda and invoicing flow.</>)}
+                            ? <>Cada persona del equipo tiene su propio acceso en vellu.cc/staff. Solo ve sus propias citas, clientes y facturas. Según lo que actives en Qué ve el personal, ajusta su horario, bloquea franjas y rellena sus propios datos de facturación para que las facturas salgan a su nombre.<br /><br /><strong>Elige esto si:</strong> trabajas con varios profesionales autónomos o cada persona quiere su propia agenda y su propia facturación.</>
+                            : <>Every staff member gets their own login at vellu.cc/staff. They only see their own appointments, clients and invoices. Depending on what you allow under What staff can see, they edit their own working hours, block time and add personal invoice details (VAT/IBAN) so invoices go out in their name.<br /><br /><strong>Pick this when:</strong> you work with independent stylists or everyone needs their own agenda and invoicing flow.</>)}
                     </div>
                   </div>
                 )}
@@ -23492,6 +23497,11 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       // Zelf tijd blokkeren (06-12-2026). Uit = de eigenaar blokkeert
                       // voor het teamlid via Blokkeer + "Voor wie?". RLS handhaaft het.
                       { key: "staff_can_block", label: lang === "nl" ? "Zelf tijd blokkeren" : lang === "es" ? "Bloquear su propio tiempo" : "Block their own time", sub: lang === "nl" ? "Uit = jij blokkeert voor hen: Blokkeer in je agenda, dan bij Voor wie? het teamlid kiezen" : lang === "es" ? "Desactivado = tú bloqueas por ellos: Bloquear en tu agenda y elige al miembro en ¿Quién?" : "Off = you block for them: Block in your calendar, then pick the team member under Who?" },
+                      // Eigen werktijden instellen (06-12-2026). Uit = de eigenaar stelt
+                      // werktijden (Bewerk) en extra werkdagen (Uitzonderingsdagen, Voor
+                      // wie?) in; blokkades van de salon kan het teamlid dan niet
+                      // weghalen. Guard + RLS handhaven het.
+                      { key: "staff_can_set_hours", label: lang === "nl" ? "Eigen werktijden instellen" : lang === "es" ? "Fijar su propio horario" : "Set their own working hours", sub: lang === "nl" ? `Uit = jij stelt ze in: werktijden via Bewerk bij het teamlid, extra werkdagen bij Planning & boekingen > ${t.exceptionDays} (Voor wie?)` : lang === "es" ? `Desactivado = tú lo fijas: el horario en Editar del miembro, los días extra en Horario y reservas > ${t.exceptionDays} (¿Quién?)` : `Off = you set them: hours via Edit on the team member, extra workdays under Schedule & bookings > ${t.exceptionDays} (Who?)` },
                     ].map(row => (
                       <div key={row.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0", borderTop: `1px solid ${c.border}` }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
@@ -23807,9 +23817,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                               </div>
                               <input className="input-field" data-staff-link type="url" value={editStaffForm.payment_link || ""} onChange={e => setEditStaffForm(f => ({...f, payment_link: e.target.value}))} placeholder={lang === "nl" ? "Betaallink (optioneel) · bunq.me of PayPal.Me, zonder bedrag" : lang === "es" ? "Enlace de pago (opcional) · bunq.me o PayPal.Me, sin importe" : "Payment link (optional) · bunq.me or PayPal.Me, without an amount"} style={{ fontSize: 12, padding: "7px 10px" }} />
                               <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.45 }}>
-                                {lang === "nl" ? "Voor haar eigen facturen en voor vooruitbetalingen bij afspraken met haar: dan gaat het geld naar deze rekening. Leeg = de rekening van de salon. Ze kan dit ook zelf invullen in haar app."
-                                  : lang === "es" ? "Para sus propias facturas y para pagos por adelantado de citas con ella: el dinero va a esta cuenta. Vacío = la cuenta del salón. Ella también puede rellenarlo en su app."
-                                  : "For her own invoices and for prepayments of appointments with her: the money then goes to this account. Empty = the salon's account. She can also fill this in herself in her app."}
+                                {lang === "nl" ? "Voor haar eigen facturen en voor vooruitbetalingen bij afspraken met haar: dan gaat het geld naar deze rekening. Leeg = de rekening van de salon." + (salonData.staff_can_invoice !== false ? " Ze kan dit ook zelf invullen in haar app." : "")
+                                  : lang === "es" ? "Para sus propias facturas y para pagos por adelantado de citas con ella: el dinero va a esta cuenta. Vacío = la cuenta del salón." + (salonData.staff_can_invoice !== false ? " Ella también puede rellenarlo en su app." : "")
+                                  : "For her own invoices and for prepayments of appointments with her: the money then goes to this account. Empty = the salon's account." + (salonData.staff_can_invoice !== false ? " She can also fill this in herself in her app." : "")}
                               </div>
                             </div>
                           </div>

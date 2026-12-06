@@ -14,6 +14,48 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (Tammy Taylor Bonaire): "de eigenaar stelt de uren in; teamleden
+    // vullen niet zelf hun factuurnummer in". Nieuwe schakelaar Eigen werktijden
+    // instellen; Facturen versturen uit geldt nu ook op de server.
+    id: "2026-12-06s",
+    date: "2026-12-06",
+    title: { nl: "Wie stelt de werktijden in", en: "Who sets working hours", es: "Quién fija el horario" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Kies of je team zelf de werktijden instelt. Zet in Instellingen > Team de schakelaar Eigen werktijden instellen uit, dan stel jij ze in: werktijden via Bewerk bij het teamlid, extra werkdagen bij Planning & boekingen > Uitzonderingsdagen (Voor wie?). Je team ziet het zodra ze de app opnieuw openen.",
+          en: "Choose whether your team sets their own working hours. Turn off Set their own working hours under Settings > Team, and you set them: hours via Edit on the team member, extra workdays under Schedule & bookings > Exception days (Who?). Your team sees it the next time they open the app.",
+          es: "Elige si tu equipo fija su propio horario. Desactiva Fijar su propio horario en Ajustes > Equipo y lo fijas tú: el horario en Editar del miembro, los días extra en Horario y reservas > Días de excepción (¿Quién?). Tu equipo lo verá la próxima vez que abra la app.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Staat Facturen versturen uit, dan kan je team ook geen eigen factuurgegevens, voorvoegsel of factuurnummer meer invullen. Alle facturen gaan via jou.",
+          en: "With Send invoices off, your team can no longer fill in their own invoice details, prefix or invoice number either. All invoices go through you.",
+          es: "Con Enviar facturas desactivado, tu equipo tampoco puede rellenar sus propios datos de facturación, prefijo o número de factura. Todas las facturas pasan por ti.",
+        },
+      },
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "Je salon kan nu kiezen wie je werktijden instelt. Doet de salon het, dan zie je ze onder Instellingen > Werktijden, maar wijzig je ze niet zelf; dat geldt dan ook voor je pauze.",
+          en: "Your salon can now choose who sets your working hours. If the salon does, you see them under Settings > Hours, but you don't change them yourself; the same goes for your break.",
+          es: "Tu salón ahora puede elegir quién fija tu horario. Si lo hace el salón, lo ves en Ajustes > Horario, pero no lo cambias tú; lo mismo vale para tu pausa.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Het icoon voor wenkbrauwen heeft nu een gevulde wenkbrauw.",
+          en: "The brows icon now has a filled-in brow.",
+          es: "El icono de cejas ahora tiene una ceja rellena.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026: vier dienst-iconen opnieuw getekend naar voorbeelden (eigen
     // tekeningen): kam, krulsnor, scheermes + kwast, lippenstift.
     id: "2026-12-06r",
