@@ -4202,7 +4202,8 @@ function csvRowsToClients(rows) {
 
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
 // instellingen van de salon; null/uit = geen stempelkaart-blok op de kaarten.
-function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null }) {
+// hideMoney: saloncomputer op slot (06-12-2026), dan geen "Besteed" per klant.
+function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false }) {
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState([]);
   // Verborgen klanten ("Klant verwijderen" bij een klant met afspraken):
@@ -5685,15 +5686,17 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
             </div>
 
             {/* Stats */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 20 }}>
+            <div data-client-stats style={{ display: "grid", gridTemplateColumns: hideMoney ? "1fr 1fr" : "1fr 1fr 1fr", gap: 8, marginBottom: 20 }}>
               <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
                 <div style={{ fontSize: 18, fontWeight: 600, color: accent }}>{selected.visitCount}</div>
                 <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{lang === "nl" ? "Bezoeken" : lang === "es" ? "Visitas" : "Visits"}</div>
               </div>
-              <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
+              {!hideMoney && (
+              <div data-client-spent style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
                 <div style={{ fontSize: 18, fontWeight: 600, color: accent }}>{fmtAmt(cur, selected.totalSpent)}</div>
                 <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{lang === "nl" ? "Besteed" : lang === "es" ? "Gastado" : "Spent"}</div>
               </div>
+              )}
               <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: c.text, marginTop: 3 }}>{selected.lastVisit ? fmtDate(selected.lastVisit).replace(/ \d{4}$/, "") : "—"}</div>
                 <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{lang === "nl" ? "Laatst" : lang === "es" ? "Última" : "Last"}</div>
@@ -6610,6 +6613,196 @@ function settingsChangedTabs(base, sd) {
   return [...SETTINGS_TAB_ORDER, "other"].filter(t => tabs.has(t));
 }
 
+// ─── SALONCOMPUTER (06-12-2026) ──────────────────────────────
+// Eén computer of iPad in de salon waar het hele team op werkt, ingelogd als
+// eigenaar (TT Bonaire). Per apparaat in localStorage, niet per salon: de
+// telefoon van de eigenaar blijft alles tonen. Aan = de app opent op de
+// agenda, totalen en rapporten zijn weg (bedragen per afspraak of verkoop
+// blijven: die heb je nodig bij het afrekenen), en Dashboard, Analytics,
+// Facturen en Instellingen vragen de pincode van de eigenaar. Na 10 minuten
+// zonder klik of toets gaat het slot er vanzelf weer op.
+// Dit is een slot in de app, geen beveiliging: de sessie is die van de
+// eigenaar, dus wie de ontwikkeltools van de browser kent komt erlangs.
+// PIN vergeten: "PIN vergeten?" zet een vlag en logt uit. De eerstvolgende
+// keer dat OwnerApp voor dit account opent (= opnieuw ingelogd, met het
+// wachtwoord) gaat de modus op dit apparaat uit.
+const SALON_PC_LOCKED_VIEWS = new Set(["dashboard", "analytics", "facturen", "instellingen"]);
+const SALON_PC_IDLE_MS = 10 * 60 * 1000;
+const SALON_PC_MAX_TRIES = 5;       // daarna even wachten
+const SALON_PC_WAIT_MS = 30 * 1000;
+const salonPcKey = (ownerId) => `vellu_salon_pc_${ownerId}`;
+const salonPcResetKey = (ownerId) => `vellu_salon_pc_reset_${ownerId}`;
+// Foute pogingen buiten de vraag zelf bewaard: sluiten en opnieuw openen (of
+// herladen) mag de wachttijd niet omzeilen.
+const SALON_PC_FAILS = "vellu_salon_pc_fails";
+function salonPcFails() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SALON_PC_FAILS) || "null");
+    return v && typeof v.n === "number" && typeof v.until === "number" ? v : { n: 0, until: 0 };
+  } catch { return { n: 0, until: 0 }; }
+}
+function salonPcSetFails(v) { try { localStorage.setItem(SALON_PC_FAILS, JSON.stringify(v)); } catch { /* privémodus */ } }
+function salonPcRead(ownerId) {
+  if (!ownerId) return null;
+  try {
+    const v = JSON.parse(localStorage.getItem(salonPcKey(ownerId)) || "null");
+    return v && typeof v.salt === "string" && typeof v.hash === "string" ? v : null;
+  } catch { return null; }
+}
+const salonPcHex = (bytes) => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+async function salonPcHash(salt, pin) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${pin}`));
+  return salonPcHex(new Uint8Array(buf));
+}
+async function salonPcMake(pin) {
+  const salt = salonPcHex(crypto.getRandomValues(new Uint8Array(16)));
+  return { salt, hash: await salonPcHash(salt, pin), since: new Date().toISOString() };
+}
+function LockIcon({ size = 14, color = "currentColor", open = false }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d={open ? "M8 11V7a4 4 0 0 1 7.75-1.4" : "M8 11V7a4 4 0 0 1 8 0v4"} />
+    </svg>
+  );
+}
+// Vier vakjes met stippen; het echte invoerveld ligt er onzichtbaar overheen.
+// Geen type="password": dan biedt de browser aan de pincode als wachtwoord
+// van vellu.cc te bewaren.
+function PinBoxes({ value, onChange, onDone, c, accent, disabled = false, error = false, label }) {
+  const ref = useRef(null);
+  useEffect(() => { if (!disabled) ref.current?.focus(); }, [disabled]);
+  return (
+    <div style={{ position: "relative", display: "flex", gap: 10, justifyContent: "center", opacity: disabled ? 0.5 : 1 }}>
+      {[0, 1, 2, 3].map(i => (
+        <div key={i} data-pin-box style={{ width: 46, height: 54, borderRadius: 8, background: c.inputBg, display: "flex", alignItems: "center", justifyContent: "center", transition: "border-color 0.15s",
+          border: `1.5px solid ${error ? c.danger : (i === value.length && !disabled) ? accent : c.inputBorder}` }}>
+          {i < value.length && <div style={{ width: 12, height: 12, borderRadius: "50%", background: c.text }} />}
+        </div>
+      ))}
+      <input ref={ref} data-pin-input type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" maxLength={4} aria-label={label} disabled={disabled}
+        value={value}
+        onChange={e => { const v = e.target.value.replace(/\D/g, "").slice(0, 4); onChange(v); if (v.length === 4) onDone(v); }}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: disabled ? "default" : "pointer", fontSize: 16 /* iOS zoomt dan niet in */ }} />
+    </div>
+  );
+}
+// De pincode-vraag. mode "unlock": pincode invoeren om een afgeschermd deel te
+// openen. mode "setup": nieuwe pincode kiezen en herhalen (aanzetten of
+// wijzigen in Instellingen > Team).
+function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock, onSave, onForgotLogout }) {
+  const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+  const tt = T[lang] || T.en;
+  const [pin, setPin] = useState("");
+  const [first, setFirst] = useState(null); // setup: de eerste invoer
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [waitUntil, setWaitUntil] = useState(() => {
+    if (mode !== "unlock") return 0;
+    const f = salonPcFails();
+    return f.until > Date.now() ? f.until : 0;
+  });
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!waitUntil) return;
+    const id = setInterval(() => {
+      if (Date.now() >= waitUntil) { setWaitUntil(0); setErr(""); } else setTick(n => n + 1);
+    }, 500);
+    return () => clearInterval(id);
+  }, [waitUntil]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape" && !busy) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+  const waiting = waitUntil > Date.now();
+  const done = async (v) => {
+    if (busy || waiting) return;
+    if (mode === "unlock") {
+      setBusy(true);
+      let ok = false;
+      try { ok = !!cfg && (await salonPcHash(cfg.salt, v)) === cfg.hash; } catch { ok = false; }
+      setBusy(false);
+      if (ok) { salonPcSetFails({ n: 0, until: 0 }); onUnlock(); return; }
+      const n = salonPcFails().n + 1;
+      setPin("");
+      if (n >= SALON_PC_MAX_TRIES) {
+        const until = Date.now() + SALON_PC_WAIT_MS;
+        salonPcSetFails({ n: 0, until });
+        setWaitUntil(until);
+        setErr("");
+      } else {
+        salonPcSetFails({ n, until: 0 });
+        setErr(L("Onjuiste pincode", "Wrong PIN", "PIN incorrecto"));
+      }
+      return;
+    }
+    if (first === null) { setFirst(v); setPin(""); setErr(""); return; }
+    if (v !== first) {
+      setFirst(null); setPin("");
+      setErr(L("De pincodes zijn niet gelijk. Kies er opnieuw een.", "The PINs don't match. Choose one again.", "Los PIN no coinciden. Elige uno de nuevo."));
+      return;
+    }
+    setBusy(true);
+    try { await onSave(v); } finally { setBusy(false); }
+  };
+  const parts = [tt.dashboard, tt.analytics, tt.invoices, tt.settings];
+  const deel = `${parts.slice(0, -1).join(", ")} ${L("en", "and", "y")} ${parts[parts.length - 1]}`;
+  const title = mode === "unlock" ? L("Pincode nodig", "PIN required", "Se necesita el PIN")
+    : first === null ? L("Kies een pincode", "Choose a PIN", "Elige un PIN") : L("Nog een keer", "Once more", "Otra vez");
+  const sub = mode === "unlock"
+    ? L(`Op deze computer zijn ${deel} afgeschermd voor het team. Voer de pincode van de eigenaar in.`,
+      `On this computer, ${deel} are locked for the team. Enter the owner's PIN.`,
+      `En este ordenador, ${deel} están bloqueados para el equipo. Introduce el PIN de la cuenta.`)
+    : first === null
+      ? L(`Vier cijfers die alleen jij kent. Daarmee open je op deze computer ${deel}.`,
+        `Four digits that only you know. On this computer you'll need them to open ${deel}.`,
+        `Cuatro cifras que solo tú conoces. En este ordenador las necesitarás para abrir ${deel}.`)
+      : L("Voer dezelfde vier cijfers nog een keer in.", "Enter the same four digits again.", "Introduce las mismas cuatro cifras otra vez.");
+  const secs = waiting ? Math.ceil((waitUntil - Date.now()) / 1000) : 0;
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="salon-pc-title" data-salon-pc-dialog={mode}
+      onClick={() => { if (!busy) onClose(); }}
+      style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", zIndex: 520, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center", boxShadow: "0 30px 60px -30px rgba(0,0,0,0.45)" }}>
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 10, color: accent }}><LockIcon size={22} /></div>
+        <div id="salon-pc-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>{title}</div>
+        <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: 18 }}>{sub}</div>
+        <PinBoxes key={`${mode}-${first === null ? 1 : 2}`} value={pin} onChange={(v) => { setPin(v); if (v && !waiting) setErr(""); }} onDone={done} c={c} accent={accent}
+          disabled={busy || waiting} error={(!!err || waiting) && !pin}
+          label={mode === "unlock" ? L("Pincode", "PIN", "PIN") : first === null ? L("Nieuwe pincode", "New PIN", "PIN nuevo") : L("Pincode herhalen", "Repeat PIN", "Repite el PIN")} />
+        <div data-salon-pc-error aria-live="polite" style={{ minHeight: 18, marginTop: 10, fontSize: 12, color: c.danger }}>
+          {waiting
+            ? L(`Te vaak een verkeerde pincode. Probeer het over ${secs} s opnieuw.`, `Too many wrong PINs. Try again in ${secs} s.`, `Demasiados PIN incorrectos. Inténtalo de nuevo en ${secs} s.`)
+            : err}
+        </div>
+        {mode === "unlock" && !forgot && (
+          <button type="button" data-salon-pc-forgot onClick={() => setForgot(true)}
+            style={{ background: "none", border: "none", padding: 4, marginTop: 2, fontSize: 11, color: c.textMuted, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2, fontFamily: "'Jost',sans-serif" }}>
+            {L("Pincode vergeten?", "Forgot the PIN?", "¿Olvidaste el PIN?")}
+          </button>
+        )}
+        {mode === "unlock" && forgot && (
+          <div data-salon-pc-forgot-help style={{ marginTop: 4, padding: "12px 14px", borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, fontSize: 12, color: c.textSub, lineHeight: 1.55, textAlign: "left" }}>
+            {L("Log uit en log weer in met het e-mailadres en wachtwoord van de salon. Dan staat de saloncomputer op dit apparaat uit, en zet je hem met een nieuwe pincode weer aan bij Instellingen > Team.",
+              "Log out and log back in with the salon's email and password. Salon computer mode then turns off on this device, and you can turn it back on with a new PIN under Settings > Team.",
+              "Cierra sesión y vuelve a entrar con el correo y la contraseña del salón. El modo ordenador del salón se desactiva en este dispositivo, y puedes activarlo de nuevo con un PIN nuevo en Ajustes > Equipo.")}
+            <button type="button" className="btn-ghost" data-salon-pc-forgot-logout onClick={onForgotLogout}
+              style={{ width: "100%", marginTop: 10, fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              {L("Uitloggen", "Log out", "Cerrar sesión")}
+            </button>
+          </div>
+        )}
+        <button type="button" className="btn-ghost" data-salon-pc-cancel onClick={onClose} disabled={busy}
+          style={{ width: "100%", marginTop: 14, fontSize: 11 }}>
+          {L("Annuleren", "Cancel", "Cancelar")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ─── OWNER DASHBOARD ─────────────────────────────────────────
 function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate }) {
   const { colors: themeC, theme } = useTheme();
@@ -6617,13 +6810,41 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const t = T[lang];
   const DAY = lang === "nl" ? DAY_NL : lang === "es" ? DAY_ES : DAY_EN;
 
-  const [view, setViewRaw] = useState("dashboard");
+  // Saloncomputer (06-12-2026, zie SALON_PC_LOCKED_VIEWS): null = uit op dit
+  // apparaat. Staat de vlag van "Pincode vergeten?", dan is dit de eerste
+  // keer na opnieuw inloggen: de modus gaat uit.
+  const [salonPc, setSalonPc] = useState(() => {
+    const id = user?.id;
+    try {
+      if (id && localStorage.getItem(salonPcResetKey(id))) {
+        localStorage.removeItem(salonPcResetKey(id));
+        localStorage.removeItem(salonPcKey(id));
+        return null;
+      }
+    } catch { /* privémodus: dan staat er ook niets */ }
+    return salonPcRead(id);
+  });
+  const [pcUnlocked, setPcUnlocked] = useState(false);
+  // true = het team zit achter deze computer: afgeschermde delen dicht,
+  // totalen en rapporten weg.
+  const pcLocked = !!salonPc && !pcUnlocked;
+  const pcLockedRef = useRef(pcLocked);
+  pcLockedRef.current = pcLocked;
+  const pcActivityRef = useRef(0);
+  // { mode: "unlock", target } of { mode: "setup" } zolang de pincode-vraag openstaat.
+  const [pcDialog, setPcDialog] = useState(null);
+  const [view, setViewRaw] = useState(() => salonPc ? "agenda" : "dashboard");
   // Instellingen verlaten met iets niet opgeslagen (06-12-2026): elke setView
   // gaat langs leaveGuardRef (verderop gezet, waar de rest bestaat). Houdt die
   // hem tegen, dan blijft de eigenaar in Instellingen en verschijnt de vraag
   // "Wijzigingen opslaan?", die daarna zelf verder navigeert.
+  // Saloncomputer op slot: een afgeschermd deel vraagt eerst de pincode.
   const leaveGuardRef = useRef(null);
-  const setView = (next) => { if (leaveGuardRef.current?.(next)) return; setViewRaw(next); };
+  const setView = (next) => {
+    if (pcLockedRef.current && SALON_PC_LOCKED_VIEWS.has(next)) { setPcDialog({ mode: "unlock", target: next }); return; }
+    if (leaveGuardRef.current?.(next)) return;
+    setViewRaw(next);
+  };
   // Momentopname van wat Opslaan schrijft (settingsBaseOf), alleen in Instellingen.
   const settingsBaseRef = useRef(null);
   // true = de pagina mag weg zonder de vraag van de browser (al bevestigd).
@@ -8118,6 +8339,84 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (target === "__logout") { allowUnloadRef.current = true; onLogout(); return; }
     setViewRaw(target);
   };
+
+  // ── Saloncomputer: slot erop, eraf, aan- en uitzetten ──
+  // Vergrendelen vanuit Instellingen met iets niet opgeslagen: eerst de vraag
+  // "Wijzigingen opslaan?" (die navigeert daarna); daarna opnieuw op slot.
+  const lockPc = () => {
+    if (leaveGuardRef.current?.("agenda")) return;
+    setPcUnlocked(false);
+    setViewRaw(v => SALON_PC_LOCKED_VIEWS.has(v) ? "agenda" : v);
+  };
+  const unlockPc = () => {
+    const target = pcDialog?.target;
+    pcActivityRef.current = Date.now();
+    setPcUnlocked(true);
+    setPcDialog(null);
+    if (target) setViewRaw(target);
+  };
+  const savePcPin = async (pin) => {
+    try {
+      const cfg = await salonPcMake(pin);
+      localStorage.setItem(salonPcKey(user.id), JSON.stringify(cfg));
+      const wasOn = !!salonPc;
+      setSalonPc(cfg);
+      pcActivityRef.current = Date.now();
+      setPcUnlocked(true);
+      setPcDialog(null);
+      toast.show(wasOn
+        ? (lang === "nl" ? "Nieuwe pincode opgeslagen" : lang === "es" ? "PIN nuevo guardado" : "New PIN saved")
+        : (lang === "nl" ? "Saloncomputer staat aan op deze computer" : lang === "es" ? "Ordenador del salón activado en este ordenador" : "Salon computer is on for this computer"));
+    } catch {
+      toast.show(lang === "nl" ? "Dit lukte niet in deze browser. Staat privé-browsen aan?" : lang === "es" ? "No funcionó en este navegador. ¿Está activada la navegación privada?" : "This didn't work in this browser. Is private browsing on?", "error");
+    }
+  };
+  const turnOffPc = async () => {
+    const ok = await showConfirm(
+      lang === "nl" ? "Saloncomputer uitzetten op deze computer? Dan opent de app weer op het dashboard en is alles zonder pincode te zien."
+        : lang === "es" ? "¿Desactivar el ordenador del salón en este ordenador? La app volverá a abrirse en el panel y todo se verá sin PIN."
+        : "Turn off salon computer on this computer? The app opens on the dashboard again and everything is visible without a PIN.",
+      { confirmText: lang === "nl" ? "Uitzetten" : lang === "es" ? "Desactivar" : "Turn off" });
+    if (!ok) return;
+    try { localStorage.removeItem(salonPcKey(user.id)); } catch { /* niets te wissen */ }
+    setSalonPc(null);
+    setPcUnlocked(false);
+    toast.show(lang === "nl" ? "Saloncomputer staat uit" : lang === "es" ? "Ordenador del salón desactivado" : "Salon computer is off", "info");
+  };
+  const forgotPcLogout = () => {
+    try { localStorage.setItem(salonPcResetKey(user.id), "1"); } catch { /* privémodus */ }
+    setPcDialog(null);
+    logoutGuarded();
+  };
+  // Na 10 minuten zonder klik of toets gaat het slot er weer op. Niet midden
+  // in niet-opgeslagen instellingen: die zouden anders ongevraagd verdwijnen.
+  const settingsDirtyRef = useRef(false);
+  settingsDirtyRef.current = settingsDirty;
+  useEffect(() => {
+    if (!salonPc || !pcUnlocked) return;
+    const bump = () => { pcActivityRef.current = Date.now(); };
+    window.addEventListener("pointerdown", bump, true);
+    window.addEventListener("keydown", bump, true);
+    const id = setInterval(() => {
+      if (Date.now() - pcActivityRef.current < SALON_PC_IDLE_MS || settingsDirtyRef.current) return;
+      setPcUnlocked(false);
+      setViewRaw(v => SALON_PC_LOCKED_VIEWS.has(v) ? "agenda" : v);
+    }, 15000);
+    return () => { window.removeEventListener("pointerdown", bump, true); window.removeEventListener("keydown", bump, true); clearInterval(id); };
+  }, [salonPc, pcUnlocked]);
+  // Aan- of uitgezet in een ander tabblad: hier meteen meedoen.
+  useEffect(() => {
+    const id = user?.id;
+    if (!id) return;
+    const onStorage = (e) => {
+      if (e.key !== salonPcKey(id)) return;
+      const next = salonPcRead(id);
+      setSalonPc(next);
+      if (next) { setPcUnlocked(false); setViewRaw(v => SALON_PC_LOCKED_VIEWS.has(v) ? "agenda" : v); }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [user?.id]);
   // "Niet opslaan": alle velden van Opslaan terug naar de momentopname. Een
   // factuur die intussen is verstuurd hoogde een teller op; die blijft staan.
   const revertSettings = () => {
@@ -14775,17 +15074,35 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 >
                   <NavIcon name={icon} size={18} color={view === k ? accent : c.textLabel} />
                   <span style={{
+                    flex: 1,
                     fontSize: 13,
                     fontWeight: view === k ? 600 : 400,
                     color: view === k ? accent : c.textSub,
                     letterSpacing: "0.02em"
                   }}>{label}</span>
+                  {pcLocked && SALON_PC_LOCKED_VIEWS.has(k) && <span data-nav-locked={k} style={{ display: "inline-flex", color: c.textMuted }}><LockIcon size={13} /></span>}
                 </div>
               ))}
             </nav>
 
             {/* Sidebar Footer */}
             <div style={{ padding: "12px 20px", borderTop: "1px solid " + c.border, flexShrink: 0 }}>
+              {/* Saloncomputer: laat zien dat het slot erop zit, of (open)
+                  een knop om het er meteen weer op te zetten. */}
+              {salonPc && (
+                <div data-salon-pc-bar={pcUnlocked ? "open" : "locked"} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, minHeight: 28, fontSize: 11, color: pcUnlocked ? accent : c.textLabel }}>
+                  <LockIcon size={14} open={pcUnlocked} />
+                  <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {pcUnlocked ? (lang === "nl" ? "Ontgrendeld" : lang === "es" ? "Desbloqueado" : "Unlocked") : (lang === "nl" ? "Saloncomputer" : lang === "es" ? "Ordenador del salón" : "Salon computer")}
+                  </span>
+                  {pcUnlocked && (
+                    <button type="button" className="btn-ghost" data-salon-pc-lock onClick={lockPc}
+                      style={{ width: "auto", padding: "5px 10px", fontSize: 10, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      {lang === "nl" ? "Vergrendel" : lang === "es" ? "Bloquear" : "Lock"}
+                    </button>
+                  )}
+                </div>
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                 <ThemeToggle />
                 <LangToggle lang={lang} setLang={setLang} />
@@ -14845,6 +15162,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, fontWeight: 400, letterSpacing: "0.06em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{salonData.name}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                {salonPc && pcUnlocked && (
+                  <button type="button" data-salon-pc-lock onClick={lockPc}
+                    aria-label={lang === "nl" ? "Vergrendel" : lang === "es" ? "Bloquear" : "Lock"} title={lang === "nl" ? "Vergrendel" : lang === "es" ? "Bloquear" : "Lock"}
+                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${accent}55`, background: `${accent}12`, color: accent, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+                    <LockIcon size={15} open />
+                  </button>
+                )}
                 <ThemeToggle />
                 <LangToggle lang={lang} setLang={setLang} />
               </div>
@@ -15714,7 +16038,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               </button>
                             )}
                           </div>
-                          <span data-kassa-sold-total style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, color: accent, lineHeight: 1 }}>{fmtAmt(cur, dayTotal)}</span>
+                          {!pcLocked && <span data-kassa-sold-total style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, color: accent, lineHeight: 1 }}>{fmtAmt(cur, dayTotal)}</span>}
                         </div>
                         {dayLoading ? (
                           <div style={{ fontSize: 11, color: c.textMuted, padding: "6px 0 10px", textAlign: "center" }}>
@@ -15742,6 +16066,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             </div>
                           );
                         })}
+                        {/* Saloncomputer op slot: geen verkooprapporten voor het team. */}
+                        {!pcLocked && <>
                         {/* Vier gelijke rapportknoppen onder één kopje: op desktop
                             vier op een rij, op de telefoon 2×2 (Faisal 16-09:
                             "symmetrisch" — de wrap gaf 3+1). Volle naam in de tooltip. */}
@@ -15771,11 +16097,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             </button>
                           ))}
                         </div>
+                        </>}
                         {/* Kasboek (22-09-2026): beginsaldo, kas in / kas uit,
-                            telling — volgt de dagkeuze hierboven. */}
+                            telling — volgt de dagkeuze hierboven. Op een
+                            saloncomputer op slot blijft het kasboek (wie afsluit
+                            telt de la), maar zonder export. */}
                         <Kasboek supabase={supabase} ownerId={salonData.owner_id} day={day} isToday={isToday} dayLabel={dayLabel} cashRows={cashRows}
                           lang={lang} c={c} accent={accent} cur={cur} toast={toast} showConfirm={showConfirm}
-                          onExport={(scope, format) => exportCashbook(scope, format, day)} />
+                          onExport={pcLocked ? null : (scope, format) => exportCashbook(scope, format, day)} />
                       </div>
                     );
                   })()}
@@ -16132,6 +16461,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           {view === "klanten" && (
             <CustomersView ownerId={salonData.owner_id} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast} staffList={salonData.staff || []} serviceList={salonData.services || []} cur={cur} birthdayOn={!!salonData.birthday_feature_enabled} countryCode={salonData.country_code} timezone={salonData.timezone}
               onOpenReceivables={(cl) => { setInvoiceFilter("receivable"); setInvoiceSearch(cl.email || cl.name || ""); setInvoicesShown(INVOICES_FOLD); setView("facturen"); }}
+              hideMoney={pcLocked}
               loyalty={salonData.loyalty_enabled ? { enabled: true, perStaff: !!salonData.loyalty_per_staff, selectedOnly: salonData.loyalty_scope === "selected", visits: salonData.loyalty_visits, pct: salonData.loyalty_discount_pct, since: salonData.loyalty_since || null, salonName: salonData.name, slug: salonData.id, countryCode: salonData.country_code } : null} />
           )}
 
@@ -16408,7 +16738,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       <div style={{ flex: 1, textAlign: "center", minWidth: 0 }}>
                         <div data-day-title style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 22 : 26, fontWeight: 300, lineHeight: 1.1, textTransform: "capitalize", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titel}</div>
                         <div style={{ fontSize: 10, color: c.textLabel, marginTop: 3, letterSpacing: "0.04em", display: "flex", justifyContent: "center", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                          <span>{dayCount} {dayCount === 1 ? L("afspraak", "appointment", "cita") : L("afspraken", "appointments", "citas")} · {fmtWhole(expected)} {L("verwacht", "expected", "previsto")}</span>
+                          <span>{dayCount} {dayCount === 1 ? L("afspraak", "appointment", "cita") : L("afspraken", "appointments", "citas")}{pcLocked ? "" : ` · ${fmtWhole(expected)} ${L("verwacht", "expected", "previsto")}`}</span>
                           {!isTodaySel && <span role="button" tabIndex={0} onClick={() => setCalDate(todayStr)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCalDate(todayStr); } }} style={{ cursor: "pointer", color: `color-mix(in srgb, ${accent} 45%, ${c.text})`, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", fontSize: 9 }}>{t.backToToday}</span>}
                         </div>
                       </div>
@@ -16475,7 +16805,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {lang === "nl" ? "Oudere periode ophalen…" : lang === "es" ? "Cargando período anterior…" : "Loading earlier period…"}
                 </div>
               )}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 16, padding: "14px 18px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 14, boxShadow: "0 22px 40px -26px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.04)", opacity: periodExtraLoading ? 0.5 : 1 }}>
+              <div data-agenda-period-stats style={{ display: "grid", gridTemplateColumns: pcLocked ? "repeat(3, 1fr)" : "repeat(4, 1fr)", gap: 10, marginBottom: 16, padding: "14px 18px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 14, boxShadow: "0 22px 40px -26px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.04)", opacity: periodExtraLoading ? 0.5 : 1 }}>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Totaal" : "Total"}</div>
                   <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.length}</div>
@@ -16488,10 +16818,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Voltooid" : lang === "es" ? "Completada" : "Completed"}</div>
                   <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodDone}</div>
                 </div>
-                <div>
+                {/* Saloncomputer op slot: geen omzet in beeld voor het team. */}
+                {!pcLocked && (
+                <div data-agenda-revenue>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Omzet" : lang === "es" ? "Ingresos" : "Revenue"}</div>
                   <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtAmt(cur, periodRevenue)}</div>
                 </div>
+                )}
               </div>
 
               {/* DAY VIEW — timeline for the selected date so the owner sees
@@ -22939,6 +23272,46 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     ))}
                   </div>
                 )}
+                {/* Saloncomputer (06-12-2026): per apparaat, dus niet via Opslaan
+                    en niet in de database. Zie SALON_PC_LOCKED_VIEWS. */}
+                {((salonData.staff || []).length > 0 || salonPc) && (
+                  <div data-salon-pc-card={salonPc ? "on" : "off"} style={{ padding: "12px 14px", background: c.bg, border: `1px solid ${salonPc ? `${accent}55` : c.border}`, borderRadius: 12, marginBottom: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
+                      <span style={{ display: "inline-flex", color: salonPc ? accent : c.textLabel }}><LockIcon size={13} /></span>
+                      <div style={{ flex: 1, fontSize: 11, fontWeight: 600, color: c.text }}>
+                        {lang === "nl" ? "Saloncomputer" : lang === "es" ? "Ordenador del salón" : "Salon computer"}
+                      </div>
+                      {salonPc && (
+                        <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", padding: "3px 8px", borderRadius: 6, background: `${accent}18`, color: accent, whiteSpace: "nowrap" }}>
+                          {lang === "nl" ? "Aan op deze computer" : lang === "es" ? "Activo en este ordenador" : "On for this computer"}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.5, marginBottom: 10 }}>
+                      {lang === "nl" ? `Werkt je team op één computer of iPad in de salon, ingelogd met jouw account? Zet dit dan aan óp die computer. De app opent dan op de agenda, omzet en rapporten zijn weg, en ${t.dashboard}, ${t.analytics}, ${t.invoices} en ${t.settings} vragen jouw pincode. Op je eigen telefoon blijft alles gewoon zichtbaar.`
+                        : lang === "es" ? `¿Tu equipo trabaja en un solo ordenador o iPad del salón, con tu cuenta? Actívalo en ese ordenador. La app se abrirá en el calendario, los ingresos y los informes desaparecen, y ${t.dashboard}, ${t.analytics}, ${t.invoices} y ${t.settings} piden tu PIN. En tu propio teléfono lo sigues viendo todo.`
+                        : `Does your team work on one computer or iPad in the salon, logged in with your account? Turn this on on that computer. The app then opens on the calendar, revenue and reports are hidden, and ${t.dashboard}, ${t.analytics}, ${t.invoices} and ${t.settings} ask for your PIN. Your own phone still shows everything.`}
+                      {salonPc && (lang === "nl" ? " Na 10 minuten zonder gebruik gaat het slot er vanzelf weer op."
+                        : lang === "es" ? " Tras 10 minutos sin uso, se vuelve a bloquear solo."
+                        : " After 10 minutes without use, it locks again by itself.")}
+                    </div>
+                    {salonPc ? (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button type="button" className="btn-ghost" data-salon-pc-change onClick={() => setPcDialog({ mode: "setup" })} style={{ width: "auto", fontSize: 10, padding: "8px 14px" }}>
+                          {lang === "nl" ? "Pincode wijzigen" : lang === "es" ? "Cambiar PIN" : "Change PIN"}
+                        </button>
+                        <button type="button" className="btn-ghost" data-salon-pc-off onClick={turnOffPc} style={{ width: "auto", fontSize: 10, padding: "8px 14px" }}>
+                          {lang === "nl" ? "Uitzetten" : lang === "es" ? "Desactivar" : "Turn off"}
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="btn-primary" data-salon-pc-on onClick={() => setPcDialog({ mode: "setup" })} style={{ width: "auto", fontSize: 10, padding: "9px 16px", display: "inline-flex", alignItems: "center", gap: 8 }}>
+                        <LockIcon size={13} />
+                        {lang === "nl" ? "Aanzetten op deze computer" : lang === "es" ? "Activar en este ordenador" : "Turn on for this computer"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {(salonData.staff || []).length === 0 && (
                   <div style={{ fontSize: 11, color: c.textMuted, textAlign: "center", padding: "12px 0" }}>{t.noStaff}</div>
                 )}
@@ -26895,7 +27268,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
             const restActief = rest.some(([k]) => k === view);
             const knop = (k, icon, label, actief, onClick) => (
               <div key={k} data-tour={`nav-${k}`} className="nav-item" role="tab" tabIndex={0} aria-selected={actief} onClick={onClick} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }} style={{ gap: 3, flex: 1, minWidth: 0 }}>
-                <span style={{ width: 36, height: 26, borderRadius: 8, background: actief ? `${accent}18` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s" }}><NavIcon name={icon} size={18} color={actief ? accent : c.textMuted} /></span>
+                <span style={{ width: 36, height: 26, borderRadius: 8, background: actief ? `${accent}18` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s", position: "relative" }}><NavIcon name={icon} size={18} color={actief ? accent : c.textMuted} />
+                  {pcLocked && SALON_PC_LOCKED_VIEWS.has(k) && <span data-nav-locked={k} style={{ position: "absolute", right: 0, bottom: -1, display: "inline-flex", background: c.bg, borderRadius: 4, padding: 1, color: c.textMuted }}><LockIcon size={10} /></span>}</span>
                 <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.03em", textTransform: "uppercase", color: actief ? accent : c.textMuted, transition: "color 0.2s", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{label}</span>
               </div>
             );
@@ -26912,6 +27286,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", minHeight: 52, borderRadius: 10, fontSize: 14, cursor: "pointer", color: view === k ? accent : c.text, background: view === k ? `${accent}12` : "transparent", fontWeight: view === k ? 600 : 500 }}>
                         <span className="vl-ico-tile" style={view === k ? undefined : { background: c.inputBg, color: c.textSub }}><NavIcon name={icon} size={16} color="currentColor" /></span>
                         <span style={{ flex: 1 }}>{label}</span>
+                        {pcLocked && SALON_PC_LOCKED_VIEWS.has(k) && <span data-nav-locked={k} style={{ display: "inline-flex", color: c.textMuted }}><LockIcon size={14} /></span>}
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={c.textMuted} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
                       </div>
                     ))}
@@ -26944,6 +27319,12 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
           <div style={{ position: "fixed", bottom: isMobile ? "calc(80px + env(safe-area-inset-bottom, 0px))" : 24, left: isMobile ? 0 : 260, right: 0, display: "flex", justifyContent: "center", zIndex: 99, pointerEvents: "none" }}>
             <button style={{ background: accent, color: c.btnOnDark, border: "none", borderRadius: 8, padding: isMobile ? "12px 36px" : "14px 48px", fontFamily: "'Jost',sans-serif", fontSize: isMobile ? 12 : 13, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", pointerEvents: "auto", boxShadow: `0 4px 20px ${accent}44, 0 8px 32px rgba(0,0,0,0.5)` }} data-settings-save data-settings-dirty={settingsDirty ? "1" : "0"} onClick={() => { saveSettings(); }}>{saved ? t.saved : t.save}</button>
           </div>
+        )}
+
+        {/* Saloncomputer: de pincode-vraag (ontgrendelen of een pincode kiezen). */}
+        {pcDialog && (
+          <SalonPcDialog mode={pcDialog.mode} cfg={salonPc} lang={lang} c={c} accent={accent} isMobile={isMobile}
+            onClose={() => setPcDialog(null)} onUnlock={unlockPc} onSave={savePcPin} onForgotLogout={forgotPcLogout} />
         )}
 
         {/* Instellingen verlaten met iets niet opgeslagen (06-12-2026): opslaan,

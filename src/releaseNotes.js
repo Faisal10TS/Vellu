@@ -14,6 +14,25 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (Tammy Taylor Bonaire): één computer in de salon voor het hele
+    // team, ingelogd als eigenaar. Saloncomputer per apparaat: opent op de
+    // agenda, geen omzet, Dashboard/Analytics/Facturen/Instellingen achter een
+    // pincode.
+    id: "2026-12-06f",
+    date: "2026-12-06",
+    title: { nl: "Saloncomputer voor je team", en: "Salon computer for your team", es: "Ordenador del salón para tu equipo" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Werkt je team op één computer of iPad in de salon, ingelogd met jouw account? Zet op die computer Saloncomputer aan bij Instellingen > Team. De app opent dan op de agenda, omzet en rapporten zijn weg, en Dashboard, Analytics, Facturen en Instellingen vragen jouw pincode. Op je eigen telefoon zie je alles gewoon.",
+          en: "Does your team work on one computer or iPad in the salon, logged in with your account? Turn on Salon computer under Settings > Team on that computer. The app then opens on the calendar, revenue and reports are hidden, and Dashboard, Analytics, Invoices and Settings ask for your PIN. Your own phone still shows everything.",
+          es: "¿Tu equipo trabaja en un solo ordenador o iPad del salón, con tu cuenta? Activa Ordenador del salón en Ajustes > Equipo en ese ordenador. La app se abre en el calendario, los ingresos y los informes desaparecen, y Panel, Estadísticas, Facturas y Ajustes piden tu PIN. En tu propio teléfono lo sigues viendo todo.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026: wie in Instellingen iets wijzigt en weggaat zonder Opslaan
     // krijgt de vraag "Wijzigingen opslaan?" (Opslaan / Niet opslaan / Verder
     // aanpassen), met de tabbladen waarin iets is gewijzigd.
