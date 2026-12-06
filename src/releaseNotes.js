@@ -14,6 +14,31 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026: de meldingen aan de salon (nieuwe boeking, annulering door de
+    // klant, wachtlijst, vervallen reservering) hadden nog de oude opmaak.
+    id: "2026-12-06q",
+    date: "2026-12-06",
+    title: { nl: "Meldingen aan de salon in de nieuwe stijl", en: "Salon notifications in the new style", es: "Avisos al salón con el nuevo estilo" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De mails die jij en je team krijgen bij een nieuwe boeking of reservering, een annulering door een klant, een aanmelding op de wachtlijst en een vervallen reservering hebben nu dezelfde opmaak als de mails aan je klanten: icoontjes in je salonkleur, de klant bovenaan en datum en tijd samen. Ook deze mails passen zich aan als je telefoon in donkere modus staat.",
+          en: "The emails you and your team get for a new booking or reservation, a cancellation by a client, a waitlist request and an expired reservation now look like the emails to your clients: icons in your salon colour, the client at the top and date and time together. These emails also adapt when your phone is in dark mode.",
+          es: "Los correos que tú y tu equipo reciben por una reserva nueva, una cancelación de un cliente, una solicitud de lista de espera y una reserva caducada ahora tienen el mismo diseño que los correos a tus clientes: iconos en el color de tu salón, el cliente arriba y la fecha y la hora juntas. También se adaptan cuando tu teléfono está en modo oscuro.",
+        },
+      },
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "De mails die je van de salon krijgt bij een nieuwe boeking of reservering, een annulering door een klant, een aanmelding op de wachtlijst en een vervallen reservering hebben een nieuwe opmaak: icoontjes in de salonkleur, de klant bovenaan en datum en tijd samen.",
+          en: "The emails you get from the salon for a new booking or reservation, a cancellation by a client, a waitlist request and an expired reservation have a new look: icons in the salon colour, the client at the top and date and time together.",
+          es: "Los correos que recibes del salón por una reserva nueva, una cancelación de un cliente, una solicitud de lista de espera y una reserva caducada tienen un nuevo diseño: iconos en el color del salón, el cliente arriba y la fecha y la hora juntas.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (Tammy Taylor Bonaire): "ze hebben niet dezelfde pauzes". Pauze
     // per teamlid per werkdag (staffBreak.jsx); boekingspagina, book-appointment
     // en reschedule-appointment houden er rekening mee.

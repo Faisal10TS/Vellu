@@ -9,8 +9,9 @@
 // werd daar donker met een donker icoon erop.
 //
 // GEBRUIK   /api/email-icon?n=<icoon>&c=<rrggbb>&m=light|dark
-//   n: calendar | scissors | mappin | tag | clock | check | calbtn
+//   n: calendar | scissors | mappin | tag | clock | user | chat | check | calbtn
 //      | hclock | hx | hrefresh | hreceipt | hbell
+//      (user en chat sinds 06-12-2026, voor de meldingen aan de salon)
 //      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen;
 //       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
@@ -69,6 +70,11 @@ const ICONS = {
   receipt: [[[14, 2], [6, 2], ...arcTo([6, 2], 2, 0, 0, [4, 4], 10).slice(1), [4, 20], ...arcTo([4, 20], 2, 0, 0, [6, 22], 10).slice(1), [18, 22], ...arcTo([18, 22], 2, 0, 0, [20, 20], 10).slice(1), [20, 8], [14, 2]], [[14, 2], [14, 8], [20, 8]], [[16, 13], [8, 13]], [[16, 17], [8, 17]], [[10, 9], [8, 9]]],
   // M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 + M13.73 21a2 2 0 0 1-3.46 0
   bell: [[...arcTo([18, 8], 6, 0, 0, [6, 8], 32), ...cubic([6, 8], [6, 15], [3, 17], [3, 17]).slice(1), [21, 17], ...cubic([21, 17], [21, 17], [18, 15], [18, 8]).slice(1)], arcTo([13.73, 21], 2, 0, 1, [10.27, 21], 12)],
+  // Sinds 06-12-2026 voor de meldingen aan de salon (NavIcon user en chat).
+  // M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2 + cirkel 12,7 r4
+  user: [[[20, 21], [20, 19], ...arcTo([20, 19], 4, 0, 0, [16, 15], 10).slice(1), [8, 15], ...arcTo([8, 15], 4, 0, 0, [4, 19], 10).slice(1), [4, 21]], circle(12, 7, 4)],
+  // M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z
+  chat: [[[21, 15], ...arcTo([21, 15], 2, 0, 1, [19, 17], 10).slice(1), [7, 17], [3, 21], [3, 5], ...arcTo([3, 5], 2, 0, 1, [5, 3], 10).slice(1), [19, 3], ...arcTo([19, 3], 2, 0, 1, [21, 5], 10).slice(1), [21, 15]]],
 };
 const SEGS = {};
 for (const [k, lines] of Object.entries(ICONS)) {
@@ -126,6 +132,8 @@ const SPEC = {
   check: { size: 224, icon: "check", iconPx: 104, tile: "circle" },
   calbtn: { size: 52, icon: "calendar", iconPx: 52, tile: null },
   clock: { size: 120, icon: "clock", iconPx: 56, tile: "rrect" },
+  user: { size: 120, icon: "user", iconPx: 56, tile: "rrect" },
+  chat: { size: 120, icon: "chat", iconPx: 56, tile: "rrect" },
   // Grote ronde iconen bovenaan een mail (zoals het vinkje van de bevestiging).
   hclock: { size: 224, icon: "clock", iconPx: 96, tile: "circle" },
   hx: { size: 224, icon: "x", iconPx: 96, tile: "circle" },

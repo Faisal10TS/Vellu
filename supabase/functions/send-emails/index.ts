@@ -472,7 +472,8 @@ const sCU=safeImgSrc(b.cancel_url);
 // label + waarde, bedrag rechts groot), daaronder knoppen. Elk gekleurd element
 // heeft een vl-klasse; mailDoc geeft daar de donkere versie bij. Een element
 // zonder klasse blijft in donkere modus licht (of donkere tekst op donker).
-// Meldingen aan de salon (booking_notification e.d.) houden de oude opmaak.
+// Meldingen aan de salon (booking_notification e.d.) volgen sinds 06-12-2026
+// ook (sMail, onder replyHint).
 const nLab=(t)=>`<div class="vl-m" style="font-family:${SANS};font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#8a837a;line-height:1.4;">${t}</div>`;
 const nVal=(t)=>`<div class="vl-t" style="font-family:${SANS};font-size:15px;font-weight:500;color:#1a1a1a;line-height:1.4;margin-top:2px;">${t}</div>`;
 const nSub=(t)=>`<div class="vl-m" style="font-family:${SANS};font-size:13px;color:#6b655e;line-height:1.45;margin-top:2px;">${t}</div>`;
@@ -501,7 +502,22 @@ const totRow=(l,r)=>`<tr ${gL}><td style="padding:12px 0 4px;font-weight:600;col
 // Regel onder een melding aan de salon: zegt erbij waar een antwoord heen gaat,
 // zodat niemand per ongeluk de klant schrijft. Alleen als het Reply-To voor
 // deze ontvanger ook echt het klantadres is (zie ownerReplyFor).
-const replyHint=(em)=>ownerReplyFor(em)===clientReply&&clientReply?`<p style="color:#888;font-size:12px;text-align:center;margin:16px 0 0;">${txt(oLang,`Antwoord je op deze mail, dan gaat je bericht rechtstreeks naar ${eC}.`,`If you reply to this email, your message goes straight to ${eC}.`,`Si respondes a este correo, tu mensaje llega directamente a ${eC}.`)}</p>`:"";
+const replyHint=(em)=>ownerReplyFor(em)===clientReply&&clientReply?`<p class="vl-m" style="font-family:${SANS};color:#8a837a;font-size:12px;line-height:1.5;text-align:center;margin:0;word-break:break-word;overflow-wrap:anywhere;">${txt(oLang,`Antwoord je op deze mail, dan gaat je bericht rechtstreeks naar ${eC}.`,`If you reply to this email, your message goes straight to ${eC}.`,`Si respondes a este correo, tu mensaje llega directamente a ${eC}.`)}</p>`:"";
+// MELDINGEN AAN DE SALON IN DE NIEUWE OPMAAK (06-12-2026; tot dan alleen de
+// klantmails, zie hierboven). Zelfde bouwstenen (nHead, nCard, mailDoc met
+// donkere modus), in de taal van de salon (oLang). Inhoud, onderwerp, ontvangers
+// en Reply-To zijn niet veranderd. Datum en tijd staan samen in één vak, zoals
+// in de klantmails. sLab = label in de salontaal; sTxt = langere tekst van de
+// klant (reden, notitie) die ook zonder spaties binnen de kaart afbreekt.
+const sWrap="word-break:break-word;overflow-wrap:anywhere;";
+const sLab=(nl,en,es)=>nLab(txt(oLang,nl,en,es));
+const sTxt=(t)=>`<div class="vl-t" style="font-family:${SANS};font-size:14px;color:#1a1a1a;line-height:1.5;margin-top:2px;${sWrap}">${t}</div>`;
+// Klantregel: naam, daaronder (als de ontvanger klantgegevens mag zien) de
+// extra regels die de aanroeper meegeeft (telefoon, e-mail). Ook die breken af
+// (lange naam of e-mailadres zonder spaties maakt de kaart anders breder dan 320px).
+const sClient=(subs)=>["user",sLab("Klant","Client","Cliente")+`<div style="${sWrap}">${nVal(eC)}${subs.filter(Boolean).map((x)=>nSub(x)).join("")}</div>`];
+const sWhen=(lbl)=>["calendar",lbl+nVal(esc(fmtD(b.date,oLang)))+(b.time?nSub(eT):"")];
+const sMail=(icon,title,intro,rows,em)=>nMail(`${nHead(icon,title,intro)}${nCard(rows)}${replyHint(em)}`);
 // Betaalblok: betaallink (bunq.me/PayPal.Me met bedrag), SEPA-QR + IBAN.
 // Gedeeld door de factuur (type invoice) en Vooruitbetalen (booking_pending_
 // payment / prepay_reminder). Leeg als de salon geen link én geen IBAN heeft.
@@ -593,7 +609,7 @@ const rcp=[];if(b.owner_email)rcp.push(b.owner_email);if(b.staff_emails?.length>
 const eDueO=esc(b.due_text_owner||b.due_text||"");
 // Zelfde zichtbaarheidsregel als _hideContact verderop (die const bestaat hier nog niet).
 const hideC=(em)=>em!==b.owner_email&&b.staff_view_client_contact===false;
-for(const em of rcp){await send(plainText(em),plainText(txt(oLang,`Reservering vervallen: ${b.client_name}`,`Reservation expired: ${b.client_name}`,`Reserva caducada: ${b.client_name}`)),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(oLang,"Reservering vervallen","Reservation expired","Reserva caducada")}</h2><p style="color:#666;margin-bottom:28px;">${txt(oLang,`<strong>${eC}</strong> heeft niet vóór ${eDueO} vooruitbetaald. De reservering bij <strong>${eS}</strong> is vervallen en de tijd is weer vrij in je agenda.`,`<strong>${eC}</strong> did not pay in advance before ${eDueO}. The reservation at <strong>${eS}</strong> has expired and the slot is free again in your agenda.`,`<strong>${eC}</strong> no pagó por adelantado antes del ${eDueO}. La reserva en <strong>${eS}</strong> ha caducado y la hora vuelve a estar libre en tu agenda.`)}</p><div ${bS.replace('margin-bottom:28px;','')}><table ${tS}>${row(txt(oLang,"Klant","Client","Cliente"),eC)}${(b.client_phone&&!hideC(em))?row(txt(oLang,"Telefoon","Phone","Teléfono"),ePh):""}${row(txt(oLang,"Behandeling","Treatment","Servicio"),eSv)}${row(txt(oLang,"Datum","Date","Fecha"),esc(fmtD(b.date,oLang)))}${row(txt(oLang,"Tijd","Time","Hora"),eT)}</table></div>${replyHint(em)}</div>`,ownerReplyFor(em));}}
+for(const em of rcp){await send(plainText(em),plainText(txt(oLang,`Reservering vervallen: ${b.client_name}`,`Reservation expired: ${b.client_name}`,`Reserva caducada: ${b.client_name}`)),sMail("hx",txt(oLang,"Reservering vervallen","Reservation expired","Reserva caducada"),txt(oLang,`<strong>${eC}</strong> heeft niet vóór ${eDueO} vooruitbetaald. De reservering bij <strong>${eS}</strong> is vervallen en de tijd is weer vrij in je agenda.`,`<strong>${eC}</strong> did not pay in advance before ${eDueO}. The reservation at <strong>${eS}</strong> has expired and the slot is free again in your agenda.`,`<strong>${eC}</strong> no pagó por adelantado antes del ${eDueO}. La reserva en <strong>${eS}</strong> ha caducado y la hora vuelve a estar libre en tu agenda.`),[sClient([(b.client_phone&&!hideC(em))?ePh:""]),sWhen(sLab("Was gepland op","Was scheduled for","Estaba programada para")),["scissors",sLab("Behandeling","Treatment","Servicio")+nVal(eSv)]],em),ownerReplyFor(em));}}
 if(type==="booking_confirmation"){
 // ANNULEERTERMIJN KOMT VAN DE SALON, niet uit een vaste tekst. Hier stond
 // "tot 24 uur van tevoren" hardgecodeerd terwijl cancel-appointment
@@ -679,18 +695,21 @@ const pend=!!b.pending_payment;const eDueO=esc(b.due_text||"");
 const subj=pend?txt(oLang,`Nieuwe reservering (wacht op betaling): ${b.client_name}`,`New reservation (awaiting payment): ${b.client_name}`,`Nueva reserva (pendiente de pago): ${b.client_name}`):txt(oLang,`Nieuwe boeking: ${b.client_name}`,`New booking: ${b.client_name}`,`Nueva reserva: ${b.client_name}`);
 const h2=pend?txt(oLang,"Nieuwe reservering: wacht op betaling","New reservation: awaiting payment","Nueva reserva: pendiente de pago"):txt(oLang,"Nieuwe boeking!","New booking!","¡Nueva reserva!");
 const intro=pend?txt(oLang,`<strong>${eC}</strong> heeft gereserveerd bij <strong>${eS}</strong> en betaalt vooruit, uiterlijk <strong>${eDueO}</strong>. Zet de afspraak in de app op "Betaling ontvangen" zodra het geld binnen is; dan krijgt de klant haar bevestiging. Blijft de betaling uit, dan vervalt de reservering vanzelf en komt de tijd weer vrij.`,`<strong>${eC}</strong> reserved at <strong>${eS}</strong> and pays in advance, by <strong>${eDueO}</strong> at the latest. Mark the appointment as "Payment received" in the app once the money is in; the client then gets her confirmation. If the payment does not arrive, the reservation expires automatically and the slot is released.`,`<strong>${eC}</strong> ha reservado en <strong>${eS}</strong> y paga por adelantado, como muy tarde el <strong>${eDueO}</strong>. Marca la cita como "Pago recibido" en la app en cuanto llegue el dinero; el cliente recibirá entonces su confirmación. Si el pago no llega, la reserva caduca automáticamente y la hora vuelve a quedar libre.`):txt(oLang,`Er is een nieuwe afspraak gemaakt bij <strong>${eS}</strong>`,`A new appointment was booked at <strong>${eS}</strong>`,`Se ha reservado una nueva cita en <strong>${eS}</strong>`);
-for(const em of rcp){await send(plainText(em),plainText(subj),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${h2}</h2><p style="color:#666;margin-bottom:28px;">${intro}</p><div ${bS.replace('margin-bottom:28px;','')}><table ${tS}>${row(txt(oLang,"Klant","Client","Cliente"),eC)}${(b.client_phone&&!_hideContact(em))?row(txt(oLang,"Telefoon","Phone","Teléfono"),ePh):""}${row(txt(oLang,"Behandeling","Treatment","Servicio"),eSv)}${row(txt(oLang,"Datum","Date","Fecha"),esc(fmtD(b.date,oLang)))}${row(txt(oLang,"Tijd","Time","Hora"),eT)}${pend?row(txt(oLang,"Betaling","Payment","Pago"),txt(oLang,`Vooruitbetaling vóór ${eDueO}`,`Prepayment before ${eDueO}`,`Pago por adelantado antes del ${eDueO}`)):""}${_hidePrice(em)?"":totRow(txt(oLang,"Totaal","Total","Total"),fP(b.price))}</table></div>${replyHint(em)}</div>`,ownerReplyFor(em));}}
+// Nieuwe opmaak (06-12-2026): bel bovenaan bij een boeking, klok bij een
+// reservering die nog op betaling wacht (zoals de klant die mail ook krijgt).
+for(const em of rcp){await send(plainText(em),plainText(subj),sMail(pend?"hclock":"hbell",h2,intro,[sClient([(b.client_phone&&!_hideContact(em))?ePh:""]),sWhen(sLab("Wanneer","When","Cuándo")),["scissors",sLab("Behandeling","Treatment","Servicio")+nVal(eSv)],pend?["clock",sLab("Betaling","Payment","Pago")+nVal(txt(oLang,`Vooruitbetaling vóór ${eDueO}`,`Prepayment before ${eDueO}`,`Pago por adelantado antes del ${eDueO}`))]:null,_hidePrice(em)?null:["tag",sLab("Totaal","Total","Total"),fP(b.price)]],em),ownerReplyFor(em));}}
 // Owner/staff notification that a CLIENT cancelled their own appointment
 // (via the cancel link in their booking email). Fired server-side by the
 // cancel-appointment edge function so it lands even if the client closes
-// the tab. Red accent + optional cancellation reason. Distinct from the
-// green "Nieuwe boeking!" booking_notification above.
+// the tab. Optional cancellation reason. Since 06-12-2026 in the new layout
+// (round x like the client's cancellation mail; before: a red heading).
 if(type==="owner_cancellation"){
 const rcp=[];if(b.owner_email)rcp.push(b.owner_email);if(b.staff_emails?.length>0)rcp.push(...b.staff_emails);
 const eR=b.reason?esc(String(b.reason).slice(0,300)):"";
-const reasonRow=eR?`<tr><td ${cL}>${txt(oLang,"Reden","Reason","Motivo")}</td><td ${cR}>${eR}</td></tr>`:"";
 const subj=txt(oLang,`Afspraak geannuleerd: ${b.client_name}`,`Appointment cancelled: ${b.client_name}`,`Cita cancelada: ${b.client_name}`);
-for(const em of rcp){await send(plainText(em),plainText(subj),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;color:#dc2626;">${txt(oLang,"Afspraak geannuleerd","Appointment cancelled","Cita cancelada")}</h2><p style="color:#666;margin-bottom:28px;">${txt(oLang,`<strong>${eC}</strong> heeft de afspraak bij <strong>${eS}</strong> geannuleerd. Deze tijd is nu weer vrij in je agenda.`,`<strong>${eC}</strong> cancelled their appointment at <strong>${eS}</strong>. This slot is now free again in your agenda.`,`<strong>${eC}</strong> canceló su cita en <strong>${eS}</strong>. Este horario vuelve a estar libre en tu agenda.`)}</p><div ${bS.replace('margin-bottom:28px;','')}><table ${tS}>${row(txt(oLang,"Klant","Client","Cliente"),eC)}${(b.client_phone&&!_hideContact(em))?row(txt(oLang,"Telefoon","Phone","Teléfono"),ePh):""}${row(txt(oLang,"Behandeling","Treatment","Servicio"),eSv)}${row(txt(oLang,"Datum","Date","Fecha"),esc(fmtD(b.date,oLang)))}${row(txt(oLang,"Tijd","Time","Hora"),eT)}${reasonRow}</table></div>${replyHint(em)}</div>`,ownerReplyFor(em));}}
+// Nieuwe opmaak (06-12-2026): rond kruis in de salonkleur, zoals de annuleringsmail
+// aan de klant (de rode kop van vroeger valt weg); de reden met een tekstwolkje.
+for(const em of rcp){await send(plainText(em),plainText(subj),sMail("hx",txt(oLang,"Afspraak geannuleerd","Appointment cancelled","Cita cancelada"),txt(oLang,`<strong>${eC}</strong> heeft de afspraak bij <strong>${eS}</strong> geannuleerd. Deze tijd is nu weer vrij in je agenda.`,`<strong>${eC}</strong> cancelled their appointment at <strong>${eS}</strong>. This slot is now free again in your agenda.`,`<strong>${eC}</strong> canceló su cita en <strong>${eS}</strong>. Este horario vuelve a estar libre en tu agenda.`),[sClient([(b.client_phone&&!_hideContact(em))?ePh:""]),sWhen(sLab("Was gepland op","Was scheduled for","Estaba programada para")),["scissors",sLab("Behandeling","Treatment","Servicio")+nVal(eSv)],eR?["chat",sLab("Reden","Reason","Motivo")+sTxt(eR)]:null],em),ownerReplyFor(em));}}
 // Annulering, bericht aan de KLANT. Twee paden sturen dit type:
 //  - de klant zegt zelf af via haar annuleerlink (cancel-appointment, met het
 //    interne geheim): "succesvol geannuleerd", een bevestiging van wat ze deed;
@@ -903,11 +922,14 @@ await send(plainText(b.client_email),plainText(txt(lang,`Je staat op de wachtlij
 if(type==="waitlist_joined"){
 const rcp=[];if(b.owner_email)rcp.push(b.owner_email);if(b.staff_emails?.length>0)rcp.push(...b.staff_emails);
 const ds=(Array.isArray(b.dates)?b.dates:(b.date?[b.date]:[]));
-const daysStr=ds.map(d=>esc(fmtD(d,oLang))).join("<br/>");
 const eNo=b.notes?esc(String(b.notes).slice(0,300)):"";
 const eEm=esc(b.client_email);
 const subj=txt(oLang,`Nieuwe wachtlijst-aanmelding: ${b.client_name}`,`New waitlist request: ${b.client_name}`,`Nueva solicitud de lista de espera: ${b.client_name}`);
-for(const em of rcp){await send(plainText(em),plainText(subj),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(oLang,"Nieuwe wachtlijst-aanmelding","New waitlist request","Nueva solicitud de lista de espera")}</h2><p style="color:#666;margin-bottom:28px;">${txt(oLang,`<strong>${eC}</strong> wil op de wachtlijst bij <strong>${eS}</strong>.`,`<strong>${eC}</strong> wants to join the waitlist at <strong>${eS}</strong>.`,`<strong>${eC}</strong> quiere unirse a la lista de espera de <strong>${eS}</strong>.`)}</p><div ${bS.replace('margin-bottom:28px;','')}><table ${tS}>${row(txt(oLang,"Klant","Client","Cliente"),eC)}${_hideContact(em)?"":row(txt(oLang,"E-mail","Email","Correo"),eEm)}${(b.client_phone&&!_hideContact(em))?row(txt(oLang,"Telefoon","Phone","Teléfono"),ePh):""}${b.service_name?row(txt(oLang,"Behandeling","Treatment","Servicio"),eSv):""}${b.staff_name?row(txt(oLang,"Medewerker","Staff","Personal"),esc(b.staff_name)):""}${row(txt(oLang,ds.length===1?"Gewenste dag":"Gewenste dagen",ds.length===1?"Preferred day":"Preferred days",ds.length===1?"Día preferido":"Días preferidos"),daysStr)}${eNo?`<tr><td ${cL}>${txt(oLang,"Notitie","Note","Nota")}</td><td ${cR}>${eNo}</td></tr>`:""}</table></div>${replyHint(em)}</div>`,ownerReplyFor(em));}}
+// Nieuwe opmaak (06-12-2026): klok bovenaan, zoals de wachtlijstmail aan de klant.
+// Medewerker onder de behandeling ("Medewerker: Noor"); zonder behandeling een
+// eigen regel. Elke gewenste dag op een eigen regel.
+const staffL=b.staff_name?`${txt(oLang,"Medewerker","Staff","Personal")}: ${esc(b.staff_name)}`:"";
+for(const em of rcp){await send(plainText(em),plainText(subj),sMail("hclock",txt(oLang,"Nieuwe wachtlijst-aanmelding","New waitlist request","Nueva solicitud de lista de espera"),txt(oLang,`<strong>${eC}</strong> wil op de wachtlijst bij <strong>${eS}</strong>.`,`<strong>${eC}</strong> wants to join the waitlist at <strong>${eS}</strong>.`,`<strong>${eC}</strong> quiere unirse a la lista de espera de <strong>${eS}</strong>.`),[sClient(_hideContact(em)?[]:[eEm,b.client_phone?ePh:""]),["calendar",sLab(ds.length===1?"Gewenste dag":"Gewenste dagen",ds.length===1?"Preferred day":"Preferred days",ds.length===1?"Día preferido":"Días preferidos")+ds.map((d)=>nVal(esc(fmtD(d,oLang)))).join("")],b.service_name?["scissors",sLab("Behandeling","Treatment","Servicio")+nVal(eSv)+(staffL?nSub(staffL):"")]:(staffL?["scissors",sLab("Medewerker","Staff","Personal")+nVal(esc(b.staff_name))]:null),eNo?["chat",sLab("Notitie","Note","Nota")+sTxt(eNo)]:null],em),ownerReplyFor(em));}}
 // Uitnodiging voor een teamlid (R-02, 05-10-2026). Alleen van de server:
 // create-staff-account maakt een eenmalig token en vraagt deze mail aan. De
 // link is het bewijs dat de stylist dit postvak bezit; zonder link geen
