@@ -14,6 +14,32 @@
 
 export const RELEASES = [
   {
+    // 06-12-2026 (Tammy Taylor Bonaire): de klantenimport uit SARA nam geen
+    // telefoonnummers mee (kolom "MobielNummer" niet herkend). Kolommen nu in
+    // elke schrijfwijze; opnieuw importeren vult aan, nooit dubbel.
+    id: "2026-12-06n",
+    date: "2026-12-06",
+    title: { nl: "Klanten importeren: nummers en geen dubbelen", en: "Client import: numbers, no duplicates", es: "Importar clientes: números y sin duplicados" },
+    items: [
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Klanten importeren herkent kolommen nu ook als ze anders geschreven zijn, zoals MobielNummer, Phone_number of TelNr. Eerder kwamen telefoonnummers en verjaardagen zo soms niet mee, zonder melding.",
+          en: "Client import now recognises columns written differently too, like MobielNummer, Phone_number or TelNr. Before, phone numbers and birthdays sometimes didn't come along, without a warning.",
+          es: "Importar clientes ahora reconoce columnas escritas de otra forma, como MobielNummer, Phone_number o TelNr. Antes, los teléfonos y cumpleaños a veces no se importaban, sin aviso.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Hetzelfde bestand nog een keer importeren geeft geen dubbele klanten. Klanten die er al staan krijgen alleen een ontbrekend telefoonnummer of verjaardag erbij; notities en wat je zelf hebt aangepast blijven staan. Vooraf zie je welke kolommen we gebruiken en hoeveel klanten nieuw zijn of worden aangevuld.",
+          en: "Importing the same file again doesn't create duplicate clients. Clients already in your list only get a missing phone number or birthday added; notes and anything you changed stay as they are. Beforehand you see which columns we use and how many clients are new or get filled in.",
+          es: "Importar el mismo archivo otra vez no crea clientes duplicados. Los clientes que ya están solo reciben el teléfono o cumpleaños que falta; las notas y lo que tú cambiaste se quedan igual. Antes ves qué columnas usamos y cuántos clientes son nuevos o se completan.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (TT Bonaire): bij een teamlid stonden alle diensten door
     // elkaar; nu per hoofdcategorie en categorie, zoals de dienstenlijst.
     id: "2026-12-06l",

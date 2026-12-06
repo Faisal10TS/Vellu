@@ -1171,169 +1171,66 @@ const clientFileError = (err, lang) => {
 };
 
 // Klanten-IMPORT — voor salons die overstappen vanuit een andere app.
-// Leest een CSV met (minimaal) een naam en zet elke regel in manual_clients,
-// de tabel voor handmatig toegevoegde klanten. Duplicaten op e-mail of naam
-// worden overgeslagen zodat je hetzelfde bestand rustig twee keer kunt sturen.
-function ClientImportBlock({ ownerId, lang, c, accent, toast }) {
+// Zelfde weg als Klanten > Importeren: bestand lezen (csvRowsToClients, ook
+// SARA-kolomnamen als "MobielNummer"), vooraf uitrekenen wat er gebeurt
+// (planClientImport) en dat in de preview laten zien. Bekende klanten worden
+// alleen aangevuld (telefoon, verjaardag), nooit dubbel toegevoegd, dus
+// hetzelfde bestand twee keer sturen kan.
+function ClientImportBlock({ ownerId, lang, c, accent, toast, countryCode = "NL" }) {
   const [busy, setBusy] = useState(false);
-
-  const parse = async (file) => {
-    // Excel: zelfde objectvorm (kolomnaam in kleine letters → waarde).
-    const sheet = await readClientSpreadsheet(file);
-    if (sheet) {
-      if (sheet.length < 2) return [];
-      const head = sheet[0].map(h => h.toLowerCase());
-      return sheet.slice(1).map(cells => { const o = {}; head.forEach((h, i) => { o[h] = cells[i] || ""; }); return o; });
-    }
-    let text = await file.text();
-    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-    const first = text.split(/\r?\n/)[0] || "";
-    const delim = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ";" : ",";
-    const cut = (line) => {
-      const out = []; let cur = "", q = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (q) { if (ch === '\"') { if (line[i + 1] === '\"') { cur += '\"'; i++; } else q = false; } else cur += ch; }
-        else if (ch === '\"') q = true;
-        else if (ch === delim) { out.push(cur); cur = ""; }
-        else cur += ch;
-      }
-      out.push(cur); return out;
-    };
-    const rows = text.split(/\r?\n/).filter(l => l.trim());
-    if (rows.length < 2) return [];
-    const head = cut(rows[0]).map(h => h.trim().toLowerCase());
-    return rows.slice(1).map(l => {
-      const cells = cut(l); const o = {};
-      head.forEach((h, i) => { o[h] = (cells[i] || "").trim(); });
-      return o;
-    });
-  };
-  const pick = (r, names) => { for (const n of names) if (r[n]) return r[n]; return ""; };
+  const [preview, setPreview] = useState(null); // zoals importPreview in CustomersView
+  const failLoad = () => toast.show(lang === "nl" ? "Kon je bestaande klanten niet ophalen. Er is niets geïmporteerd; probeer het opnieuw." : lang === "es" ? "No se pudieron cargar tus clientes actuales. No se ha importado nada; inténtalo de nuevo." : "Could not load your existing clients. Nothing was imported; please try again.", "error");
 
   const run = async (file) => {
     if (busy) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.show(lang === "nl" ? "Bestand te groot (max 5MB)" : lang === "es" ? "Archivo demasiado grande (máx. 5MB)" : "File too large (max 5MB)", "error");
+      return;
+    }
     setBusy(true);
     try {
-      const rows = await parse(file);
-      // Wat is er al? Handmatige klanten én klanten uit bestaande afspraken.
-      const [{ data: existing, error: exErr }, { data: fromAppts, error: apErr }] = await Promise.all([
-        fetchAllRows(() => supabase.from("manual_clients").select("id, name, email, birthday").eq("owner_id", ownerId).order("id")),
-        fetchAllRows(() => supabase.from("appointments").select("client_email").eq("owner_id", ownerId).order("id")),
-      ]);
-      // Zonder volledige lijst van wat er al is, zou elke bestaande klant als
-      // nieuw worden ingevoegd (dubbel in de lijst, dubbele mails). Dan liever
-      // stoppen; het bestand kan gewoon opnieuw.
-      if (exErr || apErr) {
-        console.error("client import (dedupe fetch):", exErr || apErr);
-        toast.show(lang === "nl" ? "Kon je bestaande klanten niet ophalen. Er is niets geïmporteerd; probeer het opnieuw." : lang === "es" ? "No se pudieron cargar tus clientes actuales. No se ha importado nada; inténtalo de nuevo." : "Could not load your existing clients. Nothing was imported; please try again.", "error");
+      const rows = await readClientFileRows(file);
+      const { records, skipped, badBirthdays, cols } = csvRowsToClients(rows);
+      if (!records.length) {
+        toast.show(lang === "nl" ? "Geen klanten in dit bestand. Check de kolomnamen (naam/email/telefoon)." : lang === "es" ? "No se encontraron clientes en este archivo. Revisa los nombres de las columnas (name/email/phone)." : "No clients found in this file. Check column names (name/email/phone).", "error");
         return;
       }
-      const seenMail = new Set([
-        ...(existing || []).map(x => (x.email || "").toLowerCase()).filter(Boolean),
-        ...(fromAppts || []).map(x => (x.client_email || "").toLowerCase()).filter(Boolean),
-      ]);
-      const seenName = new Set((existing || []).map(x => (x.name || "").toLowerCase()).filter(Boolean));
-      // Opzoektabellen naar de bestaande manual_clients-rij, zodat een
-      // "duplicaat" alsnog zijn verjaardag kan krijgen — het hoofddoel van
-      // deze import voor salons die al klanten in Vellu hebben staan.
-      const manualByMail = new Map((existing || []).filter(x => x.email).map(x => [x.email.toLowerCase(), x]));
-      const manualByName = new Map((existing || []).filter(x => x.name).map(x => [x.name.toLowerCase(), x]));
-      // toFill: klanten die alleen via boekingen bekend zijn (geen eigen
-      // manual_clients-rij). Hun verjaardag krijgt een eigen rij met e-mail +
-      // naam, zodat de klantenlijst en de verjaardagsmail hem oppakken.
-      const toInsert = []; const toUpdate = []; const toFill = []; let skipped = 0;
-      const newByMail = new Map(); // e-mail -> rij die dit bestand zelf invoegt
-      for (const r of rows) {
-        const first = pick(r, ["voornaam", "first name", "firstname", "nombre"]);
-        const last = pick(r, ["achternaam", "last name", "lastname", "apellido"]);
-        const name = (pick(r, ["naam", "name", "klant", "client", "cliente", "volledige naam", "full name"]) || (first + " " + last)).trim();
-        if (!name) { skipped++; continue; }
-        const email = pick(r, ["e-mail", "email", "mail", "emailadres", "e-mailadres", "correo"]).toLowerCase();
-        const phone = pick(r, ["telefoon", "phone", "tel", "mobiel", "mobile", "telefoonnummer", "tel\u00e9fono", "phone number", "mobile number", "mobile phone", "mobiel nummer", "cell", "celular"]);
-        // De hulptekst bij de verjaardagsmail belooft een kolom "birthday" in
-        // de import, maar die werd hier niet gelezen — iedereen die zijn
-        // klanten importeerde had daarna geen enkele verjaardag in het systeem.
-        const bd = pick(r, ["birthday", "verjaardag", "geboortedatum", "birth date", "date of birth", "cumpleaños"]);
-        if ((email && seenMail.has(email)) || (!email && seenName.has(name.toLowerCase()))) {
-          // Een bekende klant volledig overslaan maakte de import onbruikbaar
-          // voor zijn hoofddoel: bestaande klanten alsnog een verjaardag geven.
-          // Heeft de rij een geldige datum en de bestaande manual_clients-rij
-          // nog geen, dan werken we alleen dat veld bij.
-          const parsedBd = parseBirthday(bd);
-          // Tweede regel voor een adres dat dit bestand zelf al toevoegt: geen
-          // tweede rij, hooguit de verjaardag op de nog in te voegen rij.
-          const nieuw = email ? newByMail.get(email) : null;
-          if (nieuw) {
-            if (parsedBd && !nieuw.birthday) nieuw.birthday = parsedBd; else skipped++;
-            continue;
-          }
-          // Met een e-mailadres alleen op e-mail koppelen: op naam terugvallen
-          // gaf de verjaardag aan een ándere klant met dezelfde naam.
-          const bestaand = email ? manualByMail.get(email) : manualByName.get(name.toLowerCase());
-          if (parsedBd && bestaand && !bestaand.birthday) {
-            toUpdate.push({ id: bestaand.id, birthday: parsedBd });
-            bestaand.birthday = parsedBd; // dubbele rijen in hetzelfde bestand niet twee keer updaten
-          } else if (parsedBd && email && !bestaand) {
-            // Alleen bekend uit boekingen: eigen rij aanmaken (alleen schrijven
-            // naar manual_clients; die wint voor deze salon van clients.birthday).
-            toFill.push({ owner_id: ownerId, name, email, birthday: parsedBd });
-            manualByMail.set(email, { email, name, birthday: parsedBd }); // tweede regel met hetzelfde adres overslaan
-          } else skipped++;
-          continue;
-        }
-        if (email) seenMail.add(email); else seenName.add(name.toLowerCase());
-        const rij = {
-          owner_id: ownerId, name,
-          email: email || null, phone: phone || null,
-          birthday: parseBirthday(bd),
-          notes: pick(r, ["notitie", "notities", "note", "notes", "opmerking", "nota"]) || null,
-        };
-        toInsert.push(rij);
-        if (email) newByMail.set(email, rij);
-      }
-      if (!toInsert.length && !toUpdate.length && !toFill.length) {
-        toast.show(lang === "nl" ? ("Niets ge\u00efmporteerd \u2014 " + skipped + " regel(s) overgeslagen (al bekend of geen naam)") : lang === "es" ? "Nada importado" : ("Nothing imported \u2014 " + skipped + " row(s) skipped"), "error");
-        return;
-      }
-      // In blokken van 200 zodat een lange lijst niet op één request stukloopt.
-      let done = 0; let faalde = false;
-      for (let i = 0; i < toInsert.length; i += 200) {
-        const { error } = await supabase.from("manual_clients").insert(toInsert.slice(i, i + 200));
-        if (error) { console.error("client import:", error); faalde = true; break; }
-        done += Math.min(200, toInsert.length - i);
-      }
-      // Verjaardagen bijschrijven op klanten die al bestonden.
-      let updated = 0;
-      for (const u of toUpdate) {
-        const { error } = await supabase.from("manual_clients").update({ birthday: u.birthday }).eq("id", u.id);
-        if (error) { console.error("client import (birthday update):", error); faalde = true; break; }
-        updated++;
-      }
-      // Boekers zonder eigen rij: rij met e-mail, naam en verjaardag. Telt als
-      // "bijgewerkt" — voor de eigenaar is het een bestaande klant.
-      for (let i = 0; i < toFill.length; i += 200) {
-        const { error } = await supabase.from("manual_clients").insert(toFill.slice(i, i + 200));
-        if (error) { console.error("client import (birthday rows):", error); faalde = true; break; }
-        updated += Math.min(200, toFill.length - i);
-      }
-      if (faalde) {
-        // Voorheen brak de lus stil af en verscheen daarna alsnog de groene
-        // succes-toast, alsof alles binnen was.
-        toast.show(lang === "nl"
-          ? ("Import gestopt door een fout. Wel gelukt: " + done + " geïmporteerd, " + updated + " bijgewerkt")
-          : lang === "es"
-          ? ("La importación se detuvo por un error. Completado: " + done + " importado(s), " + updated + " actualizado(s)")
-          : ("Import stopped on an error. Completed: " + done + " imported, " + updated + " updated"), "error");
-        return;
-      }
-      toast.show(lang === "nl"
-        ? (done + " klant(en) ge\u00efmporteerd" + (updated ? (" \u00b7 " + updated + " bijgewerkt") : "") + (skipped ? (" \u00b7 " + skipped + " overgeslagen") : "") + " \u2014 ververs de Klanten-pagina")
-        : lang === "es" ? (done + " cliente(s) importado(s)" + (updated ? (" \u00b7 " + updated + " actualizado(s)") : "") + (skipped ? (" \u00b7 " + skipped + " omitido(s)") : ""))
-        : (done + " client(s) imported" + (updated ? (" \u00b7 " + updated + " updated") : "") + (skipped ? (" \u00b7 " + skipped + " skipped") : "")));
+      let plan;
+      try { plan = await planClientImport({ ownerId, records, countryCode }); }
+      catch (err) { console.error("client import (plan):", err); failLoad(); return; }
+      setPreview({ rows: records, skipped, badBirthdays, fileName: file.name, cols, plan });
     } catch (e) {
       console.error("client import failed:", e);
-      toast.show(e instanceof ImportError ? clientFileError(e, lang) : (lang === "nl" ? "Import mislukt" : lang === "es" ? "Error al importar" : "Import failed"), "error");
+      toast.show(clientFileError(e, lang), "error");
+    } finally { setBusy(false); }
+  };
+
+  const confirm = async () => {
+    if (!preview || busy) return;
+    setBusy(true);
+    try {
+      // Opnieuw plannen met de stand van nu (de preview kan even open staan).
+      let plan;
+      try { plan = await planClientImport({ ownerId, records: preview.rows, countryCode }); }
+      catch (err) { console.error("client import (plan):", err); failLoad(); return; }
+      if (!plan.inserts.length && !plan.fills.length) {
+        setPreview(null);
+        toast.show(lang === "nl" ? "Alle klanten staan al in je lijst, er was niets aan te vullen" : lang === "es" ? "Todos los clientes ya están en tu lista, no había nada que completar" : "All clients are already in your list, nothing to fill in");
+        return;
+      }
+      const res = await applyClientImport(plan);
+      setPreview(null);
+      if (!res.ok) {
+        toast.show(lang === "nl" ? `Import gestopt: ${res.inserted} nieuw en ${res.filled} aangevuld gelukt. Importeer hetzelfde bestand nog eens; wat er al staat wordt niet dubbel toegevoegd.` : lang === "es" ? `Importación detenida: ${res.inserted} nuevos y ${res.filled} completados. Importa el mismo archivo otra vez; lo que ya está no se duplica.` : `Import stopped: ${res.inserted} new and ${res.filled} filled in. Import the same file again; what is already there won't be added twice.`, "error");
+        return;
+      }
+      const known = plan.unchanged + plan.dupes;
+      const parts = [lang === "nl" ? `${plan.fresh} nieuw` : lang === "es" ? `${plan.fresh} nuevos` : `${plan.fresh} new`];
+      if (plan.filled > 0) parts.push(lang === "nl" ? `${plan.filled} aangevuld` : lang === "es" ? `${plan.filled} completados` : `${plan.filled} filled in`);
+      if (known > 0) parts.push(lang === "nl" ? `${known} al aanwezig` : lang === "es" ? `${known} ya estaban` : `${known} already there`);
+      if (plan.otherName > 0) parts.push(lang === "nl" ? `${plan.otherName} niet toegevoegd (e-mailadres bij andere naam)` : lang === "es" ? `${plan.otherName} no añadidos (correo con otro nombre)` : `${plan.otherName} not added (email with another name)`);
+      if (preview.skipped > 0) parts.push(lang === "nl" ? `${preview.skipped} overgeslagen` : lang === "es" ? `${preview.skipped} omitidos` : `${preview.skipped} skipped`);
+      toast.show(parts.join(" · "));
     } finally { setBusy(false); }
   };
 
@@ -1352,10 +1249,10 @@ function ClientImportBlock({ ownerId, lang, c, accent, toast }) {
       </div>
       <div style={{ fontSize: 11, color: c.textSub, lineHeight: 1.55, marginBottom: 14 }}>
         {lang === "nl"
-          ? `Overstappen vanuit een andere app? Exporteer daar je klantenlijst als Excel of CSV en upload hem hier. De kolommen Naam, E-mail, Telefoon, Verjaardag (${formatRegion() === "US" ? "mm/dd/jjjj" : "dd-mm-jjjj"}) en Notitie worden herkend; klanten die je al hebt worden overgeslagen, maar hun verjaardag wordt wel aangevuld.`
+          ? `Overstappen vanuit een andere app? Exporteer daar je klantenlijst als Excel of CSV en upload hem hier. Kolommen als Naam (of Voornaam en Achternaam), E-mail, Telefoon of Mobiel, Verjaardag (${formatRegion() === "US" ? "mm/dd/jjjj" : "dd-mm-jjjj"}) en Notitie worden herkend, ook in andere schrijfwijzen. Je ziet eerst wat er gebeurt. Klanten die je al hebt komen er niet dubbel in; ontbrekende telefoonnummers en verjaardagen worden aangevuld.`
           : lang === "es"
-          ? `\u00bfVienes de otra app? Exporta tus clientes como Excel o CSV y s\u00fabelo aqu\u00ed. Se reconocen Nombre, Correo, Tel\u00e9fono, Cumplea\u00f1os (${formatRegion() === "US" ? "mm/dd/aaaa" : "dd-mm-aaaa"}) y Nota; los duplicados se omiten, pero su cumplea\u00f1os s\u00ed se completa.`
-          : `Switching from another app? Export your client list there as Excel or CSV and upload it here. Name, Email, Phone, Birthday (${formatRegion() === "US" ? "mm/dd/yyyy" : "dd-mm-yyyy"}) and Note columns are recognised; clients you already have are skipped, but their birthday is still filled in.`}
+          ? `\u00bfVienes de otra app? Exporta tus clientes como Excel o CSV y s\u00fabelo aqu\u00ed. Se reconocen columnas como Nombre (o Nombre y Apellido), Correo, Tel\u00e9fono o M\u00f3vil, Cumplea\u00f1os (${formatRegion() === "US" ? "mm/dd/aaaa" : "dd-mm-aaaa"}) y Nota, tambi\u00e9n escritas de otra forma. Primero ves qu\u00e9 pasar\u00e1. Los clientes que ya tienes no se duplican; se completan los tel\u00e9fonos y cumplea\u00f1os que faltan.`
+          : `Switching from another app? Export your client list there as Excel or CSV and upload it here. Columns like Name (or First and Last name), Email, Phone or Mobile, Birthday (${formatRegion() === "US" ? "mm/dd/yyyy" : "dd-mm-yyyy"}) and Note are recognised, also when spelled differently. You first see what will happen. Clients you already have are not added twice; missing phone numbers and birthdays are filled in.`}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <label className="btn-ghost" style={{ padding: "11px 18px", fontSize: 11, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7, color: accent, borderColor: accent + "55", opacity: busy ? 0.5 : 1 }}>
@@ -1367,6 +1264,9 @@ function ClientImportBlock({ ownerId, lang, c, accent, toast }) {
           {lang === "nl" ? "Voorbeeldbestand" : lang === "es" ? "Archivo de ejemplo" : "Example file"}
         </button>
       </div>
+      {preview && (
+        <ClientImportPreview preview={preview} busy={busy} onConfirm={confirm} onCancel={() => !busy && setPreview(null)} lang={lang} c={c} />
+      )}
     </div>
   );
 }
@@ -4082,7 +3982,9 @@ function parseCSV(text) {
   const firstLine = text.split(/\r?\n/, 1)[0] || "";
   const commaCount = (firstLine.match(/,/g) || []).length;
   const semiCount = (firstLine.match(/;/g) || []).length;
-  const delim = semiCount > commaCount ? ";" : ",";
+  // Tab-gescheiden exports (sommige kassasystemen, "tekst (tab)") ook.
+  const tabCount = (firstLine.match(/\t/g) || []).length;
+  const delim = tabCount > semiCount && tabCount > commaCount ? "\t" : semiCount > commaCount ? ";" : ",";
 
   const rows = [];
   let cur = [];
@@ -4097,7 +3999,10 @@ function parseCSV(text) {
         field += ch;
       }
     } else {
-      if (ch === '"') { inQuotes = true; }
+      // Een quote opent alleen aan het begin van een veld (zoals de
+      // productimport): `Anna "Ann" de Vries` slikte anders de rest van de
+      // regel in en verschoof alle kolommen.
+      if (ch === '"' && field === "") { inQuotes = true; }
       else if (ch === delim) { cur.push(field); field = ""; }
       else if (ch === "\n" || ch === "\r") {
         if (ch === "\r" && text[i + 1] === "\n") i++;
@@ -4146,26 +4051,84 @@ const parseBirthday = (raw) => {
   return null;
 };
 
-function csvRowsToClients(rows) {
-  if (rows.length < 2) return { records: [], skipped: 0 };
-  const header = rows[0].map(h => h.trim().toLowerCase());
-  const findCol = (...names) => {
-    for (const n of names) { const i = header.indexOf(n); if (i !== -1) return i; }
-    return -1;
-  };
-  const iName = findCol("name", "naam", "klant", "client", "customer", "full name", "volledige naam");
-  const iFirst = findCol("first_name", "first name", "voornaam", "given name");
-  const iLast = findCol("last_name", "last name", "achternaam", "surname", "family name");
-  const iEmail = findCol("email", "e-mail", "e_mail", "mail", "emailadres", "e-mailadres");
-  const iPhone = findCol("phone", "telefoon", "tel", "mobile", "mobiel", "phone number", "telefoonnummer", "mobile number", "mobile phone", "mobiel nummer", "cell", "celular", "teléfono", "telefono");
-  const iNotes = findCol("notes", "notities", "opmerkingen", "comment", "comments", "memo");
-  const iBirthday = findCol("birthday", "verjaardag", "geboortedatum", "date of birth", "dob", "birth date");
+// ─── Klantenimport: kolommen herkennen (06-12-2026) ───
+// SARA (boekingapp.nl) schrijft kolomnamen aan elkaar ("ProductNaam",
+// "HuidigVoorraad"), andere systemen met underscore, punt of hoofdletters. De
+// oude exacte vergelijking miste zo bij Tammy Taylor Bonaire alle 1915
+// telefoonnummers, zonder melding. Nu zonder hoofdletters, accenten, spaties
+// en leestekens: "Phone number", "phone_number" en "PhoneNumber" zijn één kolom.
+const importColKey = (h) => String(h ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const CLIENT_IMPORT_COLS = {
+  name: ["name", "naam", "klant", "client", "customer", "full name", "volledige naam", "cliente", "client name", "customer name", "klantnaam"],
+  first: ["first name", "voornaam", "given name", "nombre", "roepnaam"],
+  last: ["last name", "achternaam", "surname", "family name", "apellido", "apellidos"],
+  email: ["email", "mail", "emailadres", "email address", "correo", "correo electronico", "client email", "customer email"],
+  // Mobiel eerst: per regel telt de eerste kolom die gevuld is, en een mobiel
+  // nummer is wat de salon nodig heeft (WhatsApp, herinneringen).
+  phone: ["mobile", "mobiel", "mobile number", "mobile phone", "mobiel nummer", "mobiele telefoon", "telefoon mobiel", "gsm", "cell", "cellphone", "cell phone", "celular", "movil", "whatsapp",
+    "phone", "telefoon", "tel", "phone number", "telefoonnummer", "telephone", "telefono", "client phone", "customer phone", "phone 1", "telefoon 1"],
+  notes: ["notes", "notities", "notitie", "note", "opmerkingen", "opmerking", "comment", "comments", "memo", "nota", "notas"],
+  birthday: ["birthday", "verjaardag", "geboortedatum", "geb datum", "geboortedag", "date of birth", "dob", "birth date", "cumpleanos", "fecha de nacimiento"],
+};
+// Alle kolommen van één soort, in de volgorde van de lijst (eerste = voorkeur).
+function clientImportCols(header, kind) {
+  const keys = header.map(importColKey);
+  const out = [];
+  for (const n of CLIENT_IMPORT_COLS[kind]) {
+    const k = importColKey(n);
+    keys.forEach((h, i) => { if (h === k && !out.includes(i)) out.push(i); });
+  }
+  return out;
+}
+// Geen kop uit de lijst? Dan een kolom waarvan de naam erop lijkt ("TelNr",
+// "Mobiel_nr1", "E-mailadres klant") én waarvan de inhoud klopt: minstens 60%
+// van de gevulde cellen ziet eruit als een nummer / e-mailadres / datum. Zo
+// pakken we geen "EmailOptIn"-kolom met ja/nee.
+const CLIENT_IMPORT_HINTS = {
+  phone: ["mobiel", "mobile", "gsm", "telefoon", "phone", "telefono", "celular", "movil", "whatsapp", "cell"],
+  email: ["mail", "correo"],
+  birthday: ["geboorte", "birth", "verjaardag", "cumpleanos", "nacimiento"],
+};
+function clientImportGuess(header, rows, kind) {
+  const looks = {
+    phone: (v) => (v.match(/\d/g) || []).length >= 6 && !/@/.test(v),
+    email: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+    birthday: (v) => !!parseBirthday(v),
+  }[kind];
+  const hints = CLIENT_IMPORT_HINTS[kind];
+  const rank = (k) => { const i = hints.findIndex(x => k.includes(x)); return i >= 0 ? i : (kind === "phone" && k.startsWith("tel") ? hints.length : -1); };
+  return header
+    .map((h, i) => ({ i, r: rank(importColKey(h)) }))
+    .filter(({ i, r }) => {
+      if (r < 0) return false;
+      const vals = rows.slice(1, 301).map(row => String(row[i] ?? "").trim()).filter(Boolean);
+      return vals.length > 0 && vals.filter(looks).length >= vals.length * 0.6;
+    })
+    .sort((a, b) => a.r - b.r)
+    .map(({ i }) => i);
+}
 
-  // Accepts yyyy-mm-dd, dd-mm-yyyy, dd/mm/yyyy — normalises to yyyy-mm-dd
-  // and returns null when the input doesn't look like a real date.
+function csvRowsToClients(rows) {
+  if (rows.length < 2) return { records: [], skipped: 0, badBirthdays: 0, cols: null };
+  const header = rows[0].map(h => String(h ?? "").trim());
+  const one = (kind) => { const found = clientImportCols(header, kind); return found.length ? found[0] : -1; };
+  const guess = (kind) => { const g = clientImportGuess(header, rows, kind); return g.length ? g[0] : -1; };
+  const iName = one("name");
+  const iFirst = one("first");
+  const iLast = one("last");
+  let iEmail = one("email");
+  if (iEmail < 0) iEmail = guess("email");
+  let iPhones = clientImportCols(header, "phone");
+  if (!iPhones.length) iPhones = clientImportGuess(header, rows, "phone");
+  const iNotes = one("notes");
+  let iBirthday = one("birthday");
+  if (iBirthday < 0) iBirthday = guess("birthday");
 
   const records = [];
   let skipped = 0;
+  // Verjaardagen die we niet konden lezen (bijv. 12/31/1990 buiten de VS):
+  // die klanten komen wel binnen, zonder verjaardag; de preview noemt het.
+  let badBirthdays = 0;
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     const get = (i) => (i >= 0 && i < row.length) ? String(row[i] || "").trim() : "";
@@ -4181,15 +4144,309 @@ function csvRowsToClients(rows) {
       if (email) name = email.split("@")[0];
     }
     if (!name && !email) { skipped++; continue; }
+    const rawBday = get(iBirthday);
+    const birthday = parseBirthday(rawBday);
+    if (rawBday && !birthday) badBirthdays++;
     records.push({
       name: name || "—",
       email: email || null,
-      phone: get(iPhone) || null,
+      phone: iPhones.map(get).find(Boolean) || null,
       notes: get(iNotes) || null,
-      birthday: parseBirthday(get(iBirthday)),
+      birthday,
     });
   }
-  return { records, skipped };
+  // Welke kolom we voor wat gebruiken (de kop zoals hij in het bestand staat),
+  // zodat de preview laat zien dat er bijvoorbeeld geen telefoonkolom is.
+  const label = (i) => (i >= 0 ? header[i] : null);
+  const cols = { name: label(iName), first: label(iFirst), last: label(iLast), email: label(iEmail), phone: iPhones.map(i => header[i]), notes: label(iNotes), birthday: label(iBirthday), headers: header.filter(Boolean) };
+  return { records, skipped, badBirthdays, cols };
+}
+
+// Een klantenbestand (CSV of Excel) als rijen, kopregel eerst. Nederlandse
+// Excel bewaart CSV als Windows-1252: eerst streng UTF-8, anders dat.
+async function readClientFileRows(file) {
+  const sheet = await readClientSpreadsheet(file);
+  if (sheet) return sheet;
+  const buf = await file.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch { text = new TextDecoder("windows-1252").decode(buf); }
+  const rows = parseCSV(text);
+  // Staat er een titel boven de kopregel ("Klantenoverzicht", een datum)? Dan
+  // is de kop de eerste regel met minstens twee herkende klantkolommen.
+  const hits = (r) => ["name", "first", "last", "email", "phone"].filter(k => clientImportCols((r || []).map(x => String(x ?? "").trim()), k).length).length;
+  const h = rows.slice(0, 10).findIndex(r => hits(r) >= 2);
+  return h > 0 ? rows.slice(h) : rows;
+}
+
+// ─── Klantenimport: nieuw, aanvullen of al aanwezig (06-12-2026) ───
+// Opnieuw importeren (TTB na de SARA-telefoonfout) mag nooit dubbele klanten
+// geven. Dezelfde klant = zelfde e-mailadres én zelfde naam; zonder e-mail:
+// zelfde naam (en geen ander nummer). Bij een bekende klant vullen we alleen
+// wat leeg is (telefoon, verjaardag) en dat gaat per id (upsert op id: kan
+// nooit een rij bijmaken). Een bekend adres met een ándere naam voegen we niet
+// toe (gezin op één adres of een anders gespelde naam: niet te onderscheiden).
+// Nieuwe klanten gaan als insert; de trigger manual_clients_no_duplicate
+// vangt daar nog een dubbele (zelfde e-mail + naam) op.
+const importMail = (e) => String(e || "").trim().toLowerCase();
+const importName = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
+// Zonder accenten, hoofdletters, spaties en leestekens; letters uit elk schrift tellen mee.
+const importLooseName = (n) => String(n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const importFirstName = (n) => importLooseName(String(n || "").trim().split(/\s+/)[0]);
+const importHasMail = (e) => importMail(e).includes("@");
+async function planClientImport({ ownerId, records, countryCode }) {
+  const [{ data: manual, error: mErr }, { data: appts, error: aErr }] = await Promise.all([
+    fetchAllRows(() => supabase.from("manual_clients").select("id, owner_id, name, email, phone, birthday, hidden").eq("owner_id", ownerId).order("id")),
+    fetchAllRows(() => supabase.from("appointments").select("client_name, client_email, client_phone").eq("owner_id", ownerId).order("id")),
+  ]);
+  // Zonder volledige lijst van wat er al is zou elke bestaande klant nieuw
+  // lijken. Dan liever niets doen; het bestand kan gewoon opnieuw.
+  if (mErr || aErr) throw new Error("client import: existing clients not loaded");
+  const digits = (p) => waDigits(p, countryCode);
+  const hasPhone = (m) => !!String(m.phone || "").trim();
+  const byMail = new Map();   // e-mail -> kaarten (manual_clients + nieuw uit dit bestand)
+  const byLoose = new Map();  // losse naam -> kaarten (idem)
+  const index = (m) => {
+    const e = importMail(m.email);
+    if (e.includes("@")) { if (!byMail.has(e)) byMail.set(e, []); byMail.get(e).push(m); }
+    const k = importLooseName(m.name);
+    if (k) { if (!byLoose.has(k)) byLoose.set(k, []); byLoose.get(k).push(m); }
+  };
+  for (const m of manual || []) index(m);
+  // Alleen bekend uit boekingen: per e-mail "heeft een nummer"; en naam +
+  // nummer (inloopklanten, of een boeking met nummer).
+  const bookingMailHasPhone = new Map();
+  const bookingContacts = new Set();
+  for (const a of appts || []) {
+    const e = importMail(a.client_email);
+    const d = digits(a.client_phone);
+    if (e.includes("@")) bookingMailHasPhone.set(e, bookingMailHasPhone.get(e) || !!d);
+    if (!e.includes("@") || d) bookingContacts.add(`${importLooseName(a.client_name)}|${d}`);
+  }
+  const plan = { inserts: [], fills: [], fresh: 0, filled: 0, unchanged: 0, otherName: 0, dupes: 0 };
+  const gaps = (m, r, phoneOk = true) => {
+    const g = {};
+    if (phoneOk && !hasPhone(m) && r.phone) g.phone = r.phone;
+    if (!m.birthday && r.birthday) g.birthday = r.birthday;
+    return g;
+  };
+  // Bestaande kaart aanvullen. Hele rij met de bestaande naam en verborgen-
+  // stand: de trigger (zelfde e-mail + naam) of ON CONFLICT (id) werkt dan
+  // alleen bij wat leeg was; notities en de rest blijven zoals ze zijn. Eén
+  // regel per id, ook als het bestand dezelfde klant twee keer heeft.
+  const fillsById = new Map();
+  const fill = (m, g) => {
+    const wasMail = importMail(m.email);
+    Object.assign(m, g);
+    if (!fillsById.has(m.id)) plan.filled++;
+    fillsById.set(m.id, { id: m.id, owner_id: m.owner_id || ownerId, name: m.name, email: m.email ?? null, phone: m.phone || null, birthday: m.birthday || null, hidden: !!m.hidden });
+    if (g.email && importMail(g.email) !== wasMail) index({ ...m, _same: m }); // vanaf nu ook op dit adres te vinden
+  };
+  // Nieuwe kaart uit dit bestand: een tweede regel voor dezelfde klant vult
+  // die aan in plaats van er nog een te maken.
+  const fresh = new Map(); // insert-rij -> { phoneOk }
+  const addNew = (row, phoneOk = true) => { plan.inserts.push(row); fresh.set(row, { phoneOk }); index(row); };
+  const real = (m) => m._same || m;
+  const apply = (m, r) => {
+    m = real(m);
+    if (fresh.has(m)) { Object.assign(m, gaps(m, r, fresh.get(m).phoneOk)); plan.dupes++; return; }
+    const g = gaps(m, r);
+    if (Object.keys(g).length) fill(m, g); else plan.unchanged++;
+  };
+  for (const r of records) {
+    const e = importMail(r.email);
+    const k = importLooseName(r.name);
+    const d = digits(r.phone);
+    if (e.includes("@")) {
+      const list = (byMail.get(e) || []).map(real);
+      if (list.length) {
+        const exact = list.filter(m => importName(m.name) === importName(r.name));
+        const loose = list.filter(m => importLooseName(m.name) === k);
+        const only = list.length === 1 && !fresh.has(list[0]) && importFirstName(list[0].name) && importFirstName(list[0].name) === importFirstName(r.name) ? list[0] : null;
+        const target = exact.find(m => !m.hidden) || exact[0] || loose[0] || only;
+        if (target) { apply(target, r); continue; }
+        // Bekend adres met een andere naam (gezin op één adres, of de naam is
+        // in Vellu aangepast): niet toevoegen, dat zou een dubbele kunnen zijn.
+        // Staat het adres alleen bij nieuwe regels uit dít bestand, dan zijn
+        // het verschillende mensen op één adres en komen ze er allemaal in.
+        if (!list.every(m => fresh.has(m))) { plan.otherName++; continue; }
+      }
+      // Onbekend adres, maar dezelfde naam staat er al zónder e-mailadres (en
+      // met hetzelfde of geen nummer): die kaart krijgt het adres erbij.
+      const noMail = (byLoose.get(k) || []).map(real).filter(m => !importHasMail(m.email) && !fresh.has(m));
+      const sameNoMail = (d && noMail.find(m => digits(m.phone) === d)) || noMail.find(m => !hasPhone(m));
+      if (k && sameNoMail) {
+        fill(sameNoMail, { email: r.email, ...gaps(sameNoMail, r) });
+        continue;
+      }
+      if (bookingMailHasPhone.has(e)) {
+        // Alleen uit boekingen bekend: een eigen kaart alleen als het bestand
+        // iets toevoegt (verjaardag, of een nummer dat de boekingen niet hebben).
+        const phoneOk = !bookingMailHasPhone.get(e);
+        const g = gaps({}, r, phoneOk);
+        if (!Object.keys(g).length) { plan.unchanged++; continue; }
+        addNew({ owner_id: ownerId, name: r.name, email: r.email, phone: g.phone || null, notes: null, birthday: g.birthday || null }, phoneOk);
+        plan.filled++;
+        continue;
+      }
+      addNew({ owner_id: ownerId, name: r.name, email: r.email, phone: r.phone || null, notes: r.notes || null, birthday: r.birthday || null });
+      plan.fresh++;
+      continue;
+    }
+    // Zonder (geldig) e-mailadres. Zelfde naam + nummer als een boeking of
+    // een kaart = bekend. Een kaart zonder e-mail met dezelfde naam en geen
+    // nummer wordt aangevuld. Alleen een naam (geen nummer): bij precies één
+    // kaart met die naam is dat die; bij meer weten we het niet en voegen we
+    // niets toe.
+    if (bookingContacts.has(`${k}|${d}`)) { plan.unchanged++; continue; }
+    const cands = k ? (byLoose.get(k) || []).map(real) : [];
+    let target = null;
+    if (d) target = cands.find(m => digits(m.phone) === d) || cands.find(m => !importHasMail(m.email) && !hasPhone(m)) || null;
+    else if (cands.length) {
+      target = cands.find(m => !importHasMail(m.email)) || (cands.length === 1 ? cands[0] : null);
+      if (!target) { plan.unchanged++; continue; }
+    }
+    if (target) { apply(target, r); continue; }
+    addNew({ owner_id: ownerId, name: r.name, email: null, phone: r.phone || null, notes: r.notes || null, birthday: r.birthday || null });
+    plan.fresh++;
+  }
+  plan.fills = [...fillsById.values()];
+  return plan;
+}
+// Uitvoeren in blokken van 200. Geeft terug hoeveel er gelukt is, ook als een
+// blok halverwege faalt (de melding noemt dat dan).
+async function applyClientImport(plan) {
+  let inserted = 0, filled = 0;
+  for (let i = 0; i < plan.inserts.length; i += 200) {
+    const slice = plan.inserts.slice(i, i + 200);
+    const { error } = await supabase.from("manual_clients").insert(slice);
+    if (error) { console.error("client import (insert):", error); return { ok: false, inserted, filled }; }
+    inserted += slice.length;
+  }
+  for (let i = 0; i < plan.fills.length; i += 200) {
+    const slice = plan.fills.slice(i, i + 200);
+    const { error } = await supabase.from("manual_clients").upsert(slice, { onConflict: "id" });
+    if (error) { console.error("client import (fill):", error); return { ok: false, inserted, filled }; }
+    filled += slice.length;
+  }
+  return { ok: true, inserted, filled };
+}
+// Hoeveel klanten de import echt raakt (nieuw + aangevuld); 0 = niets te doen.
+const clientImportWork = (plan) => (plan ? plan.fresh + plan.filled : 0);
+// Onder de kop van de import-preview: welke kolommen we gebruiken (en een
+// waarschuwing als er geen telefoonkolom is) en wat er gaat gebeuren.
+function ClientImportSummary({ cols, plan, lang, c }) {
+  const L = (nl, es, en) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const q = (h) => `"${h}"`;
+  const nameCol = cols?.name ? q(cols.name) : [cols?.first, cols?.last].filter(Boolean).map(q).join(" + ");
+  const used = cols ? [
+    nameCol && `${L("Naam", "Nombre", "Name")}: ${nameCol}`,
+    cols.email && `${L("E-mail", "Correo", "Email")}: ${q(cols.email)}`,
+    cols.phone?.length ? `${L("Telefoon", "Teléfono", "Phone")}: ${cols.phone.map(q).join(L(" of ", " o ", " or "))}` : null,
+    cols.birthday && `${L("Verjaardag", "Cumpleaños", "Birthday")}: ${q(cols.birthday)}`,
+    cols.notes && `${L("Notitie", "Nota", "Notes")}: ${q(cols.notes)}`,
+  ].filter(Boolean) : [];
+  const noPhone = !!cols && !cols.phone?.length;
+  const known = plan ? plan.unchanged + plan.dupes : 0;
+  const parts = plan ? [
+    L(`${plan.fresh} ${plan.fresh === 1 ? "nieuwe klant" : "nieuwe klanten"}`, `${plan.fresh} ${plan.fresh === 1 ? "cliente nuevo" : "clientes nuevos"}`, `${plan.fresh} new ${plan.fresh === 1 ? "client" : "clients"}`),
+    plan.filled > 0 && L(`${plan.filled} bestaande aangevuld (telefoon, verjaardag)`, `${plan.filled} existentes completados (teléfono, cumpleaños)`, `${plan.filled} existing filled in (phone, birthday)`),
+    known > 0 && L(`${known} al compleet in je lijst`, `${known} ya completos en tu lista`, `${known} already complete in your list`),
+    plan.otherName > 0 && L(`${plan.otherName} niet toegevoegd: dat e-mailadres hoort bij een klant met een andere naam`, `${plan.otherName} no añadidos: ese correo es de un cliente con otro nombre`, `${plan.otherName} not added: that email belongs to a client with another name`),
+  ].filter(Boolean) : [];
+  return (
+    <>
+      {used.length > 0 && (
+        <div data-import-cols style={{ fontSize: 11, color: c.textMuted, marginBottom: 6, lineHeight: 1.5 }}>
+          {L("Gebruikte kolommen", "Columnas usadas", "Columns used")}: {used.join(" · ")}
+        </div>
+      )}
+      {noPhone && (
+        <div data-import-nophone style={{ fontSize: 11, color: c.warning, marginBottom: 6, lineHeight: 1.5 }}>
+          {L("Geen telefoonkolom gevonden: deze klanten komen erin zonder nummer.", "No se encontró columna de teléfono: estos clientes entran sin número.", "No phone column found: these clients come in without a number.")}
+          {cols.headers?.length > 0 && ` ${L("Kolommen in je bestand", "Columnas de tu archivo", "Columns in your file")}: ${cols.headers.slice(0, 20).map(q).join(", ")}${cols.headers.length > 20 ? ", …" : ""}`}
+        </div>
+      )}
+      {parts.length > 0 && (
+        <div data-import-plan style={{ fontSize: 12, color: c.text, marginBottom: 12, lineHeight: 1.5 }}>
+          {L("Wat er gebeurt", "Qué pasará", "What will happen")}: {parts.join(" · ")}
+        </div>
+      )}
+    </>
+  );
+}
+// De import-preview: wat we lazen, welke kolommen, wat er gaat gebeuren.
+// Gedeeld door Klanten > Importeren en Instellingen > Klanten importeren.
+function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
+  return createPortal((
+    <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => !busy && onCancel()}>
+      <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 560, width: "100%", maxHeight: "88vh", display: "flex", flexDirection: "column", color: c.text }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Import controleren" : lang === "es" ? "Revisar importación" : "Review import"}</div>
+        <div style={{ fontSize: 12, color: c.textSub, marginBottom: 8 }}>
+          {lang === "nl"
+            ? `${preview.rows.length} klanten gevonden in ${preview.fileName}`
+            : lang === "es"
+            ? `${preview.rows.length} clientes encontrados en ${preview.fileName}`
+            : `${preview.rows.length} clients found in ${preview.fileName}`}
+          {preview.skipped > 0 && (lang === "nl" ? ` · ${preview.skipped} regels overgeslagen (geen naam/email)` : lang === "es" ? ` · ${preview.skipped} filas omitidas (sin nombre/correo)` : ` · ${preview.skipped} rows skipped (no name/email)`)}
+          {/* Verjaardagen die we niet konden lezen (bijv. 12/31/1990): die
+              klanten komen wel binnen, maar zonder verjaardag. */}
+          {preview.badBirthdays > 0 && (
+            <span data-import-bad-birthdays style={{ color: c.warning }}>
+              {(() => { const n = preview.badBirthdays; return lang === "nl" ? ` · ${n} ${n === 1 ? "verjaardag" : "verjaardagen"} niet herkend (gebruik ${formatRegion() === "US" ? "mm/dd/jjjj" : "dd-mm-jjjj"}); die klanten komen erin zonder verjaardag` : lang === "es" ? ` · ${n} ${n === 1 ? "cumpleaños no reconocido" : "cumpleaños no reconocidos"} (usa ${formatRegion() === "US" ? "mm/dd/aaaa" : "dd-mm-aaaa"}); esos clientes se importan sin cumpleaños` : ` · ${n} ${n === 1 ? "birthday" : "birthdays"} not recognised (use ${formatRegion() === "US" ? "mm/dd/yyyy" : "dd-mm-yyyy"}); those clients are imported without a birthday`; })()}
+            </span>
+          )}
+        </div>
+        <ClientImportSummary cols={preview.cols} plan={preview.plan} lang={lang} c={c} />
+        <div style={{ flex: 1, overflowY: "auto", border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: 14 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+            <thead style={{ position: "sticky", top: 0, background: c.bgCard, zIndex: 1 }}>
+              <tr style={{ textAlign: "left", color: c.textLabel, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", fontSize: 9 }}>
+                <th style={{ padding: "8px 10px" }}>{lang === "nl" ? "Naam" : lang === "es" ? "Nombre" : "Name"}</th>
+                <th style={{ padding: "8px 10px" }}>{lang === "nl" ? "E-mail" : lang === "es" ? "Correo electrónico" : "Email"}</th>
+                <th style={{ padding: "8px 10px" }}>{lang === "nl" ? "Telefoon" : lang === "es" ? "Teléfono" : "Phone"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {preview.rows.slice(0, 50).map((r, i) => (
+                <tr key={i} style={{ borderTop: `1px solid ${c.border}` }}>
+                  <td style={{ padding: "6px 10px", color: c.text }}>{r.name}</td>
+                  <td style={{ padding: "6px 10px", color: c.textSub }}>{r.email || "—"}</td>
+                  <td style={{ padding: "6px 10px", color: c.textSub }}>{r.phone || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {preview.rows.length > 50 && (
+            <div style={{ padding: "8px 10px", fontSize: 11, color: c.textMuted, textAlign: "center", borderTop: `1px solid ${c.border}` }}>
+              {lang === "nl" ? `…en nog ${preview.rows.length - 50} meer` : lang === "es" ? `…y ${preview.rows.length - 50} más` : `…and ${preview.rows.length - 50} more`}
+            </div>
+          )}
+        </div>
+        <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12, lineHeight: 1.5 }}>
+          {lang === "nl"
+            ? "Een klant die al in je lijst staat (zelfde e-mail en naam, of zonder e-mail: zelfde naam) komt er niet nog een keer in. We vullen alleen aan wat leeg is: telefoon en verjaardag. Notities en wat je zelf hebt aangepast blijven zoals ze zijn. Hetzelfde bestand nog eens importeren kan dus altijd."
+            : lang === "es"
+            ? "Un cliente que ya está en tu lista (mismo correo y nombre o, sin correo, mismo nombre) no se añade otra vez. Solo completamos lo que está vacío: teléfono y cumpleaños. Las notas y lo que tú cambiaste se quedan igual. Por eso puedes importar el mismo archivo otra vez sin problema."
+            : "A client already in your list (same email and name, or without email: same name) is not added again. We only fill in what is empty: phone and birthday. Notes and anything you changed stay as they are. So importing the same file again is always safe."}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn-primary" data-import-confirm disabled={busy || clientImportWork(preview.plan) === 0} onClick={onConfirm} style={{ flex: 1 }}>
+            {(() => {
+              if (busy) return lang === "nl" ? "Bezig…" : lang === "es" ? "Importando…" : "Importing…";
+              const p = preview.plan;
+              if (!p) return lang === "nl" ? `Importeer ${preview.rows.length} klanten` : lang === "es" ? `Importar ${preview.rows.length} clientes` : `Import ${preview.rows.length} clients`;
+              if (clientImportWork(p) === 0) return lang === "nl" ? "Niets te importeren" : lang === "es" ? "Nada que importar" : "Nothing to import";
+              if (p.fresh === 0) return lang === "nl" ? `Vul ${p.filled} ${p.filled === 1 ? "klant" : "klanten"} aan` : lang === "es" ? `Completar ${p.filled} ${p.filled === 1 ? "cliente" : "clientes"}` : `Fill in ${p.filled} ${p.filled === 1 ? "client" : "clients"}`;
+              if (p.filled === 0) return lang === "nl" ? `Importeer ${p.fresh} ${p.fresh === 1 ? "klant" : "klanten"}` : lang === "es" ? `Importar ${p.fresh} ${p.fresh === 1 ? "cliente" : "clientes"}` : `Import ${p.fresh} ${p.fresh === 1 ? "client" : "clients"}`;
+              return lang === "nl" ? `Importeer ${p.fresh} nieuw, vul ${p.filled} aan` : lang === "es" ? `Importar ${p.fresh} nuevos, completar ${p.filled}` : `Import ${p.fresh} new, fill in ${p.filled}`;
+            })()}
+          </button>
+          <button className="btn-ghost" disabled={busy} onClick={onCancel} style={{ padding: "0 18px" }}>{lang === "nl" ? "Annuleer" : lang === "es" ? "Cancelar" : "Cancel"}</button>
+        </div>
+      </div>
+    </div>
+  ), document.body);
 }
 
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
@@ -4222,7 +4479,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   // CSV import flow: pick file → parse → preview → bulk insert. Kept in a
   // separate state slice so it doesn't conflict with the manual-add modal.
   const fileInputRef = useRef(null);
-  const [importPreview, setImportPreview] = useState(null); // { rows, skipped, fileName } | null
+  const [importPreview, setImportPreview] = useState(null); // { rows, skipped, badBirthdays, fileName, cols, plan } | null
   const [importing, setImporting] = useState(false);
   // Edit/delete flow on an individual client.
   const [editing, setEditing] = useState(null); // the client currently being edited
@@ -5103,38 +5360,22 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
       // als Windows-1252, niet als UTF-8: "Zoë" werd dan onleesbaar. Eerst streng
       // UTF-8 proberen, bij een ongeldige reeks terugvallen op Windows-1252.
       // Excel (.xlsx, HTML/XML-"xls") via de lezer van de afsprakenimport.
-      let rows = await readClientSpreadsheet(file);
-      if (!rows) {
-        const buf = await file.arrayBuffer();
-        let text;
-        try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
-        catch { text = new TextDecoder("windows-1252").decode(buf); }
-        rows = parseCSV(text);
-      }
-      const { records, skipped } = csvRowsToClients(rows);
+      const rows = await readClientFileRows(file);
+      const { records, skipped, badBirthdays, cols } = csvRowsToClients(rows);
       if (records.length === 0) {
         toast.show(lang === "nl" ? "Geen klanten in dit bestand. Check de kolomnamen (naam/email/telefoon)." : lang === "es" ? "No se encontraron clientes en este archivo. Revisa los nombres de las columnas (name/email/phone)." : "No clients found in this file. Check column names (name/email/phone).", "error");
         return;
       }
-      // Hoeveel ingevulde verjaardagen konden we niet lezen (bijv. 12/31/1990)?
-      // Die klanten komen zonder verjaardag binnen; de preview zegt het erbij.
-      // Alleen regels die ook echt een klant worden: zonder naam, voor-/
-      // achternaam én e-mail slaat csvRowsToClients de regel over (zelfde
-      // kolomnamen als daar).
-      const head = (rows[0] || []).map((h) => String(h || "").trim().toLowerCase());
-      const col = (...names) => names.map((n) => head.indexOf(n)).find((i) => i !== -1);
-      const iBday = col("birthday", "verjaardag", "geboortedatum", "date of birth", "dob", "birth date");
-      const iWho = [
-        col("name", "naam", "klant", "client", "customer", "full name", "volledige naam"),
-        col("first_name", "first name", "voornaam", "given name"),
-        col("last_name", "last name", "achternaam", "surname", "family name"),
-        col("email", "e-mail", "e_mail", "mail", "emailadres", "e-mailadres"),
-      ].filter((i) => i !== undefined);
-      const badBirthdays = iBday === undefined ? 0 : rows.slice(1).filter((r) => {
-        const raw = String(r[iBday] || "").trim();
-        return raw && !parseBirthday(raw) && iWho.some((i) => String(r[i] || "").trim());
-      }).length;
-      setImportPreview({ rows: records, skipped, badBirthdays, fileName: file.name });
+      // Vooraf uitrekenen wat er gebeurt (nieuw / aanvullen / al aanwezig),
+      // zodat de preview het zegt vóór er iets wordt weggeschreven.
+      let plan;
+      try { plan = await planClientImport({ ownerId, records, countryCode }); }
+      catch (err) {
+        console.error("client import (plan):", err);
+        toast.show(lang === "nl" ? "Kon je bestaande klanten niet ophalen. Er is niets geïmporteerd; probeer het opnieuw." : lang === "es" ? "No se pudieron cargar tus clientes actuales. No se ha importado nada; inténtalo de nuevo." : "Could not load your existing clients. Nothing was imported; please try again.", "error");
+        return;
+      }
+      setImportPreview({ rows: records, skipped, badBirthdays, fileName: file.name, cols, plan });
     } catch (err) {
       console.error("CSV parse error:", err);
       toast.show(clientFileError(err, lang), "error");
@@ -5144,74 +5385,42 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   const confirmImport = async () => {
     if (!importPreview) return;
     setImporting(true);
-    // Dedupe against existing manual_clients on email to avoid duplicate
-    // entries when an owner imports the same export twice — and against the
-    // clients known from bookings (de geladen lijst, ook verborgen): een
-    // geïmporteerde rij voor een boekende klant overschreef anders haar naam,
-    // telefoon en notities op de kaart. Dubbele regels in het bestand zelf
-    // (zelfde e-mailadres ÉN zelfde naam) gaan er één keer in; verschillende
-    // mensen op één adres (gezin, organisatie — bij TTB tot 22 op één adres)
-    // komen er allemaal in. Zonder e-mailadres: zelfde naam + nummer telt als
-    // bekend (anders zette een tweede import na een afgebroken eerste alle
-    // e-mailloze contacten er nog eens in).
-    const emails = importPreview.rows.map(r => r.email).filter(Boolean).map(e => e.toLowerCase());
-    const known = [...clients, ...hiddenClients];
-    const existingEmails = new Set(known.map(cl => cl.email).filter(Boolean));
-    if (emails.length > 0) {
-      const { data: existing } = await fetchAllRows(() => supabase.from("manual_clients").select("email").eq("owner_id", ownerId).not("email", "is", null).order("id"));
-      for (const r of existing || []) { const e = String(r.email || "").trim().toLowerCase(); if (e) existingEmails.add(e); }
-    }
-    const contactKey = (name, phone) => `${nameKeyOf(name)}|${waDigits(phone, countryCode)}`;
-    const existingContacts = new Set(known.filter(cl => !cl.email).map(cl => contactKey(cl.name, cl.phone)));
-    const seenInFile = new Set(); // `${email}|${naamsleutel}` uit dit bestand
-    const toInsert = importPreview.rows
-      .filter(r => {
-        if (r.email) {
-          const e = r.email.trim().toLowerCase();
-          if (existingEmails.has(e)) return false;
-          const k = `${e}|${nameKeyOf(r.name)}`;
-          if (seenInFile.has(k)) return false;
-          seenInFile.add(k);
-          return true;
-        }
-        const k = contactKey(r.name, r.phone);
-        if (existingContacts.has(k)) return false;
-        existingContacts.add(k);
-        return true;
-      })
-      .map(r => ({ owner_id: ownerId, name: r.name, email: r.email, phone: r.phone, notes: r.notes, birthday: r.birthday || null }));
-    const duplicates = importPreview.rows.length - toInsert.length;
-    if (toInsert.length === 0) {
+    // Opnieuw plannen met de stand van nu (de preview kan even open hebben
+    // gestaan, of er is intussen een klant bijgekomen). Wat er gebeurt staat
+    // bij planClientImport: bekende klanten worden alleen aangevuld (per id),
+    // nooit dubbel toegevoegd.
+    let plan;
+    try { plan = await planClientImport({ ownerId, records: importPreview.rows, countryCode }); }
+    catch (err) {
+      console.error("client import (plan):", err);
       setImporting(false);
-      setImportPreview(null);
-      toast.show(lang === "nl" ? "Alle klanten staan al in je lijst" : lang === "es" ? "Todos los clientes ya están en tu lista" : "All clients are already in your list");
+      toast.show(lang === "nl" ? "Kon je bestaande klanten niet ophalen. Er is niets geïmporteerd; probeer het opnieuw." : lang === "es" ? "No se pudieron cargar tus clientes actuales. No se ha importado nada; inténtalo de nuevo." : "Could not load your existing clients. Nothing was imported; please try again.", "error");
       return;
     }
-    // Insert in chunks of 200 so we don't hit any single-request limits on
-    // very large imports.
-    const CHUNK = 200;
-    let inserted = 0;
-    for (let i = 0; i < toInsert.length; i += CHUNK) {
-      const slice = toInsert.slice(i, i + CHUNK);
-      const { error } = await supabase.from("manual_clients").insert(slice);
-      if (error) {
-        setImporting(false);
-        toast.show(lang === "nl" ? `Import mislukt na ${inserted} klanten` : lang === "es" ? `La importación falló tras ${inserted} clientes` : `Import failed after ${inserted} clients`, "error");
-        setRefreshKey(k => k + 1);
-        setImportPreview(null);
-        return;
-      }
-      inserted += slice.length;
+    const skipped = importPreview.skipped;
+    if (plan.inserts.length === 0 && plan.fills.length === 0) {
+      setImporting(false);
+      setImportPreview(null);
+      toast.show(lang === "nl" ? "Alle klanten staan al in je lijst, er was niets aan te vullen" : lang === "es" ? "Todos los clientes ya están en tu lista, no había nada que completar" : "All clients are already in your list, nothing to fill in");
+      return;
     }
+    const res = await applyClientImport(plan);
     setImporting(false);
     setImportPreview(null);
-    const parts = [
-      lang === "nl" ? `${inserted} klanten geïmporteerd` : lang === "es" ? `${inserted} clientes importados` : `${inserted} clients imported`,
-    ];
-    if (duplicates > 0) parts.push(lang === "nl" ? `${duplicates} al aanwezig` : lang === "es" ? `${duplicates} ya estaban` : `${duplicates} already there`);
-    if (importPreview.skipped > 0) parts.push(lang === "nl" ? `${importPreview.skipped} overgeslagen` : lang === "es" ? `${importPreview.skipped} omitidos` : `${importPreview.skipped} skipped`);
-    toast.show(parts.join(" · "));
     setRefreshKey(k => k + 1);
+    if (!res.ok) {
+      toast.show(lang === "nl" ? `Import gestopt: ${res.inserted} nieuw en ${res.filled} aangevuld gelukt. Importeer hetzelfde bestand nog eens; wat er al staat wordt niet dubbel toegevoegd.` : lang === "es" ? `Importación detenida: ${res.inserted} nuevos y ${res.filled} completados. Importa el mismo archivo otra vez; lo que ya está no se duplica.` : `Import stopped: ${res.inserted} new and ${res.filled} filled in. Import the same file again; what is already there won't be added twice.`, "error");
+      return;
+    }
+    const known = plan.unchanged + plan.dupes;
+    const parts = [
+      lang === "nl" ? `${plan.fresh} nieuw` : lang === "es" ? `${plan.fresh} nuevos` : `${plan.fresh} new`,
+    ];
+    if (plan.filled > 0) parts.push(lang === "nl" ? `${plan.filled} aangevuld` : lang === "es" ? `${plan.filled} completados` : `${plan.filled} filled in`);
+    if (known > 0) parts.push(lang === "nl" ? `${known} al aanwezig` : lang === "es" ? `${known} ya estaban` : `${known} already there`);
+    if (plan.otherName > 0) parts.push(lang === "nl" ? `${plan.otherName} niet toegevoegd (e-mailadres bij andere naam)` : lang === "es" ? `${plan.otherName} no añadidos (correo con otro nombre)` : `${plan.otherName} not added (email with another name)`);
+    if (skipped > 0) parts.push(lang === "nl" ? `${skipped} overgeslagen` : lang === "es" ? `${skipped} omitidos` : `${skipped} skipped`);
+    toast.show(parts.join(" · "));
   };
 
   // Zoeken op naam, e-mail of telefoon. Een nummer staat er in allerlei
@@ -5800,66 +6009,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
       {/* CSV import preview — shows what we parsed before committing, so a
           wrong column mapping or unrelated file doesn't silently inflate the
           customer list. */}
-      {importPreview && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => !importing && setImportPreview(null)}>
-          <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 560, width: "100%", maxHeight: "88vh", display: "flex", flexDirection: "column", color: c.text }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Import controleren" : lang === "es" ? "Revisar importación" : "Review import"}</div>
-            <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14 }}>
-              {lang === "nl"
-                ? `${importPreview.rows.length} klanten gevonden in ${importPreview.fileName}`
-                : lang === "es"
-                ? `${importPreview.rows.length} clientes encontrados en ${importPreview.fileName}`
-                : `${importPreview.rows.length} clients found in ${importPreview.fileName}`}
-              {importPreview.skipped > 0 && (lang === "nl" ? ` · ${importPreview.skipped} regels overgeslagen (geen naam/email)` : lang === "es" ? ` · ${importPreview.skipped} filas omitidas (sin nombre/correo)` : ` · ${importPreview.skipped} rows skipped (no name/email)`)}
-              {/* Verjaardagen die we niet konden lezen (bijv. 12/31/1990): die
-                  klanten komen wel binnen, maar zonder verjaardag. */}
-              {importPreview.badBirthdays > 0 && (
-                <span data-import-bad-birthdays style={{ color: c.warning }}>
-                  {(() => { const n = importPreview.badBirthdays; return lang === "nl" ? ` · ${n} ${n === 1 ? "verjaardag" : "verjaardagen"} niet herkend (gebruik ${formatRegion() === "US" ? "mm/dd/jjjj" : "dd-mm-jjjj"}); die klanten komen erin zonder verjaardag` : lang === "es" ? ` · ${n} ${n === 1 ? "cumpleaños no reconocido" : "cumpleaños no reconocidos"} (usa ${formatRegion() === "US" ? "mm/dd/aaaa" : "dd-mm-aaaa"}); esos clientes se importan sin cumpleaños` : ` · ${n} ${n === 1 ? "birthday" : "birthdays"} not recognised (use ${formatRegion() === "US" ? "mm/dd/yyyy" : "dd-mm-yyyy"}); those clients are imported without a birthday`; })()}
-                </span>
-              )}
-            </div>
-            <div style={{ flex: 1, overflowY: "auto", border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: 14 }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
-                <thead style={{ position: "sticky", top: 0, background: c.bgCard, zIndex: 1 }}>
-                  <tr style={{ textAlign: "left", color: c.textLabel, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", fontSize: 9 }}>
-                    <th style={{ padding: "8px 10px" }}>{lang === "nl" ? "Naam" : lang === "es" ? "Nombre" : "Name"}</th>
-                    <th style={{ padding: "8px 10px" }}>{lang === "nl" ? "E-mail" : lang === "es" ? "Correo electrónico" : "Email"}</th>
-                    <th style={{ padding: "8px 10px" }}>{lang === "nl" ? "Telefoon" : lang === "es" ? "Teléfono" : "Phone"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {importPreview.rows.slice(0, 50).map((r, i) => (
-                    <tr key={i} style={{ borderTop: `1px solid ${c.border}` }}>
-                      <td style={{ padding: "6px 10px", color: c.text }}>{r.name}</td>
-                      <td style={{ padding: "6px 10px", color: c.textSub }}>{r.email || "—"}</td>
-                      <td style={{ padding: "6px 10px", color: c.textSub }}>{r.phone || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {importPreview.rows.length > 50 && (
-                <div style={{ padding: "8px 10px", fontSize: 11, color: c.textMuted, textAlign: "center", borderTop: `1px solid ${c.border}` }}>
-                  {lang === "nl" ? `…en nog ${importPreview.rows.length - 50} meer` : lang === "es" ? `…y ${importPreview.rows.length - 50} más` : `…and ${importPreview.rows.length - 50} more`}
-                </div>
-              )}
-            </div>
-            <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12, lineHeight: 1.5 }}>
-              {lang === "nl"
-                ? "Klanten die al in je lijst staan (zelfde e-mail, of zonder e-mail: zelfde naam en telefoon) en dubbele regels in het bestand worden overgeslagen."
-                : lang === "es"
-                ? "Se omiten los clientes que ya están en tu lista (mismo correo o, sin correo, mismo nombre y teléfono) y las filas repetidas del archivo."
-                : "Clients already in your list (same email, or without email: same name and phone) and repeated rows in the file are skipped."}
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn-primary" disabled={importing} onClick={confirmImport} style={{ flex: 1 }}>
-                {importing ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Importando…" : "Importing…") : (lang === "nl" ? `Importeer ${importPreview.rows.length} klanten` : lang === "es" ? `Importar ${importPreview.rows.length} clientes` : `Import ${importPreview.rows.length} clients`)}
-              </button>
-              <button className="btn-ghost" disabled={importing} onClick={() => setImportPreview(null)} style={{ padding: "0 18px" }}>{lang === "nl" ? "Annuleer" : lang === "es" ? "Cancelar" : "Cancel"}</button>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
+      {importPreview && (
+        <ClientImportPreview preview={importPreview} busy={importing} onConfirm={confirmImport} onCancel={() => setImportPreview(null)} lang={lang} c={c} />
+      )}
 
       {/* Merge picker — pick another client to become the survivor. All
           appointments of the source are rewritten to the survivor's email
@@ -27318,6 +27470,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
               <ClientImportBlock
                 ownerId={salonData.owner_id}
                 lang={lang}
+                countryCode={salonData.country_code || "NL"}
                 c={c}
                 accent={accent}
                 toast={toast}
