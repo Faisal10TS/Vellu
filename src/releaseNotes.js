@@ -14,6 +14,25 @@
 
 export const RELEASES = [
   {
+    // 07-12-2026 (Faisal): "they get their 1st month free, you get 2 weeks free
+    // for every salon that joins using your referral link". Wie zich met een
+    // uitnodigingslink aanmeldt, krijgt nu 30 dagen proef (eerste betaling pas
+    // na een maand) in plaats van 14 dagen + 14 dagen tegoed.
+    id: "2026-12-07a",
+    date: "2026-12-07",
+    title: { nl: "Uitnodigen levert meer op", en: "Inviting a salon pays off more", es: "Invitar a un salón vale más" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Nodig een salon uit: wie zich aanmeldt met jouw link, krijgt nu haar 1e maand gratis en betaalt pas na een maand. Jij krijgt nog steeds 2 weken gratis voor elke salon, na hun eerste betaling.",
+          en: "Invite a salon: a salon that signs up with your link now gets its 1st month free and only pays after a month. You still get 2 weeks free for every salon, after their first payment.",
+          es: "Recomienda un salón: quien se registre con tu enlace ahora tiene su primer mes gratis y no paga hasta pasado un mes. Tú sigues recibiendo 2 semanas gratis por cada salón, después de su primer pago.",
+        },
+      },
+    ],
+  },
+  {
     // 06-12-2026 (Tammy Taylor Bonaire): "de eigenaar stelt de uren in; teamleden
     // vullen niet zelf hun factuurnummer in". Nieuwe schakelaar Eigen werktijden
     // instellen; Facturen versturen uit geldt nu ook op de server.

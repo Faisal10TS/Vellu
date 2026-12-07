@@ -507,6 +507,8 @@ begin
   r := r || pg_temp.chk('RF03 referrer not credited at signup', (select coalesce(referral_credit_days, 0) from public.profiles where id = victim) = vcredit_before) || nl;
   r := r || pg_temp.t('RF04 redemption row, not yet credited', 'postgres', '{}', format('select 1 from public.referral_redemptions where new_profile_id = %L and referrer_id = %L and referrer_credited_at is null', zzref, victim), 'ok') || nl;
   r := r || pg_temp.t('RF05 new salon referred_by set', 'postgres', '{}', format('select 1 from public.profiles where id = %L and referred_by = %L', zzref, victim), 'ok') || nl;
+  -- Sinds 07-12-2026: de nieuwe salon krijgt haar 1e maand als proef, geen tegoed.
+  r := r || pg_temp.t('RF05b new salon: month trial, no credit', 'postgres', '{}', format('select 1 from public.referral_redemptions rr join public.profiles p on p.id = rr.new_profile_id where rr.new_profile_id = %L and rr.new_salon_trial_days >= 30 and coalesce(p.referral_credit_days, 0) = 0', zzref), 'ok') || nl;
   select coalesce(referral_credit_days, 0) into zzcredit_before from public.profiles where id = zzref;
   update public.profiles set referred_by = null where id = zzref;
   r := r || pg_temp.t('RF06 replay after referred_by reset', 'authenticated', czzref, format('select 1 from public.redeem_referral_code(%L, %L) x where x.success = false', zzref, vcode), 'ok') || nl;

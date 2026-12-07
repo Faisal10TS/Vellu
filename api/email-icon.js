@@ -10,8 +10,10 @@
 //
 // GEBRUIK   /api/email-icon?n=<icoon>&c=<rrggbb>&m=light|dark
 //   n: calendar | scissors | mappin | tag | clock | user | chat | check | calbtn
-//      | hclock | hx | hrefresh | hreceipt | hbell
+//      | image | hclock | hx | hrefresh | hreceipt | hbell | hlink
 //      (user en chat sinds 06-12-2026, voor de meldingen aan de salon)
+//      (hlink sinds 07-12-2026, kop van de mail "deel je boekingslink";
+//      image sinds 07-12-2026, kaart "Make it yours" in de welkomstmail)
 //      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen;
 //       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
@@ -75,6 +77,15 @@ const ICONS = {
   user: [[[20, 21], [20, 19], ...arcTo([20, 19], 4, 0, 0, [16, 15], 10).slice(1), [8, 15], ...arcTo([8, 15], 4, 0, 0, [4, 19], 10).slice(1), [4, 21]], circle(12, 7, 4)],
   // M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z
   chat: [[[21, 15], ...arcTo([21, 15], 2, 0, 1, [19, 17], 10).slice(1), [7, 17], [3, 21], [3, 5], ...arcTo([3, 5], 2, 0, 1, [5, 3], 10).slice(1), [19, 3], ...arcTo([19, 3], 2, 0, 1, [21, 5], 10).slice(1), [21, 15]]],
+  // Sinds 07-12-2026 voor de Team Vellu-mail "deel je boekingslink" (feather link).
+  // M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71
+  // M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71
+  link: [
+    [[10, 13], ...arcTo([10, 13], 5, 0, 0, [17.54, 13.54], 16).slice(1), [20.54, 10.54], ...arcTo([20.54, 10.54], 5, 0, 0, [13.47, 3.47], 24).slice(1), [11.75, 5.18]],
+    [[14, 11], ...arcTo([14, 11], 5, 0, 0, [6.46, 10.46], 16).slice(1), [3.46, 13.46], ...arcTo([3.46, 13.46], 5, 0, 0, [10.53, 20.53], 24).slice(1), [12.24, 18.82]],
+  ],
+  // feather "image": kader, zonnetje, berg (logo/cover van de boekingspagina).
+  image: [rrect(3, 3, 18, 18, 2), circle(8.5, 8.5, 1.5), [[21, 15], [16, 10], [5, 21]]],
 };
 const SEGS = {};
 for (const [k, lines] of Object.entries(ICONS)) {
@@ -134,12 +145,14 @@ const SPEC = {
   clock: { size: 120, icon: "clock", iconPx: 56, tile: "rrect" },
   user: { size: 120, icon: "user", iconPx: 56, tile: "rrect" },
   chat: { size: 120, icon: "chat", iconPx: 56, tile: "rrect" },
+  image: { size: 120, icon: "image", iconPx: 56, tile: "rrect" },
   // Grote ronde iconen bovenaan een mail (zoals het vinkje van de bevestiging).
   hclock: { size: 224, icon: "clock", iconPx: 96, tile: "circle" },
   hx: { size: 224, icon: "x", iconPx: 96, tile: "circle" },
   hrefresh: { size: 224, icon: "refresh", iconPx: 96, tile: "circle" },
   hreceipt: { size: 224, icon: "receipt", iconPx: 96, tile: "circle" },
   hbell: { size: 224, icon: "bell", iconPx: 96, tile: "circle" },
+  hlink: { size: 224, icon: "link", iconPx: 96, tile: "circle" },
 };
 export function render(name, accentHex, mode) {
   const sp = SPEC[name];

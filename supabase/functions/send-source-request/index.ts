@@ -1,10 +1,12 @@
 // supabase/functions/send-source-request/index.ts
-// WELKOMSTMAIL van Team Vellu aan elke nieuwe salon (Faisal 24-09-2026). Het
-// vaste sjabloon is de Engelse proef van 24-09 10:37 die hij goedkeurde: welkom
-// en dank, blok "Get the most out of it from day one" met drie tips (boekings-
-// pagina in Instagram-bio/WhatsApp-status, Instellingen, helpchat + "you can
-// always reply to this email"), afsluiting Team Vellu, P.S. met de eigen
-// uitnodigingscode en de lopende referral-actie. Geen vraag hoe ze Vellu vonden
+// WELKOMSTMAIL van Team Vellu aan elke nieuwe salon (Faisal 24-09-2026).
+// Sinds 07-12-2026 in de nieuwe mailopmaak (../_shared/teamMail.ts, Faisal:
+// "nowadays people dont really like to read"): kop "Welcome to Vellu", de
+// boekingslink groot met knop, "Your first booking in 3 steps" (behandelingen
+// erop met een foto van de prijslijst, link delen, boekingen ontvangen), een
+// kaart "Invite a salon" met de echte beloning (zie promoSpan/render) en de
+// eigen uitnodigingscode, afsluiting Team Vellu. Tot 07-12 was het het sjabloon
+// van 24-09 10:37 (drie tips + P.S.). Geen vraag hoe ze Vellu vonden
 // (dat was de eerste opzet, "dat vraag stukje kan weg"). Afzender altijd
 // "Vellu", ondertekening "Team Vellu" — nooit een persoonsnaam
 // (feedback_no_faisal_name). Reply-to mirahventures@vellu.cc.
@@ -30,6 +32,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { btn, card, esc, foot, head, kicker, lab, linkBox, sub, subLink, teamMail, tileIcon, tileNum, val } from "../_shared/teamMail.ts";
 
 // VS-opmaak (fase 2, 15-11-2026), gelijk aan src/regionFormat.js: alleen een
 // salon in de VS (country_code "US") schrijft $1,234.50, 2:30 PM, 11/19/2026
@@ -87,7 +90,6 @@ const FROM_ADDRESS = "noreply@vellu.cc";
 const REPLY_TO = "mirahventures@vellu.cc";
 const ALLOWED_ORIGINS = ["https://vellu.cc", "https://www.vellu.cc", "http://localhost:5173", "http://localhost:4173"];
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Faisal 24-09-2026: álle salons krijgen de Engelse mail ("stuur de emails in
@@ -108,56 +110,115 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 type Promo = { until: Date; days: number } | null;
 type Salon = { salon: string; slug: string; code: string; promo: Promo; cc?: string | null };
 
+// Uitnodigingsbeloning (sinds 07-12-2026, migratie referral_eerste_maand_gratis;
+// Faisal: "they get their 1st month free, you get 2 weeks free for every salon
+// that joins using your referral link", en "Ja, maak het echt"):
+//   - de nieuwe salon krijgt haar 1e maand gratis ALS PROEF: 30 dagen (of de
+//     actieduur als die langer is), geen tegoed erbovenop, dus de eerste
+//     betaling pas na een maand (redeem_referral_code zet new_salon_trial_days,
+//     start-trial leest het);
+//   - de uitnodigende salon krijgt per salon 14 dagen tegoed (tijdens een actie
+//     de actieduur) zodra die salon voor het eerst betaalt
+//     (grant_referral_credit vanuit mollie-webhook).
+// Zelfde regels in src/shared.jsx (referralNewSalonDays/referralReferrerDays).
+// Verandert een van die regels, dan deze zinnen mee.
+const promoSpan = (days: number, lang: "nl" | "en") =>
+  days >= 28 && days <= 31 ? (lang === "nl" ? "een maand" : "a month")
+  : days % 7 === 0 ? (lang === "nl" ? `${days / 7} weken` : `${days / 7} weeks`)
+  : (lang === "nl" ? `${days} dagen` : `${days} days`);
+
+// Opmaak sinds 07-12-2026 (Faisal: "nowadays people dont really like to read"):
+// zelfde bouwstenen als de klant- en salonmails (../_shared/teamMail.ts), de
+// boekingslink groot, drie genummerde stappen, een kaart met "Make it yours"
+// (Faisal 07-12: "something about them going ahead and personalizing their
+// booking site"; icoon image, link ?tab=salon&look=1) en de uitnodiging, en een
+// eigen voorvertoningsregel voor de inbox. Geen persoonsnaam, alleen Team Vellu.
 function render(lang: "nl" | "en", o: Salon) {
-  const eSalon = esc(o.salon), eCode = esc(o.code);
+  const eCode = esc(o.code);
   const pageUrl = `${SITE}/${o.slug}`;
+  const pageLabel = pageUrl.replace("https://", "");
   const refLink = `${SITE}/?ref=${encodeURIComponent(o.code)}`;
+  const refLabel = refLink.replace("https://", "");
+  const importUrl = `${SITE}/owner?tab=services&pricelist=1`;
+  // Opent Instellingen → Salon bij merkkleur, stijl, logo en cover (OwnerApp, ?tab=salon&look=1).
+  const lookUrl = `${SITE}/owner?tab=salon&look=1`;
   // VS: maand eerst ("November 30"); elk ander land zoals het was.
   const promoDate = o.promo ? new Intl.DateTimeFormat(isUsCc(o.cc) ? usDateLoc(lang, o.cc) : (lang === "nl" ? "nl-NL" : "en-GB"), { timeZone: "Europe/Amsterdam", day: "numeric", month: "long" }).format(o.promo.until) : "";
-  const link = (url: string, label = url) => `<a href="${esc(url)}" style="color:#8A7356;">${esc(label)}</a>`;
-  const t = lang === "nl" ? {
+  const span = o.promo ? promoSpan(o.promo.days, lang) : "";
+  // Nieuwe salon: 1e maand gratis, of de actieduur als die langer is.
+  const newLong = o.promo && o.promo.days > 30 ? promoSpan(Math.min(90, o.promo.days), lang) : ""; // max 90: zie redeem_referral_code
+  const nl = lang === "nl";
+  const t = nl ? {
     subject: `Welkom bij Vellu, ${o.salon}`,
-    hi: `Hoi ${eSalon},`,
-    p1: "Welkom bij Vellu! Fijn dat je voor Vellu hebt gekozen, dat waarderen we enorm. Vanaf nu kunnen je klanten dag en nacht bij je boeken, en jij houdt je agenda, je klanten en je betalingen op één plek.",
-    tipsTitle: "Zo haal je er meteen het meeste uit",
-    tips: [
-      `Je boekingspagina staat klaar op ${link(pageUrl, pageUrl.replace("https://", ""))}. Zet de link in je Instagram-bio en je WhatsApp-status, dan boeken klanten zelf.`,
-      "Diensten, prijzen, foto's en je team regel je onder Instellingen. Alles wat je daar aanpast staat meteen op je boekingspagina.",
-      "Vragen? De helpchat in je dashboard geeft direct antwoord, en op deze mail reageren kan altijd.",
+    pre: "Zet je behandelingen erop, deel je link en ontvang boekingen.",
+    title: "Welkom bij Vellu",
+    intro: "Je boekingspagina staat klaar. Zet je behandelingen erop en klanten kunnen dag en nacht bij je boeken.",
+    kick: "Je boekingspagina",
+    caption: "Zet je behandelingen erop en deel dan deze link.",
+    open: "Open mijn boekingspagina",
+    stepsTitle: "In 3 stappen naar je eerste boeking",
+    steps: [
+      ["Zet je behandelingen erop", "Upload een foto van je prijslijst", ", of voeg ze toe onder Instellingen."],
+      ["Deel je link", "", "Instagram-bio, WhatsApp-status, overal waar klanten je vinden."],
+      ["Ontvang boekingen", "", "Boekingen komen meteen in je Vellu-agenda."],
     ],
-    close: "Veel succes, en nogmaals welkom!",
-    team: "Team Vellu",
-    ps: `P.S. Ken je een salon die Vellu ook goed kan gebruiken? Deel je uitnodigingscode <strong>${eCode}</strong> of de link ${link(refLink)}. ${o.promo ? `Tot en met ${esc(promoDate)} krijgen jullie dan allebei een maand gratis.` : "Jullie krijgen dan allebei twee weken gratis."}`,
-    plain: `Hoi ${o.salon},\n\nWelkom bij Vellu! Fijn dat je voor Vellu hebt gekozen, dat waarderen we enorm. Vanaf nu kunnen je klanten dag en nacht bij je boeken, en jij houdt je agenda, je klanten en je betalingen op één plek.\n\nZo haal je er meteen het meeste uit:\n- Je boekingspagina staat klaar op ${pageUrl}. Zet de link in je Instagram-bio en je WhatsApp-status, dan boeken klanten zelf.\n- Diensten, prijzen, foto's en je team regel je onder Instellingen. Alles wat je daar aanpast staat meteen op je boekingspagina.\n- Vragen? De helpchat in je dashboard geeft direct antwoord, en op deze mail reageren kan altijd.\n\nVeel succes, en nogmaals welkom!\nTeam Vellu\nvellu.cc\n\nP.S. Ken je een salon die Vellu ook goed kan gebruiken? Deel je uitnodigingscode ${o.code} of de link ${refLink}. ${o.promo ? `Tot en met ${promoDate} krijgen jullie dan allebei een maand gratis.` : "Jullie krijgen dan allebei twee weken gratis."}`,
+    look: "Maak hem van jou",
+    lookTitle: "Je logo, merkkleur en een coverafbeelding",
+    lookSub: "Geef je boekingspagina de uitstraling van je salon.",
+    lookLink: "Mijn boekingspagina aanpassen",
+    invite: "Nodig een salon uit",
+    reward: o.promo
+      ? `${newLong ? `Zij krijgen ${newLong} gratis` : "Zij krijgen hun 1e maand gratis"}, jij ${span} gratis voor elke salon die zich tot en met ${promoDate} aanmeldt via jouw uitnodigingslink`
+      : "Zij krijgen hun 1e maand gratis, jij 2 weken gratis voor elke salon die zich aanmeldt via jouw uitnodigingslink",
+    rewardWhen: o.promo ? "Jij krijgt de jouwe na de eerste betaling van elke salon." : "Jouw 2 weken komen erbij na hun eerste betaling.",
+    codeLine: (c: string, l: string) => `Code ${c} of ${l}`,
+    questions: "Vragen? Reageer gewoon op deze mail, of vraag het de helpchat.",
   } : {
     subject: `Welcome to Vellu, ${o.salon}`,
-    hi: `Hi ${eSalon},`,
-    p1: "Welcome to Vellu! Thank you for choosing Vellu, we truly appreciate it. From now on your clients can book with you day and night, and you keep your calendar, your clients and your payments in one place.",
-    tipsTitle: "Get the most out of it from day one",
-    tips: [
-      `Your booking page is ready at ${link(pageUrl, pageUrl.replace("https://", ""))}. Put the link in your Instagram bio and your WhatsApp status, and clients book by themselves.`,
-      "Services, prices, photos and your team are all under Settings. Whatever you change there shows up on your booking page right away.",
-      "Questions? The help chat in your dashboard answers straight away, and you can always reply to this email.",
+    pre: "Add your treatments, share your link, get booked.",
+    title: "Welcome to Vellu",
+    intro: "Your booking page is ready. Add your treatments and clients can book with you day and night.",
+    kick: "Your booking page",
+    caption: "Add your treatments, then share this link.",
+    open: "Open my booking page",
+    stepsTitle: "Your first booking in 3 steps",
+    steps: [
+      ["Add your treatments", "Upload a photo of your price list", ", or add them under Settings."],
+      ["Share your link", "", "Instagram bio, WhatsApp status, anywhere clients find you."],
+      ["Get booked", "", "Bookings land straight in your Vellu calendar."],
     ],
-    close: "Good luck, and welcome once more!",
-    team: "Team Vellu",
-    ps: `P.S. Know a salon that could use Vellu too? Share your invitation code <strong>${eCode}</strong> or the link ${link(refLink)}. ${o.promo ? `Until ${esc(promoDate)} you both get a month free.` : "You both get two weeks free."}`,
-    plain: `Hi ${o.salon},\n\nWelcome to Vellu! Thank you for choosing Vellu, we truly appreciate it. From now on your clients can book with you day and night, and you keep your calendar, your clients and your payments in one place.\n\nGet the most out of it from day one:\n- Your booking page is ready at ${pageUrl}. Put the link in your Instagram bio and your WhatsApp status, and clients book by themselves.\n- Services, prices, photos and your team are all under Settings. Whatever you change there shows up on your booking page right away.\n- Questions? The help chat in your dashboard answers straight away, and you can always reply to this email.\n\nGood luck, and welcome once more!\nTeam Vellu\nvellu.cc\n\nP.S. Know a salon that could use Vellu too? Share your invitation code ${o.code} or the link ${refLink}. ${o.promo ? `Until ${promoDate} you both get a month free.` : "You both get two weeks free."}`,
+    look: "Make it yours",
+    lookTitle: "Your logo, brand color and a cover image",
+    lookSub: "Give your booking page the look of your salon.",
+    lookLink: "Personalize my booking page",
+    invite: "Invite a salon",
+    reward: o.promo
+      ? `${newLong ? `They get ${newLong} free` : "They get their 1st month free"}, you get ${span} free for every salon that joins using your referral link by ${promoDate}`
+      : "They get their 1st month free, you get 2 weeks free for every salon that joins using your referral link",
+    rewardWhen: o.promo ? "You get yours after each salon's first payment." : "Your 2 weeks are added after their first payment.",
+    codeLine: (c: string, l: string) => `Code ${c} or ${l}`,
+    questions: "Questions? Just reply to this email, or ask the help chat.",
   };
-  const tips = t.tips.map((tip) => `<li style="margin:0 0 10px;">${tip}</li>`).join("");
-  const html = `<div style="font-family:Georgia,serif;max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;">
-  <div style="text-align:center;margin-bottom:32px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;">vellu</h1><div style="width:40px;height:1px;background:#8A7356;margin:12px auto;"></div></div>
-  <p style="font-size:16px;line-height:1.6;margin:0 0 16px;">${t.hi}</p>
-  <p style="font-size:15px;line-height:1.7;margin:0 0 24px;color:#333;">${t.p1}</p>
-  <div style="background:#f9f7f4;border-radius:12px;padding:20px 22px 12px;margin:0 0 24px;">
-    <p style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;font-family:Arial,Helvetica,sans-serif;font-weight:600;color:#8A7356;margin:0 0 12px;">${t.tipsTitle}</p>
-    <ul style="font-size:14px;line-height:1.7;color:#333;margin:0;padding:0 0 0 18px;">${tips}</ul>
-  </div>
-  <p style="font-size:15px;line-height:1.7;margin:0;">${t.close}<br><strong>${t.team}</strong><br><span style="color:#888;font-size:13px;">vellu.cc</span></p>
-  <div style="border-top:1px solid #e8e0d5;margin-top:28px;padding-top:16px;font-size:13px;line-height:1.7;color:#555;">${t.ps}</div>
-  <div style="border-top:1px solid #e8e0d5;margin-top:24px;padding-top:14px;font-size:12px;color:#888;line-height:1.6;">${REPLY_TO}</div>
-</div>`;
-  return { subject: t.subject, fromName: "Vellu", html, text: t.plain };
+  // Stap = [titel, linktekst (leeg = geen link), rest van de zin].
+  const stepSub = (s: string[]) => s[1] ? subLink(importUrl, esc(s[1])) + esc(s[2]) : esc(s[2]);
+  const inner =
+    head("check", esc(t.title), esc(t.intro)) +
+    linkBox(pageUrl, esc(pageLabel), esc(t.kick), esc(t.caption)) +
+    btn(pageUrl, esc(t.open)) +
+    `<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>` +
+    kicker(esc(t.stepsTitle)) +
+    card(t.steps.map((s, i) => [tileNum(i + 1), val(esc(s[0])) + sub(stepSub(s))] as [string, string])) +
+    card([
+      [tileIcon("image"), lab(esc(t.look)) + val(esc(t.lookTitle)) + sub(esc(t.lookSub)) + sub(subLink(lookUrl, esc(t.lookLink)))],
+      [tileIcon("tag"), lab(esc(t.invite)) + val(esc(t.reward)) + sub(esc(t.rewardWhen)) + sub(t.codeLine(`<strong class="vl-t" style="color:#1a1a1a;">${eCode}</strong>`, subLink(refLink, esc(refLabel), true)))],
+    ]) +
+    foot(esc(t.questions));
+  const html = teamMail(t.pre, inner);
+  // Link op een eigen regel: ") ," direct achter een URL nemen sommige
+  // mailprogramma's mee in de link.
+  const steps = t.steps.map((s, i) => `${i + 1}. ${s[0]}: ${s[1] ? `${s[1]}${s[2]}\n   ${importUrl}` : s[2]}`).join("\n");
+  const text = `${t.title}!\n\n${t.intro}\n${pageUrl}\n\n${t.stepsTitle}:\n${steps}\n\n${t.look}: ${t.lookTitle}. ${t.lookSub}\n${lookUrl}\n\n${t.invite}: ${t.reward}. ${t.rewardWhen} ${t.codeLine(o.code, refLink)}\n\n${t.questions}\n\nTeam Vellu\nvellu.cc`;
+  return { subject: t.subject, fromName: "Vellu", html, text };
 }
 
 async function sendResend(to: string[], fromName: string, subject: string, html: string, text: string) {

@@ -156,8 +156,12 @@ function storedRef() {
 }
 
 // ─── REFERRAL-ACTIE ──────────────────────────────────────────
-// Normaal krijgen beide salons 14 dagen; tijdens een actie (rij in
-// referral_promos, bijv. 21-09 t/m 05-10-2026: 30 dagen) meer. De server
+// Sinds 07-12-2026: de nieuwe salon krijgt haar 1e maand gratis als proef
+// (REFERRAL_NEW_SALON_DAYS, de eerste betaling pas na een maand), de
+// uitnodiger 14 dagen tegoed na hun eerste betaling. Tijdens een actie (rij in
+// referral_promos, bijv. 21-09 t/m 05-10-2026: 30 dagen) krijgt de uitnodiger
+// de actieduur, en de nieuwe salon die ook als die langer is dan een maand
+// (referralNewSalonDays / referralReferrerDays hieronder). De server
 // (redeem_referral_code) bepaalt de echte beloning; dit is alleen voor de
 // teksten en de actiekaart. Eén keer ophalen per sessie, gedeeld via een
 // module-cache. Geeft { days, endsAt, promo } — promo=false = geen actie.
@@ -217,6 +221,18 @@ function rewardLabel(days, lang) {
   if (d % 7 === 0) { const n = d / 7; return L(n === 1 ? "1 week" : `${n} weken`, n === 1 ? "1 week" : `${n} weeks`, n === 1 ? "1 semana" : `${n} semanas`); }
   return L(`${d} dagen`, `${d} days`, `${d} días`);
 }
+// Wat krijgt wie? Zelfde regels als redeem_referral_code (07-12-2026): de
+// nieuwe salon minstens een maand proef, de uitnodiger 14 dagen of de actieduur.
+// `promo` = livePromo/useReferralPromo-resultaat ({ promo, days }).
+const REFERRAL_NEW_SALON_DAYS = 30;
+// Tot 90 dagen: zelfde grens als redeem_referral_code, de CHECK op
+// referral_redemptions.new_salon_trial_days en start-trial.
+const referralNewSalonDays = (promo) => (promo && promo.promo ? Math.min(90, Math.max(REFERRAL_NEW_SALON_DAYS, Number(promo.days) || 0)) : REFERRAL_NEW_SALON_DAYS);
+const referralReferrerDays = (promo) => (promo && promo.promo && Number(promo.days) > 0 ? Number(promo.days) : REFERRAL_BASE_DAYS);
+// "hun 1e maand" bij de vaste maand, anders de duur ("6 weken").
+const newSalonRewardLabel = (days, lang) => (Number(days) === REFERRAL_NEW_SALON_DAYS
+  ? (lang === "nl" ? "hun 1e maand" : lang === "es" ? "su primer mes" : "their 1st month")
+  : rewardLabel(days, lang));
 // "5 oktober" — einddatum van de actie in Nederlandse tijd.
 function promoEndLabel(endsAt, lang) {
   try { return new Date(endsAt).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "long", timeZone: "Europe/Amsterdam" }); }
@@ -4357,6 +4373,7 @@ export {
   compressImage, uploadErrorText, sendEmails, sendSMS, createCancellationToken, VAPID_PUBLIC_KEY,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin,
   rememberRef, storedRef, useReferralPromo, rewardLabel, promoEndLabel,
+  REFERRAL_NEW_SALON_DAYS, referralNewSalonDays, referralReferrerDays, newSalonRewardLabel,
   // Tijdzone-helpers: geëxporteerd zodat andere schermen die met salon-tijd
   // moeten rekenen dezelfde tabel gebruiken als de edge-functies.
   TZ_BY_COUNTRY, US_TIMEZONES, TIMEZONES_BY_COUNTRY, tzFor, guessUsTimezone, localToUtc,

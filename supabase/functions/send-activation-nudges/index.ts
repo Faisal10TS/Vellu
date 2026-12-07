@@ -6,8 +6,9 @@
 //                inlezen (vellu.cc/owner?tab=services&pricelist=1).
 //   no_bookings  3 dagen na aanmelden wél diensten, maar hooguit één afspraak
 //                (was 4 dagen; Faisal 07-12-2026: "change ... to 3 days")
-//                (vaak een eigen test) → drie manieren om de link bij klanten
-//                te krijgen, knop naar de eigen boekingspagina.
+//                (vaak een eigen test) → de boekingslink groot, waar hij moet
+//                staan, knop "Share on WhatsApp" en knop naar de eigen
+//                boekingspagina (opmaak sinds 07-12-2026, zie render()).
 // Regels:
 //   - elke soort hooguit één keer per salon (activation_nudges, PK owner+kind);
 //   - alleen tijdens een lopende proef of een actief abonnement: na een
@@ -34,6 +35,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { btn, btn2, card, chips, esc, foot, head, kicker, linkBox, note, para, sub, teamMail, tileIcon, tileNum, val } from "../_shared/teamMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -51,7 +53,6 @@ const MAX_ACCOUNT_AGE_DAYS = 30;
 const KINDS = ["no_services", "no_bookings"] as const;
 type Kind = typeof KINDS[number];
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -70,95 +71,119 @@ async function cronAuthorized(req: Request): Promise<boolean> {
   } catch { return false; }
 }
 
-type Salon = { salon: string; slug: string };
+// waLang: taal van het WhatsApp-bericht dat de salon naar haar KLANTEN stuurt.
+// Los van de mailtaal (MAIL_LANG, voor de eigenaar): de klantentaal van de
+// salon, dus wat ze zelf koos (profiles.salon_lang), anders de landregel.
+type Salon = { salon: string; slug: string; waLang?: "nl" | "en" | "es" };
+const DUTCH_COUNTRIES = new Set(["NL", "BE", "AW", "CW", "BQ", "SX"]);
+const salonLangOf = (p: { salon_lang?: string | null; country_code?: string | null }): "nl" | "en" | "es" => {
+  const own = String(p?.salon_lang || "").toLowerCase();
+  if (own === "nl" || own === "en" || own === "es") return own;
+  return DUTCH_COUNTRIES.has(String(p?.country_code || "NL").toUpperCase()) ? "nl" : "en";
+};
+const WA_TEXT = {
+  nl: (url: string) => `Je kunt nu online een afspraak bij ons boeken: ${url}`,
+  en: (url: string) => `You can now book your appointment with us online: ${url}`,
+  es: (url: string) => `Ya puedes reservar tu cita con nosotros online: ${url}`,
+};
 
 // trialEnded: de proef is voorbij en er is geen abonnement, dus de knop komt
 // eerst op het abonnementsscherm uit. Dan één eerlijke zin erbij (Faisal
 // 01-11: "do the added text if their trial has ended"); de boekingspagina zelf
 // blijft na de proef werken (book-appointment kijkt niet naar het abonnement).
+// Opmaak sinds 07-12-2026 (Faisal: "nowadays people dont really like to read"):
+// zelfde bouwstenen als de klant- en salonmails (../_shared/teamMail.ts), korte
+// kopjes met één regel eronder, genummerde stappen of chips in plaats van
+// alinea's, en een eigen voorvertoningsregel voor de inbox.
+//   no_services  kop hreceipt, "One photo, all your treatments", 3 stappen,
+//                knop naar Prijslijst inlezen.
+//   no_bookings  kop hlink, de boekingslink groot, chips "Put it here", twee
+//                regels (iemand vraagt een tijd / bestaande afspraken), knop
+//                "Share on WhatsApp" (wa.me met een kant-en-klaar bericht aan de
+//                KLANTEN van de salon, in de klantentaal van de salon (waLang,
+//                nl/en/es); de salon verstuurt het zelf, Vellu nooit)
+//                en "View my booking page". Onderwerp met de salonnaam.
 export function render(kind: Kind, lang: "nl" | "en", o: Salon, trialEnded = false) {
-  const eSalon = esc(o.salon);
   const pageUrl = `${SITE}/${o.slug}`;
   const pageLabel = pageUrl.replace("https://", "");
-  const link = (url: string, label = url) => `<a href="${esc(url)}" style="color:#8A7356;">${esc(label)}</a>`;
-  const button = (url: string, label: string) => `<p style="margin:0 0 24px;"><a href="${esc(url)}" style="display:inline-block;background:#8A7356;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;letter-spacing:0.04em;padding:13px 26px;border-radius:8px;">${esc(label)}</a></p>`;
   const nl = lang === "nl";
-  let t: { subject: string; paras: string[]; tipsTitle?: string; tips?: string[]; btnUrl: string; btnLabel: string; after?: string; plain: string };
-  if (kind === "no_services") {
-    const importUrl = `${SITE}/owner?tab=services&pricelist=1`;
-    t = nl ? {
-      subject: "Zet je behandelingen op Vellu met één foto",
-      paras: [
-        "Je Vellu-account staat klaar, maar op je boekingspagina staan nog geen behandelingen. Daardoor kunnen klanten nog niet bij je boeken.",
-        "De snelste manier: maak een foto van je prijslijst (of kies een pdf) en Vellu leest hem voor je in. Je krijgt de hele lijst met prijzen en tijden te zien, controleert hem en zet alles in één keer op je pagina.",
-      ],
-      btnUrl: importUrl, btnLabel: "Prijslijst uploaden",
-      after: "Liever één voor één? Dat kan onder Instellingen, Diensten.",
-      plain: `Hoi ${o.salon},\n\nJe Vellu-account staat klaar, maar op je boekingspagina staan nog geen behandelingen. Daardoor kunnen klanten nog niet bij je boeken.\n\nDe snelste manier: maak een foto van je prijslijst (of kies een pdf) en Vellu leest hem voor je in. Je krijgt de hele lijst met prijzen en tijden te zien, controleert hem en zet alles in één keer op je pagina.\n\nPrijslijst uploaden: ${importUrl}\n\nLiever één voor één? Dat kan onder Instellingen, Diensten.\n\nVragen? Reageer gewoon op deze mail.\n\nTeam Vellu\nvellu.cc`,
-    } : {
-      subject: "Put your treatments on Vellu with one photo",
-      paras: [
-        "Your Vellu account is ready, but your booking page doesn't show any treatments yet, so clients can't book with you.",
-        "The quickest way: take a photo of your price list (or choose a PDF) and Vellu reads it for you. You see the whole list with prices and times, check it, and add everything to your page in one go.",
-      ],
-      btnUrl: importUrl, btnLabel: "Upload my price list",
-      after: "Prefer to add them one by one? You can do that under Settings, Services.",
-      plain: `Hi ${o.salon},\n\nYour Vellu account is ready, but your booking page doesn't show any treatments yet, so clients can't book with you.\n\nThe quickest way: take a photo of your price list (or choose a PDF) and Vellu reads it for you. You see the whole list with prices and times, check it, and add everything to your page in one go.\n\nUpload my price list: ${importUrl}\n\nPrefer to add them one by one? You can do that under Settings, Services.\n\nQuestions? Just reply to this email.\n\nTeam Vellu\nvellu.cc`,
-    };
-  } else {
-    t = nl ? {
-      subject: "Zo komen je eerste boekingen via Vellu binnen",
-      paras: [
-        `Je behandelingen staan op Vellu, goed bezig! Nu moeten je klanten je boekingspagina nog vinden: ${link(pageUrl, pageLabel)}`,
-      ],
-      tipsTitle: "Drie tips om te beginnen",
-      tips: [
-        "Zet de link overal waar klanten je vinden: in je bio op Instagram of TikTok, op je Facebook-pagina, in je WhatsApp-status, je Google-bedrijfsprofiel of je eigen website. Wie hem ziet, kan meteen boeken, ook 's avonds, zonder je eerst een bericht te sturen.",
-        "Vraagt iemand om een afspraak, via WhatsApp, Instagram, Facebook, sms of telefoon? Stuur de link, dan hoef je niet heen en weer over tijden.",
-        "Zet de afspraken die je al hebt in je Vellu-agenda. Vul je het e-mailadres van de klant in, dan krijgt de klant vooraf automatisch een herinnering, en heb je je hele agenda op één plek.",
-      ],
-      btnUrl: pageUrl, btnLabel: "Bekijk mijn boekingspagina",
-      plain: `Hoi ${o.salon},\n\nJe behandelingen staan op Vellu, goed bezig! Nu moeten je klanten je boekingspagina nog vinden: ${pageUrl}\n\nDrie tips om te beginnen:\n- Zet de link overal waar klanten je vinden: in je bio op Instagram of TikTok, op je Facebook-pagina, in je WhatsApp-status, je Google-bedrijfsprofiel of je eigen website. Wie hem ziet, kan meteen boeken, ook 's avonds, zonder je eerst een bericht te sturen.\n- Vraagt iemand om een afspraak, via WhatsApp, Instagram, Facebook, sms of telefoon? Stuur de link, dan hoef je niet heen en weer over tijden.\n- Zet de afspraken die je al hebt in je Vellu-agenda. Vul je het e-mailadres van de klant in, dan krijgt de klant vooraf automatisch een herinnering, en heb je je hele agenda op één plek.\n\nBekijk mijn boekingspagina: ${pageUrl}\n\nVragen? Reageer gewoon op deze mail.\n\nTeam Vellu\nvellu.cc`,
-    } : {
-      subject: "Getting your first bookings through Vellu",
-      paras: [
-        `Your treatments are on Vellu, nice work! Now your clients need to find your booking page: ${link(pageUrl, pageLabel)}`,
-      ],
-      tipsTitle: "Three tips to get started",
-      tips: [
-        "Put the link wherever clients find you: your Instagram or TikTok bio, your Facebook page, your WhatsApp status, your Google Business profile or your own website. Anyone who sees it can book straight away, even in the evening, without messaging you first.",
-        "Someone asks for an appointment by WhatsApp, Instagram, Facebook, text or phone? Send them the link, so you don't have to go back and forth about times.",
-        "Add the appointments you already have to your Vellu calendar. If you fill in the client's email address, they automatically get a reminder beforehand, and your whole calendar is in one place.",
-      ],
-      btnUrl: pageUrl, btnLabel: "View my booking page",
-      plain: `Hi ${o.salon},\n\nYour treatments are on Vellu, nice work! Now your clients need to find your booking page: ${pageUrl}\n\nThree tips to get started:\n- Put the link wherever clients find you: your Instagram or TikTok bio, your Facebook page, your WhatsApp status, your Google Business profile or your own website. Anyone who sees it can book straight away, even in the evening, without messaging you first.\n- Someone asks for an appointment by WhatsApp, Instagram, Facebook, text or phone? Send them the link, so you don't have to go back and forth about times.\n- Add the appointments you already have to your Vellu calendar. If you fill in the client's email address, they automatically get a reminder beforehand, and your whole calendar is in one place.\n\nView my booking page: ${pageUrl}\n\nQuestions? Just reply to this email.\n\nTeam Vellu\nvellu.cc`,
-    };
-  }
-  const hi = nl ? `Hoi ${eSalon},` : `Hi ${eSalon},`;
-  const questions = nl ? "Vragen? Reageer gewoon op deze mail." : "Questions? Just reply to this email.";
-  const tips = t.tips ? `<div style="background:#f9f7f4;border-radius:12px;padding:20px 22px 12px;margin:0 0 24px;">
-    <p style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;font-family:Arial,Helvetica,sans-serif;font-weight:600;color:#8A7356;margin:0 0 12px;">${esc(t.tipsTitle)}</p>
-    <ul style="font-size:14px;line-height:1.7;color:#333;margin:0;padding:0 0 0 18px;">${t.tips.map((tip) => `<li style="margin:0 0 10px;">${esc(tip)}</li>`).join("")}</ul>
-  </div>` : "";
-  // paras mogen een link bevatten (al ge-escaped via link()); de rest is vaste tekst.
-  const paras = t.paras.map((p) => `<p style="font-size:15px;line-height:1.7;margin:0 0 18px;color:#333;">${p}</p>`).join("");
+  const questions = nl ? "Vragen? Reageer gewoon op deze mail, of vraag het de helpchat." : "Questions? Just reply to this email, or ask the help chat.";
   const ended = !trialEnded ? "" : nl
     ? "Je gratis proefperiode is afgelopen, dus Vellu vraagt je eerst een abonnement te kiezen. Je boekingspagina blijft intussen gewoon online."
     : "Your free trial has ended, so Vellu will first ask you to choose a plan. Your booking page stays online in the meantime.";
-  const html = `<div style="font-family:Georgia,serif;max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;">
-  <div style="text-align:center;margin-bottom:32px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;">vellu</h1><div style="width:40px;height:1px;background:#8A7356;margin:12px auto;"></div></div>
-  <p style="font-size:16px;line-height:1.6;margin:0 0 16px;">${hi}</p>
-  ${paras}
-  ${tips}
-  ${ended ? `<p style="font-size:14px;line-height:1.7;margin:0 0 18px;color:#555;">${esc(ended)}</p>` : ""}
-  ${button(t.btnUrl, t.btnLabel)}
-  ${t.after ? `<p style="font-size:14px;line-height:1.7;margin:0 0 18px;color:#555;">${esc(t.after)}</p>` : ""}
-  <p style="font-size:15px;line-height:1.7;margin:0;">${questions}<br><br><strong>Team Vellu</strong><br><span style="color:#888;font-size:13px;">vellu.cc</span></p>
-  <div style="border-top:1px solid #e8e0d5;margin-top:28px;padding-top:14px;font-size:12px;color:#888;line-height:1.6;">${REPLY_TO}</div>
-</div>`;
-  // Platte tekst: dezelfde zin vlak boven de knopregel ("<knop>: <link>").
-  const text = ended ? t.plain.replace(`\n\n${t.btnLabel}: ${t.btnUrl}`, `\n\n${ended}\n\n${t.btnLabel}: ${t.btnUrl}`) : t.plain;
-  return { subject: t.subject, html, text };
+  const sign = `${questions}\n\nTeam Vellu\nvellu.cc`;
+  if (kind === "no_services") {
+    const importUrl = `${SITE}/owner?tab=services&pricelist=1`;
+    const t = nl ? {
+      subject: "Zet je behandelingen op Vellu met één foto",
+      pre: "Maak een foto van je prijslijst en Vellu zet je behandelingen erop.",
+      title: "Eén foto, al je behandelingen",
+      intro: "Klanten kunnen nog niet boeken: er staan nog geen behandelingen op je boekingspagina.",
+      steps: [["Maak een foto", "Van je prijslijst, of kies een pdf."], ["Controleer", "Vellu leest de prijzen en tijden. Jij controleert ze."], ["Klaar", "Alles staat in één keer op je boekingspagina."]],
+      btn: "Prijslijst uploaden",
+      after: "Liever één voor één? Instellingen, Diensten.",
+    } : {
+      subject: "Put your treatments on Vellu with one photo",
+      pre: "Snap your price list and Vellu fills in your treatments for you.",
+      title: "One photo, all your treatments",
+      intro: "Clients can't book yet: your booking page has no treatments on it.",
+      steps: [["Take a photo", "Of your price list, or pick a PDF."], ["Check it", "Vellu reads the prices and times. You check them."], ["Done", "Everything goes on your booking page in one go."]],
+      btn: "Upload my price list",
+      after: "Prefer one by one? Settings, Services.",
+    };
+    const inner =
+      head("hreceipt", esc(t.title), esc(t.intro)) +
+      card(t.steps.map((s, i) => [tileNum(i + 1), val(esc(s[0])) + sub(esc(s[1]))] as [string, string])) +
+      (ended ? para(esc(ended)) : "") +
+      btn(importUrl, esc(t.btn)) +
+      note(esc(t.after)) +
+      foot(esc(questions));
+    const steps = t.steps.map((s, i) => `${i + 1}. ${s[0]}: ${s[1]}`).join("\n");
+    const text = `${t.title}\n\n${t.intro}\n\n${steps}\n\n${ended ? ended + "\n\n" : ""}${t.btn}: ${importUrl}\n\n${t.after}\n\n${sign}`;
+    return { subject: t.subject, html: teamMail(t.pre, inner), text };
+  }
+  // no_bookings
+  const salon = String(o.salon || "").trim();
+  const waText = WA_TEXT[o.waLang || lang](pageUrl);
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+  const t = nl ? {
+    subject: salon ? `${salon}, je boekingspagina staat klaar om te delen` : "Je boekingspagina staat klaar om te delen",
+    pre: "Zet deze link waar klanten je vinden, dan boeken ze zelf.",
+    title: "Deel nu je link",
+    intro: "Je behandelingen staan op Vellu. Nu nog zorgen dat klanten je pagina vinden.",
+    kick: "Je boekingspagina",
+    caption: "Eén keer plakken, klanten boeken zelf.",
+    where: "Zet hem hier",
+    chips: ["Instagram-bio", "TikTok-bio", "WhatsApp-status", "Facebook-pagina", "Google-profiel", "Je website"],
+    rows: [["chat", "Vraagt iemand om een tijd?", "Stuur de link, dan hoef je niet heen en weer."], ["calendar", "Heb je al afspraken?", "Zet ze in Vellu. Met het e-mailadres van de klant krijgt die vanzelf een herinnering."]],
+    wa: "Deel via WhatsApp",
+    view: "Bekijk mijn boekingspagina",
+  } : {
+    subject: salon ? `${salon}, your booking page is ready to share` : "Your booking page is ready to share",
+    pre: "Put this link where clients find you, and they book by themselves.",
+    title: "Now share your link",
+    intro: "Your treatments are on Vellu. Next: let clients find your page.",
+    kick: "Your booking page",
+    caption: "Paste it once, clients book by themselves.",
+    where: "Put it here",
+    chips: ["Instagram bio", "TikTok bio", "WhatsApp status", "Facebook page", "Google profile", "Your website"],
+    rows: [["chat", "Someone asks for a time?", "Send the link instead of going back and forth."], ["calendar", "Already have appointments?", "Add them to Vellu. With the client's email, they get a reminder automatically."]],
+    wa: "Share on WhatsApp",
+    view: "View my booking page",
+  };
+  const inner =
+    head("hlink", esc(t.title), esc(t.intro)) +
+    linkBox(pageUrl, esc(pageLabel), esc(t.kick), esc(t.caption)) +
+    kicker(esc(t.where)) +
+    chips(t.chips.map(esc)) +
+    card(t.rows.map((r) => [tileIcon(r[0]), val(esc(r[1])) + sub(esc(r[2]))] as [string, string])) +
+    (ended ? para(esc(ended)) : "") +
+    btn(waUrl, esc(t.wa)) +
+    btn2(pageUrl, esc(t.view)) +
+    foot(esc(questions));
+  const rows = t.rows.map((r) => `- ${r[1]} ${r[2]}`).join("\n");
+  const text = `${t.title}\n\n${t.intro}\n${pageUrl}\n\n${t.where}: ${t.chips.join(", ")}.\n\n${rows}\n\n${ended ? ended + "\n\n" : ""}${t.wa}: ${waUrl}\n${t.view}: ${pageUrl}\n\n${sign}`;
+  return { subject: t.subject, html: teamMail(t.pre, inner), text };
 }
 
 async function sendResend(to: string[], subject: string, html: string, text: string) {
@@ -194,7 +219,7 @@ async function plan(only: string[]) {
   const since = new Date(now - MAX_ACCOUNT_AGE_DAYS * DAY_MS).toISOString();
   let q = supabase
     .from("profiles")
-    .select("id, business_name, slug, email, salon_email, created_at, subscription_status, trial_ends_at, trial_used, is_demo, deactivated_at")
+    .select("id, business_name, slug, email, salon_email, created_at, subscription_status, trial_ends_at, trial_used, is_demo, deactivated_at, salon_lang, country_code")
     .eq("is_demo", false)
     .is("deactivated_at", null);
   q = manual ? q.in("id", only) : q.gte("created_at", since);
@@ -235,7 +260,7 @@ async function plan(only: string[]) {
       else { skip(`in gebruik (${apptCount} afspraken)`); continue; }
     } else { skip(`diensten staan erop, boekingsmail pas na ${NO_BOOKINGS_AFTER_DAYS} dagen`); continue; }
     if (sent.has(`${s.id}:${kind}`)) { skip(`${kind} al verstuurd`); continue; }
-    due.push({ id: s.id, salon: name, slug: String(s.slug), to, kind, trial_ended: trialEnded, age_days: Math.round(ageDays * 10) / 10 });
+    due.push({ id: s.id, salon: name, slug: String(s.slug), to, kind, trial_ended: trialEnded, wa_lang: salonLangOf(s), age_days: Math.round(ageDays * 10) / 10 });
   }
   return { due, skipped };
 }
@@ -270,7 +295,7 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
     // run hem al; mislukt de mail, dan de claim weer weg zodat morgen opnieuw kan.
     const { error: claimErr } = await supabase.from("activation_nudges").insert({ owner_id: d.id, kind: d.kind });
     if (claimErr) { results.push({ ...d, ok: false, reason: "al geclaimd" }); continue; }
-    const m = render(d.kind, MAIL_LANG, { salon: d.salon, slug: d.slug }, d.trial_ended);
+    const m = render(d.kind, MAIL_LANG, { salon: d.salon, slug: d.slug, waLang: d.wa_lang }, d.trial_ended);
     const r = await sendResend([d.to], m.subject, m.html, m.text);
     if (!r.ok) await supabase.from("activation_nudges").delete().eq("owner_id", d.id).eq("kind", d.kind);
     results.push({ ...d, ok: r.ok, status: r.status, body: r.ok ? undefined : r.body });

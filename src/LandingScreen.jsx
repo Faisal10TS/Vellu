@@ -4,7 +4,7 @@ import { supabase, readStaffInvite, claimStaffInvite } from "./supabase.js";
 import SupportChat from "./SupportChat.jsx";
 import {
   useTheme, useSEO, ACCENT, T, COUNTRIES, currencyForCountry, taxForCountry, Layout, NavIcon, LangToggle, ThemeToggle, Header, PlanCompareTable,
-  AT, AT_COLORS, AT_RADIUS, AtelierSkin, readableAccent, accentEdge, storedRef, useReferralPromo, rewardLabel, promoEndLabel,
+  AT, AT_COLORS, AT_RADIUS, AtelierSkin, readableAccent, accentEdge, storedRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays,
   fetchAllRows, fmtAmt, RESERVED_SLUGS, US_TIMEZONES, guessUsTimezone,
   setFormatRegion,
 } from "./shared.jsx";
@@ -1736,7 +1736,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       }
 
       // If a referral code was provided (via ?ref= or the signup form), try to
-      // redeem it. Both the new signup and the referrer get 1 month credited.
+      // redeem it. The new salon gets her 1st month free as trial (30 days, read by start-trial); the referrer gets 2 weeks of credit after her first payment (07-12-2026).
       // A typo'd code doesn't block signup — we just log it so the user can
       // check for a "referral applied" indicator on their dashboard afterwards.
       const refCode = (new URLSearchParams(window.location.search).get("ref") || form.referralCode || "").trim();
@@ -1882,13 +1882,22 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                 background: `${AT.EARTH}12`, border: `1px solid ${AT.EARTH}33`, borderRadius: 12,
                 padding: "10px 14px", marginBottom: 14, fontSize: 12, color: c.text, textAlign: "center",
               }}>
-                {lang === "nl" ? (
-                  <>Je bent uitgenodigd door <strong>{referrerName}</strong> — jullie krijgen allebei <strong>{rewardLabel(refPromo.days, "nl")} gratis</strong>{refPromo.promo ? ` (actie t/m ${promoEndLabel(refPromo.endsAt, "nl")})` : ""}.</>
-                ) : lang === "es" ? (
-                  <>Invitación de <strong>{referrerName}</strong> — ambos recibís <strong>{rewardLabel(refPromo.days, "es")} gratis</strong>{refPromo.promo ? ` (promoción hasta el ${promoEndLabel(refPromo.endsAt, "es")})` : ""}.</>
-                ) : (
-                  <>Invited by <strong>{referrerName}</strong> — you both get <strong>{rewardLabel(refPromo.days, "en")} free</strong>{refPromo.promo ? ` (offer until ${promoEndLabel(refPromo.endsAt, "en")})` : ""}.</>
-                )}
+                {/* Sinds 07-12-2026: wie zich met een uitnodigingslink aanmeldt
+                    krijgt haar 1e maand gratis als proef; alleen een actie die
+                    langer is dan een maand noemt de actieduur. */}
+                {(() => {
+                  const nd = referralNewSalonDays(refPromo);
+                  const longer = refPromo.promo && nd > 30;
+                  if (lang === "nl") return longer
+                    ? <>Je bent uitgenodigd door <strong>{referrerName}</strong> — je krijgt <strong>{rewardLabel(nd, "nl")} gratis</strong> (actie t/m {promoEndLabel(refPromo.endsAt, "nl")}).</>
+                    : <>Je bent uitgenodigd door <strong>{referrerName}</strong> — je <strong>eerste maand is gratis</strong>.</>;
+                  if (lang === "es") return longer
+                    ? <>Invitación de <strong>{referrerName}</strong> — tienes <strong>{rewardLabel(nd, "es")} gratis</strong> (promoción hasta el {promoEndLabel(refPromo.endsAt, "es")}).</>
+                    : <>Invitación de <strong>{referrerName}</strong> — tu <strong>primer mes es gratis</strong>.</>;
+                  return longer
+                    ? <>Invited by <strong>{referrerName}</strong> — you get <strong>{rewardLabel(nd, "en")} free</strong> (offer until {promoEndLabel(refPromo.endsAt, "en")}).</>
+                    : <>Invited by <strong>{referrerName}</strong> — your <strong>first month is free</strong>.</>;
+                })()}
               </div>
             )}
 

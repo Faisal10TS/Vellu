@@ -21,7 +21,7 @@ import {
   PAGE_FONTS, getPageFont, ensurePageFontLoaded, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, TAX_REGIONS_BY_COUNTRY, taxRuleFor, currencyForCountry, COUNTRIES, salonLangOf, isSaleRow,
   AT, AT_COLORS, AtelierSkin, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf, staffScopedRow, partLabelOf,
   paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, isOpenReceivable, receivableKeyOf, ageLabel, getWhatsAppRefundMsg, getWhatsAppNoShowFeeMsg, waDigits, partPricesOf,
-  useReferralPromo, rewardLabel, promoEndLabel, useDashboardScrollbars, fetchAllRows,
+  useReferralPromo, rewardLabel, promoEndLabel, REFERRAL_NEW_SALON_DAYS, referralNewSalonDays, referralReferrerDays, newSalonRewardLabel, useDashboardScrollbars, fetchAllRows,
   RESERVED_SLUGS, salonNow, tzFor, localToUtc, US_TIMEZONES, guessUsTimezone,
   EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate,
@@ -478,12 +478,12 @@ function RescheduleModal({ appt, onClose, onSuccess, lang, c, accent, toast, sta
 // link, shows how many salons have signed up with it, and how many days of
 // free credit they've earned (2 weeks per referral). Billing credit is
 // redeemed by the Mollie webhook from profiles.referral_credit_days.
-// Kant-en-klaar aanbevelingsbericht: verwijzingslink (2 weken gratis voor
-// allebei) én de eigen boekingspagina, want "kijk maar hoe het eruitziet"
-// overtuigt meer dan een featurelijst. Gedeeld door de instellingenkaart en
-// de dashboardknop — één tekst, zodat het overal hetzelfde aankomt.
-// `promo` = useReferralPromo(): tijdens een actie (bijv. 1 maand i.p.v. 2
-// weken, 21-09 t/m 05-10-2026) noemt het bericht de actie en de einddatum.
+// Kant-en-klaar aanbevelingsbericht: verwijzingslink (sinds 07-12-2026: de
+// nieuwe salon krijgt haar 1e maand gratis) én de eigen boekingspagina, want
+// "kijk maar hoe het eruitziet" overtuigt meer dan een featurelijst. Gedeeld
+// door de instellingenkaart en de dashboardknop — één tekst, zodat het overal
+// hetzelfde aankomt. `promo` = useReferralPromo(): alleen een actie die de
+// NIEUWE salon meer dan een maand geeft, noemt de actie en de einddatum.
 const referralPromoText = (salonData, lang, promo) => {
   const code = salonData.referral_code || "";
   const referralUrl = code ? `https://vellu.cc/owner?ref=${code}` : "https://vellu.cc";
@@ -491,14 +491,15 @@ const referralPromoText = (salonData, lang, promo) => {
   const look = pageUrl
     ? (lang === "nl" ? ` Zo ziet mijn boekingspagina eruit: ${pageUrl}` : lang === "es" ? ` Así se ve mi página de reservas: ${pageUrl}` : ` This is what my booking page looks like: ${pageUrl}`)
     : "";
-  const actie = promo?.promo;
-  const reward = rewardLabel(promo?.days, lang);
+  const newDays = referralNewSalonDays(promo);
+  const actie = promo?.promo && newDays > REFERRAL_NEW_SALON_DAYS;
+  const reward = rewardLabel(newDays, lang);
   const until = actie ? promoEndLabel(promo.endsAt, lang) : "";
   const closing = lang === "nl"
-    ? (actie ? ` Meld je je tot en met ${until} aan via mijn link, dan krijg je ${reward} gratis: ${referralUrl}` : ` Probeer het 2 weken gratis via mijn link: ${referralUrl}`)
+    ? (actie ? ` Meld je je tot en met ${until} aan via mijn link, dan krijg je ${reward} gratis: ${referralUrl}` : ` Via mijn link is je eerste maand gratis: ${referralUrl}`)
     : lang === "es"
-    ? (actie ? ` Si te registras con mi enlace hasta el ${until}, tienes ${reward} gratis: ${referralUrl}` : ` Pruébalo 2 semanas gratis con mi enlace: ${referralUrl}`)
-    : (actie ? ` Sign up with my link by ${until} and you get ${reward} free: ${referralUrl}` : ` Try it 2 weeks for free with my link: ${referralUrl}`);
+    ? (actie ? ` Si te registras con mi enlace hasta el ${until}, tienes ${reward} gratis: ${referralUrl}` : ` Con mi enlace tu primer mes es gratis: ${referralUrl}`)
+    : (actie ? ` Sign up with my link by ${until} and you get ${reward} free: ${referralUrl}` : ` With my link your first month is free: ${referralUrl}`);
   return lang === "nl"
     ? `Hey! Ik gebruik Vellu voor mijn salonafspraken en het doet precies wat ik wil — klanten boeken zelf online en krijgen vanzelf een herinnering, dus ik hoef niemand meer achterna te zitten. Geen commissie, gewoon een vast bedrag per maand.${look}${closing}`
     : lang === "es"
@@ -568,11 +569,20 @@ function ReferralBlock({ salonData, lang, c, accent, toast }) {
         {/* Het tegoed voor de verwijzer volgt pas op de eerste betaling van de
             nieuwe salon (grant_referral_credit vanuit de Mollie-webhook), niet
             meer op de aanmelding zelf. */}
-        {lang === "nl"
-          ? `Deel je link met een andere salon. Zij krijgen ${rewardLabel(promo.days, lang)} gratis bij hun aanmelding${promo.promo ? " (normaal 2 weken)" : ""}; jij krijgt ${rewardLabel(promo.days, lang)} tegoed zodra zij hun eerste betaling hebben gedaan.`
-          : lang === "es"
-          ? `Comparte tu enlace con otro salón. Ellos reciben ${rewardLabel(promo.days, lang)} gratis al registrarse${promo.promo ? " (normalmente 2 semanas)" : ""}; tú recibes ${rewardLabel(promo.days, lang)} de crédito cuando hagan su primer pago.`
-          : `Share your link with another salon. They get ${rewardLabel(promo.days, lang)} free when they sign up${promo.promo ? " (normally 2 weeks)" : ""}; you get ${rewardLabel(promo.days, lang)} of credit once they make their first payment.`}
+        {/* Sinds 07-12-2026: de nieuwe salon krijgt haar 1e maand gratis als
+            proef (eerste betaling pas na een maand), de uitnodiger 2 weken
+            tegoed per salon; zelfde regels als redeem_referral_code. */}
+        {(() => {
+          const nw = newSalonRewardLabel(referralNewSalonDays(promo), lang);
+          const rd = referralReferrerDays(promo);
+          const rw = rewardLabel(rd, lang);
+          const extra = promo.promo && rd !== 14;
+          return lang === "nl"
+            ? `Deel je link met een andere salon. Zij krijgen ${nw} gratis; jij krijgt ${rw} tegoed${extra ? " (normaal 2 weken)" : ""} voor elke salon die zich aanmeldt, zodra zij hun eerste betaling hebben gedaan.`
+            : lang === "es"
+            ? `Comparte tu enlace con otro salón. Ellos reciben ${nw} gratis; tú recibes ${rw} de crédito${extra ? " (normalmente 2 semanas)" : ""} por cada salón que se registre, cuando hagan su primer pago.`
+            : `Share your link with another salon. They get ${nw} free; you get ${rw} of credit${extra ? " (normally 2 weeks)" : ""} for every salon that joins, once they make their first payment.`;
+        })()}
       </div>
 
       {/* Stats row */}
@@ -648,7 +658,9 @@ function ReferralBlock({ salonData, lang, c, accent, toast }) {
 // dezelfde deelknoppen als de kaart in Instellingen. Wegklikken onthoudt het
 // apparaat per actie (sleutel = einddatum), dus een volgende actie komt
 // gewoon weer tevoorschijn. Na de einddatum verdwijnt de kaart vanzelf en
-// geldt weer de vaste 2 weken.
+// geldt weer de vaste 2 weken. Sinds 07-12-2026 krijgt de nieuwe salon
+// altijd haar 1e maand gratis; een actie verhoogt vooral de beloning van de
+// uitnodiger (en die van de nieuwe salon alleen als de actie langer is).
 function ReferralEventCard({ salonData, lang, c, accent, toast, isMobile }) {
   const promo = livePromo(useReferralPromo());
   const hideKey = promo.endsAt ? `vellu_refpromo_hide_${String(promo.endsAt).slice(0, 10)}` : "";
@@ -660,7 +672,10 @@ function ReferralEventCard({ salonData, lang, c, accent, toast, isMobile }) {
   }, [hideKey]);
   if (!promo.promo || hidden || !salonData.referral_code) return null;
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
-  const reward = rewardLabel(promo.days, lang);
+  const reward = rewardLabel(referralReferrerDays(promo), lang);
+  const newReward = newSalonRewardLabel(referralNewSalonDays(promo), lang);
+  // In de zin over "de nieuwe salon" (enkelvoud): haar/its, niet hun/their.
+  const newRewardOne = referralNewSalonDays(promo) === REFERRAL_NEW_SALON_DAYS ? L("haar 1e maand", "its 1st month", "su primer mes") : newReward;
   const until = promoEndLabel(promo.endsAt, lang);
   const daysLeft = Math.max(0, Math.ceil((new Date(promo.endsAt).getTime() - Date.now()) / 864e5));
   const text = referralPromoText(salonData, lang, promo);
@@ -685,15 +700,15 @@ function ReferralEventCard({ salonData, lang, c, accent, toast, isMobile }) {
         </span>
       </div>
       <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 22 : 26, fontWeight: 400, lineHeight: 1.15, color: c.text, marginBottom: 6 }}>
-        {L(`Nodig een salon uit: zij krijgen ${reward} gratis, jij ${reward} tegoed`, `Invite a salon: they get ${reward} free, you get ${reward} of credit`, `Invita a un salón: ellos reciben ${reward} gratis y tú ${reward} de crédito`)}
+        {L(`Nodig een salon uit: zij krijgen ${newReward} gratis, jij ${reward} tegoed`, `Invite a salon: they get ${newReward} free, you get ${reward} of credit`, `Invita a un salón: ellos reciben ${newReward} gratis y tú ${reward} de crédito`)}
       </div>
       {/* Het tegoed voor de verwijzer volgt pas op de eerste betaling van de
           nieuwe salon (mollie-webhook), niet meer bij de aanmelding. */}
       <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.55, marginBottom: 14, maxWidth: 620 }}>
         {L(
-          `Normaal is dat 2 weken. Meldt iemand zich tot en met ${until} aan met jouw uitnodigingscode, dan begint de nieuwe salon met ${reward} gratis in plaats van 2 weken, en krijg jij ${reward} tegoed zodra zij hun eerste betaling hebben gedaan, verrekend bij je volgende afschrijving. Zo vaak als je wilt.`,
-          `Normally it is 2 weeks. If someone signs up using your referral code by ${until}, the new salon starts with ${reward} free instead of 2 weeks, and you get ${reward} of credit once they make their first payment, settled at your next payment. As often as you like.`,
-          `Normalmente son 2 semanas. Si alguien se registra con tu código de invitación hasta el ${until}, el nuevo salón empieza con ${reward} gratis en lugar de 2 semanas, y tú recibes ${reward} de crédito cuando hagan su primer pago, que se descuenta en tu próximo cobro. Tantas veces como quieras.`
+          `Normaal krijg jij 2 weken. Meldt iemand zich tot en met ${until} aan met jouw uitnodigingscode, dan krijg jij ${reward} tegoed zodra zij hun eerste betaling hebben gedaan, verrekend bij je volgende afschrijving, en krijgt de nieuwe salon ${newRewardOne} gratis. Zo vaak als je wilt.`,
+          `Normally you get 2 weeks. If someone signs up using your referral code by ${until}, you get ${reward} of credit once they make their first payment, settled at your next payment, and the new salon gets ${newRewardOne} free. As often as you like.`,
+          `Normalmente recibes 2 semanas. Si alguien se registra con tu código de invitación hasta el ${until}, recibes ${reward} de crédito cuando hagan su primer pago, que se descuenta en tu próximo cobro, y el nuevo salón recibe ${newRewardOne} gratis. Tantas veces como quieras.`
         )}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -7761,6 +7776,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   useEffect(() => {
     try { window.scrollTo(0, 0); document.querySelector(".vl-app-scroll")?.scrollTo(0, 0); } catch { /* oudere browsers */ }
   }, [view, settingsTab]);
+  // ?tab=salon&look=1 wacht hier tot het dashboard echt staat (zie het
+  // effect na startTour). lookAskedRef: we hebben er al één keer heen
+  // gestuurd; gaat de eigenaar daarna zelf ergens anders heen, dan stopt het.
+  const [lookPending, setLookPending] = useState(false);
+  const lookAskedRef = useRef(false);
   // Links uit mails (verlengen, plan kiezen, betaling mislukt) openen
   // /owner?tab=billing — oudere mails nog ?tab=settings, en die gaan over
   // hetzelfde. Beide openen Instellingen → Abonnement; daarna gaat de
@@ -7769,7 +7789,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     try {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
-      if (tab !== "billing" && tab !== "settings" && tab !== "services" && tab !== "import") return;
+      if (tab !== "billing" && tab !== "settings" && tab !== "services" && tab !== "import" && tab !== "salon") return;
       // ?tab=import: agenda met het venster Afspraken importeren open (om
       // naar een salon te sturen die overstapt).
       if (tab === "import") {
@@ -7788,6 +7808,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         setSettingsTab("diensten");
         if (params.get("pricelist") === "1") setShowPriceImport(true);
         params.delete("pricelist");
+      } else if (tab === "salon") {
+        // ?tab=salon&look=1: "Make it yours" in de welkomstmail
+        // (send-source-request, 07-12-2026). Opent Instellingen → Salon en
+        // scrolt naar merkkleur, stijl, logo en cover; dat doet het effect
+        // bij lookPending (na de wizard en de pincode, zie daar).
+        setSettingsTab("salon");
+        if (params.get("look") === "1") setLookPending(true);
+        params.delete("look");
       } else {
         setSettingsTab("billing");
       }
@@ -7862,6 +7890,32 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setTourOpen(false);
     try { localStorage.setItem(tourKey, "1"); } catch { /* private mode */ }
   };
+  // "Make it yours" uit de welkomstmail (?tab=salon&look=1, 07-12-2026). Pas
+  // als de gegevens er zijn en de wizard dicht is: dan Instellingen → Salon
+  // (op een saloncomputer eerst de pincode) en scrollen naar merkkleur, stijl,
+  // logo en cover. De wizard start in dat geval geen rondleiding (die zet
+  // setView("dashboard")); de knop Rondleiding blijft gewoon werken.
+  useEffect(() => {
+    if (!lookPending || !dataLoaded || showOnboarding) return;
+    if (view !== "instellingen" || settingsTab !== "salon") {
+      if (lookAskedRef.current) { setLookPending(false); return; }
+      lookAskedRef.current = true;
+      setSettingsTab("salon");
+      setView("instellingen");
+      return;
+    }
+    let tries = 0;
+    let t = null;
+    const seek = () => {
+      const el = document.querySelector("[data-settings-look]");
+      if (el) {
+        try { el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* oudere browsers */ }
+        setLookPending(false);
+      } else if (++tries < 15) t = setTimeout(seek, 200);
+    };
+    t = setTimeout(seek, 150);
+    return () => clearTimeout(t);
+  }, [lookPending, dataLoaded, showOnboarding, view, settingsTab]);
   // Custom Google Font (Professional). Verified against the Fonts API before
   // applying, so a typo can't silently leave the page on the fallback font.
   const [customFontName, setCustomFontName] = useState("");
@@ -14143,7 +14197,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // live — but only the first time on this device.
       let seen = "1";
       try { seen = localStorage.getItem(tourKey); } catch { /* private mode */ }
-      if (!seen) setTimeout(startTour, 350);
+      if (!seen && !lookPending) setTimeout(startTour, 350);
     }} />;
   }
 
@@ -20228,7 +20282,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {lang === "nl" ? "Toon QR-code" : lang === "es" ? "Mostrar código QR" : "Show QR code"}
                   </button>
                 </div>
-                <div style={{ marginTop: 16 }}>
+                <div data-settings-look="1" style={{ marginTop: 16, scrollMarginTop: 16 }}>
                   <SL>{t.brandColor}</SL>
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                     {["#c9a96e","#e8a598","#a8c5a0","#9bb5d6","#c4a8d4","#d4756a","#6abfb8","#e8c547"].map(clr => (

@@ -26,7 +26,7 @@ import { useNavigate } from "react-router-dom";
 import SupportChat from "./SupportChat.jsx";
 import { supabase } from "./supabase.js";
 import { splitPlace } from "./salonSchema.js";
-import { useSEO, T, Layout, NavIcon, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, planMatrix,
+import { useSEO, T, Layout, NavIcon, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays, planMatrix,
   setFormatRegion,
 } from "./shared.jsx";
 import {
@@ -59,7 +59,7 @@ const HERO_SCREEN_W = 390, HERO_SCREEN_H = 848, HERO_PHONE_INNER = 254;
 // over de inhoud en naast elkaar oogde het rommelig. De balk komt pas na de
 // hero (die blijft schoon), wijkt bij de finale (daar staat dezelfde knop al)
 // en zakt weg zolang de chat open is. Desktop houdt de pil + chatknop.
-function AtMobileBar({ lang, onStart }) {
+function AtMobileBar({ lang, onStart, label }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const [pastHero, setPastHero] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -100,7 +100,7 @@ function AtMobileBar({ lang, onStart }) {
       </button>
       <button type="button" tabIndex={show ? 0 : -1} onClick={onStart}
         style={{ flex: 1, minWidth: 0, height: 48, borderRadius: AT_RADIUS, border: "none", background: ESPRESSO, color: BONE, fontFamily: "'Jost',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
-        {L("Probeer 14 dagen gratis", "Try 14 days free", "Prueba 14 días gratis")}
+        {label || L("Probeer 14 dagen gratis", "Try 14 days free", "Prueba 14 días gratis")}
       </button>
     </div>
   );
@@ -953,11 +953,23 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   // opent het REGISTRATIE-tabblad; alleen "Inloggen" in de balk gaat naar het
   // inlogtabblad (L3-03: alle trialknoppen kwamen op Inloggen uit).
   const ownerStart = () => navigate(invite?.code ? `/owner?ref=${encodeURIComponent(invite.code)}` : "/owner?signup=1");
-  // Loopt er een referral-actie (bijv. 1 maand i.p.v. 2 weken), dan zegt de
-  // balk dat, met de einddatum erbij.
+  // Sinds 07-12-2026 krijgt een uitgenodigde salon haar 1e maand gratis (30
+  // dagen proef). Alleen een referral-actie die langer is dan een maand noemt
+  // de balk apart, met de einddatum erbij. Zelfde belofte als het aanmeldscherm.
   const refPromo = useReferralPromo();
-  const refReward = rewardLabel(refPromo.days, lang);
-  const refUntil = refPromo.promo ? promoEndLabel(refPromo.endsAt, lang) : "";
+  const refNewDays = referralNewSalonDays(refPromo);
+  const refLonger = !!refPromo.promo && refNewDays > 30;
+  const refReward = rewardLabel(refNewDays, lang);
+  const refUntil = refLonger ? promoEndLabel(refPromo.endsAt, lang) : "";
+  // Uitgenodigd (de balk staat er): elke startknop en de geruststelling onder
+  // de finale zeggen dan ook de maand, niet "14 dagen" (review 07-12-2026).
+  const invited = !!invite?.name;
+  const startLabel = !invited ? t.startFree
+    : refLonger ? (lang === "nl" ? `Probeer ${refReward} gratis` : lang === "es" ? `Prueba ${refReward} gratis` : `Try ${refReward} free`)
+    : (lang === "nl" ? "Start je gratis maand" : lang === "es" ? "Empieza tu mes gratis" : "Start your free month");
+  const freeChip = !invited ? (lang === "nl" ? "14 dagen gratis" : lang === "es" ? "14 días gratis" : "14 days free")
+    : refLonger ? (lang === "nl" ? `${refReward} gratis` : lang === "es" ? `${refReward} gratis` : `${refReward} free`)
+    : (lang === "nl" ? "1e maand gratis" : lang === "es" ? "primer mes gratis" : "1st month free");
   useSEO({
     title: lang === "nl" ? "Vellu - Beauty Booking Platform | 0% Commissie" : lang === "es" ? "Vellu - Plataforma de reservas de belleza | 0% de comisión" : "Vellu - Beauty Booking Platform | 0% Commission",
     description: lang === "nl" ? "Je eigen boekingspagina met jouw naam, jouw kleuren en jouw diensten. Vast tarief, 0% commissie." : lang === "es" ? "Tu propia página de reservas con tu nombre, tus colores y tus servicios. Precio fijo, 0% de comisión." : "Your own booking page with your name, your colors and your services. Fixed price, 0% commission.",
@@ -1056,7 +1068,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   const faqs = lang === "es" ? [
     ["¿Qué es Vellu y para quién es?", "Vellu te da tu propia página de reservas en vellu.cc/tu-nombre. Los clientes reservan directamente contigo, sin intermediarios, y tú gestionas todo desde tu panel. Hecho para profesionales independientes de la belleza: manicuristas, artistas de pestañas, especialistas en cejas, peluquerías y salones, solos o con equipo."],
     ["¿Cuánto cuesta y por qué sin comisión?", "Starter cuesta €19 al mes y Professional €35 al mes. Precio fijo, 0% de comisión, sin costes ocultos: nunca pagas por reserva ni por cliente nuevo, y con Professional todo tu equipo está incluido. Además tienes tu propia página con tu marca en lugar de un perfil en un buscador: tus clientes siguen siendo tus clientes. Los precios de Vellu son en euros; en tu página de reservas tus clientes ven tus precios en la moneda de tu país."],
-    ["¿Puedo probarlo primero, y qué pasa después?", "Sí. Cada salón nuevo empieza con 14 días de prueba gratis. Configura tu página, recibe reservas y después decide si sigues con Starter o Professional. Recibes un recordatorio tres días antes del final y otro el último día. Si no eliges nada, la prueba termina sin más; después aún puedes elegir un plan."],
+    ["¿Puedo probarlo primero, y qué pasa después?", "Sí. Cada salón nuevo empieza con 14 días de prueba gratis, o un mes si otro salón te ha invitado. Configura tu página, recibe reservas y después decide si sigues con Starter o Professional. Recibes un recordatorio tres días antes del final y otro el último día. Si no eliges nada, la prueba termina sin más; después aún puedes elegir un plan."],
     ["¿Puedo cancelar cuando quiera?", "Sí, directamente desde tu panel. No se te vuelve a cobrar y tu plan sigue activo hasta el final del periodo que ya has pagado."],
     ["¿Puede mi equipo gestionar su propia agenda?", "Sí. Con el plan Professional cada miembro del equipo tiene su propio acceso. Solo ve sus propias citas y gestiona sus propios servicios y horarios."],
     ["¿Reciben recordatorios los clientes y cómo cancelan?", "Sí, automáticamente: una confirmación al reservar, un recordatorio 24 horas antes y, después de la visita, un seguimiento que pide una reseña. Cancelan con el enlace de su correo de confirmación; tú decides hasta cuándo se puede."],
@@ -1065,7 +1077,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   ] : lang === "nl" ? [
     ["Wat is Vellu, en voor wie is het?", "Vellu geeft jou je eigen boekingspagina op vellu.cc/jouw-naam. Klanten boeken direct bij jou, zonder tussenpartij, en jij beheert alles vanuit je dashboard. Gemaakt voor onafhankelijke beauty professionals: nail techs, lash artists, brow specialists, kappers en salons, solo of met een team."],
     ["Wat kost het, en waarom geen commissie?", "Starter is €19 per maand, Professional €35 per maand. Vast tarief, 0% commissie, geen verborgen kosten: je betaalt nooit per boeking of per nieuwe klant, en bij Professional is je hele team inbegrepen. Bovendien krijg je je eigen merkpagina in plaats van een profiel in een zoekplatform: jouw klanten blijven jouw klanten. De prijzen van Vellu zijn in euro's; op je boekingspagina zien je klanten jouw prijzen in de valuta van je land."],
-    ["Kan ik het eerst uitproberen, en wat gebeurt er daarna?", "Ja. Elke nieuwe salon start met 14 dagen gratis proberen. Zet je pagina op, ontvang boekingen en kies daarna of je doorgaat met Starter of Professional. Drie dagen voor het einde en op de laatste dag krijg je een herinnering. Kies je niets, dan stopt de proef vanzelf; je kunt daarna alsnog een abonnement kiezen."],
+    ["Kan ik het eerst uitproberen, en wat gebeurt er daarna?", "Ja. Elke nieuwe salon start met 14 dagen gratis proberen, of een maand als een andere salon je heeft uitgenodigd. Zet je pagina op, ontvang boekingen en kies daarna of je doorgaat met Starter of Professional. Drie dagen voor het einde en op de laatste dag krijg je een herinnering. Kies je niets, dan stopt de proef vanzelf; je kunt daarna alsnog een abonnement kiezen."],
     ["Kan ik op elk moment opzeggen?", "Ja, gewoon vanuit je dashboard. Je wordt daarna niet meer afgeschreven en je abonnement blijft actief tot het einde van de periode die je al hebt betaald."],
     ["Kunnen mijn medewerkers hun eigen agenda beheren?", "Ja. Met het Professional-plan krijgt elke medewerker een eigen login. Ze zien alleen hun eigen afspraken en beheren hun eigen diensten en werktijden."],
     ["Krijgen klanten herinneringen, en hoe annuleren ze?", "Ja, automatisch: een bevestiging bij het boeken, een herinnering 24 uur van tevoren en na het bezoek een follow-up voor een review. Annuleren gaat via de link in hun bevestigingsmail; jij bepaalt tot wanneer dat kan."],
@@ -1074,7 +1086,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   ] : [
     ["What is Vellu, and who is it for?", "Vellu gives you your own booking page at vellu.cc/your-name. Clients book directly with you, no middleman, and you manage everything from your dashboard. Built for independent beauty professionals: nail techs, lash artists, brow specialists, hairdressers and salons, solo or with a team."],
     ["What does it cost, and why no commission?", "Starter is €19 a month, Professional €35 a month. Fixed price, 0% commission, no hidden fees: you never pay per booking or per new client, and on Professional your whole team is included. And you get your own branded page instead of a profile in a marketplace: your clients stay your clients. Vellu's prices are in euros; on your booking page your clients see your prices in your country's currency."],
-    ["Can I try it first, and what happens after?", "Yes. Every new salon starts with a 14-day free trial. Set up your page, take bookings and then decide whether to continue with Starter or Professional. You get a reminder three days before the end and on the last day. If you don't choose, the trial simply stops; you can still pick a plan later."],
+    ["Can I try it first, and what happens after?", "Yes. Every new salon starts with a 14-day free trial, or a month if another salon invited you. Set up your page, take bookings and then decide whether to continue with Starter or Professional. You get a reminder three days before the end and on the last day. If you don't choose, the trial simply stops; you can still pick a plan later."],
     ["Can I cancel anytime?", "Yes, straight from your dashboard. You won't be charged again, and your plan stays active until the end of the period you've already paid for."],
     ["Can my staff manage their own agenda?", "Yes. With the Professional plan, each staff member gets their own login. They only see their own appointments and manage their own services and hours."],
     ["Do clients get reminders, and how do they cancel?", "Yes, automatically: a confirmation when they book, a reminder 24 hours before, and a follow-up after the visit asking for a review. Cancelling goes through the link in their confirmation email; you set the cancellation deadline."],
@@ -1420,9 +1432,9 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             binnenkwam. Zelfde belofte als het aanmeldscherm. */}
         {invite?.name && (
           <div data-invite-bar style={{ position: "relative", zIndex: 41, background: INK, color: BONE, textAlign: "center", padding: `calc(9px + env(safe-area-inset-top, 0px)) ${pad} 9px`, fontSize: 12.5, lineHeight: 1.5 }}>
-            {lang === "nl" ? <>Uitgenodigd door <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: jullie krijgen allebei {refReward} gratis{refUntil ? ` (actie t/m ${refUntil})` : ""}.</>
-              : lang === "es" ? <>Invitación de <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: ambos recibís {refReward} gratis{refUntil ? ` (promoción hasta el ${refUntil})` : ""}.</>
-              : <>Invited by <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: you both get {refReward} free{refUntil ? ` (offer until ${refUntil})` : ""}.</>}
+            {lang === "nl" ? <>Uitgenodigd door <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>je krijgt {refReward} gratis (actie t/m {refUntil}).</> : <>je eerste maand is gratis.</>}</>
+              : lang === "es" ? <>Invitación de <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>tienes {refReward} gratis (promoción hasta el {refUntil}).</> : <>tu primer mes es gratis.</>}</>
+              : <>Invited by <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>you get {refReward} free (offer until {refUntil}).</> : <>your first month is free.</>}</>}
             {" "}
             <button onClick={() => ownerStart()} data-invite-start style={{ background: "none", border: "none", cursor: "pointer", color: BONE, fontFamily: "'Jost',sans-serif", fontSize: 12.5, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3, padding: "0 2px" }}>
               {lang === "nl" ? "Maak je pagina" : lang === "es" ? "Crea tu página" : "Create your page"} <ArrowIcon size={12} />
@@ -1482,7 +1494,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               <HeroEnter ready={heroReady} delay={700}>
                 <div className="at-ctas">
                   <button className="btn-primary" style={{ padding: "17px 38px", fontSize: 11 }} onClick={() => ownerStart()}>
-                    {t.startFree}
+                    {startLabel}
                   </button>
                   <button onClick={() => scrollToSection("how-it-works")} data-hero-how
                     style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, paddingBottom: 4 }}>
@@ -1769,7 +1781,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               ? "Todos los precios en euros, IVA incluido. ¿Pagas desde fuera de la zona euro? Tu tarjeta hace la conversión automáticamente."
               : "All prices in euros, incl. VAT. Paying from outside the eurozone? Your card converts automatically."}
           </div>
-          <AtPlanCompare lang={lang} yearly={billingCycle === "yearly"} onStart={() => ownerStart()} startLabel={t.startFree} />
+          <AtPlanCompare lang={lang} yearly={billingCycle === "yearly"} onStart={() => ownerStart()} startLabel={startLabel} />
         </div>
         </div>
 
@@ -1841,7 +1853,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               <div className="at-ctas" style={{ justifyContent: "center", gap: 22 }} data-finale-ctas>
                 <button onClick={() => ownerStart()}
                   style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "'Jost',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: "0 18px 44px -18px rgba(0,0,0,0.55)" }}>
-                  {t.startFree}
+                  {startLabel}
                 </button>
                 <button onClick={() => navigate("/bloomstudio")} data-finale-example
                   style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
@@ -1852,10 +1864,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             <Reveal delay={280}>
               <div data-finale-reassure style={{ marginTop: 26, fontSize: 12, color: MUSHROOM, letterSpacing: "0.04em", lineHeight: 1.8 }}>
                 {(lang === "nl"
-                  ? ["14 dagen gratis", "0% commissie", "jouw klanten blijven jouw klanten"]
+                  ? [freeChip, "0% commissie", "jouw klanten blijven jouw klanten"]
                   : lang === "es"
-                    ? ["14 días gratis", "0% de comisión", "tus clientes siguen siendo tuyos"]
-                    : ["14 days free", "0% commission", "your clients stay yours"]
+                    ? [freeChip, "0% de comisión", "tus clientes siguen siendo tuyos"]
+                    : [freeChip, "0% commission", "your clients stay yours"]
                 ).join("  ·  ")}
               </div>
             </Reveal>
@@ -1888,8 +1900,8 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         {/* Verdwijnt zodra de finale-CTA in beeld is: die heeft dezelfde knop,
             en anders hangt hij over de voetregels (Faisal 16-09). */}
         {isMobile
-          ? <AtMobileBar lang={lang} onStart={() => ownerStart()} />
-          : <StickyStartPill onClick={() => ownerStart()} label={t.startFree} bg={INK} fg={BONE} radius={R} hideWhenInView="[data-finale-ctas]" />}
+          ? <AtMobileBar lang={lang} onStart={() => ownerStart()} label={invited ? startLabel : undefined} />
+          : <StickyStartPill onClick={() => ownerStart()} label={startLabel} bg={INK} fg={BONE} radius={R} hideWhenInView="[data-finale-ctas]" />}
         <SupportChat
           lang={lang}
           c={P}
