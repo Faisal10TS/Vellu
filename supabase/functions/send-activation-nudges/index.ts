@@ -4,7 +4,8 @@
 //   no_services  2 dagen na aanmelden nog geen zichtbare dienst → mail "zet je
 //                behandelingen erop met één foto", knop naar Prijslijst
 //                inlezen (vellu.cc/owner?tab=services&pricelist=1).
-//   no_bookings  4 dagen na aanmelden wél diensten, maar hooguit één afspraak
+//   no_bookings  3 dagen na aanmelden wél diensten, maar hooguit één afspraak
+//                (was 4 dagen; Faisal 07-12-2026: "change ... to 3 days")
 //                (vaak een eigen test) → drie manieren om de link bij klanten
 //                te krijgen, knop naar de eigen boekingspagina.
 // Regels:
@@ -28,7 +29,7 @@
 //   test    → beide mails (demo-salon als voorbeeld) naar test_to
 //   dry_run → wie nu welke mail zou krijgen, en waarom de rest niet
 //   send    → echt versturen; met only_owners precies die salons, zonder de
-//             dagelijkse regels (proef, leeftijd, dag 2/4) maar nog steeds
+//             dagelijkse regels (proef, leeftijd, dag 2/3) maar nog steeds
 //             hooguit één keer per soort
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -45,7 +46,7 @@ const MAIL_LANG: "nl" | "en" = "en";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_SERVICES_AFTER_DAYS = 2;
-const NO_BOOKINGS_AFTER_DAYS = 4;
+const NO_BOOKINGS_AFTER_DAYS = 3;
 const MAX_ACCOUNT_AGE_DAYS = 30;
 const KINDS = ["no_services", "no_bookings"] as const;
 type Kind = typeof KINDS[number];
