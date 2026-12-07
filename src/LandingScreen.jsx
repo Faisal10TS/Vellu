@@ -1559,6 +1559,18 @@ function Row({ label, value, c, negative }) {
 }
 
 // ─── OWNER AUTH ───────────────────────────────────────────────
+// Boekingslink uit wat de salon bij het aanmelden typte (07-12-2026). Een
+// telefoon zet vaak een spatie achter een woord, en die werd een streepje aan
+// het eind van de link (vellu.cc/mijn-salon-). Zelfde regels als de
+// link-editor in Instellingen: alleen a-z, 0-9 en losse streepjes, nooit een
+// streepje aan het begin of eind. "Nails & Beauty" wordt nails-beauty.
+const signupSlugOf = (s) => String(s || "")
+  .toLowerCase().trim()
+  .replace(/\s+/g, "-")
+  .replace(/[^a-z0-9-]/g, "")
+  .replace(/-{2,}/g, "-")
+  .replace(/^-+|-+$/g, "");
+
 function OwnerAuth({ onLogin, onBack, lang, setLang }) {
   // Vaste Atelier-huid (27-08): de login hoort bij de bone-merkwereld van de
   // landing, niet bij het licht/donker-thema van de app erachter.
@@ -1625,7 +1637,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
 
   const handle = async () => {
     if (!form.email || !form.password) { setError(t.fillAllFields); return; }
-    if (mode === "signup" && !inviteSignup && !form.businessName) { setError(t.fillBusinessName); return; }
+    if (mode === "signup" && !inviteSignup && !form.businessName.trim()) { setError(t.fillBusinessName); return; }
     // VS: meerdere tijdzones, dus de salon moet er een kiezen (15-11-2026).
     if (mode === "signup" && !inviteSignup && form.countryCode === "US" && !form.timezone) {
       setError(lang === "nl" ? "Kies de tijdzone van je salon." : lang === "es" ? "Elige la zona horaria de tu salón." : "Choose your salon's time zone.");
@@ -1644,8 +1656,11 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
         name: lang === "nl" ? "Mijn salon" : lang === "es" ? "Mi salón" : "My salon",
         slug: ((form.email.split("@")[0] || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 30) || "salon") + "-" + Math.random().toString(36).slice(2, 6),
       } : null;
-      const businessName = inviteFallback ? inviteFallback.name : form.businessName;
-      let slug = inviteFallback ? inviteFallback.slug : (form.slug || form.businessName.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "") || "mijn-studio");
+      // Spaties voor en achter naam en plaats weg: anders staat "Salon " met
+      // spatie in elke mail en op de boekingspagina (07-12-2026).
+      const businessName = inviteFallback ? inviteFallback.name : form.businessName.trim();
+      const city = (form.city || "").trim() || "Nederland";
+      let slug = inviteFallback ? inviteFallback.slug : (signupSlugOf(form.slug) || signupSlugOf(businessName) || "mijn-studio");
       // Gereserveerde namen (routes van Vellu zelf, zoals /contact of /admin)
       // krijgen net als een bezette naam een achtervoegsel: anders opent
       // vellu.cc/contact nooit de salon maar Vellu's eigen pagina (L3-19).
@@ -1679,7 +1694,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
           data: {
             business_name: businessName,
             slug: slug,
-            city: form.city || "Nederland",
+            city,
             ...(inviteToken ? { staff_invite: true } : {})
           }
         }
@@ -1701,7 +1716,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
         email: form.email,
         business_name: businessName,
         slug: slug,
-        city: form.city || "Nederland",
+        city,
         country_code: form.countryCode || "NL",
         // Alleen voor de VS (profiles_timezone_check); andere landen sturen de
         // kolom niet eens mee.
@@ -1737,7 +1752,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       }
 
       // deactivated_at: een nieuw profiel is nooit gedeactiveerd (23-10-2026).
-      onLogin({ name: businessName, email: form.email, slug, city: form.city || "Nederland", id: data.user.id, plan: null, plan_expires_at: null, account_type: form.accountType, deactivated_at: null, inviteOutcome });
+      onLogin({ name: businessName, email: form.email, slug, city, id: data.user.id, plan: null, plan_expires_at: null, account_type: form.accountType, deactivated_at: null, inviteOutcome });
     } else {
       const { data, error } = await supabase.auth.signInWithPassword({ email: form.email, password: form.password });
       if (error) {
@@ -1972,7 +1987,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                 </div>
                 <div style={{ position: "relative" }}>
                   <div style={{ position: "absolute", left: 17, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: c.textLabel, fontFamily: "'Jost',sans-serif", pointerEvents: "none" }}>vellu.cc/</div>
-                  <input className="input-field" placeholder={lang === "nl" ? "jouw-salon-naam" : lang === "es" ? "nombre-de-tu-salon" : "your-salon-name"} value={form.slug} onChange={e => setForm(f => ({...f, slug: e.target.value.toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9-]/g,"")}))} style={{ paddingLeft: 85 }} />
+                  <input className="input-field" placeholder={lang === "nl" ? "jouw-salon-naam" : lang === "es" ? "nombre-de-tu-salon" : "your-salon-name"} value={form.slug} onChange={e => setForm(f => ({...f, slug: e.target.value.toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9-]/g,"")}))} onBlur={() => setForm(f => ({...f, slug: signupSlugOf(f.slug)}))} style={{ paddingLeft: 85 }} />
                 </div>
                 {/* Account type */}
                 <div>
