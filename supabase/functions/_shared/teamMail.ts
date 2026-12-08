@@ -63,6 +63,12 @@ export const kv = (l: string, r: string, total = false) => `<table role="present
 const cardWrap = (inner: string, pad: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-card" style="border-collapse:separate;background:#f9f7f4;border:1px solid #ebe5dc;border-radius:16px;margin:0 0 20px;"><tr><td style="padding:${pad};">${inner}</td></tr></table>`;
 // Kaart met regels: [tegel, inhoud].
 export const card = (rows: [string, string][]) => cardWrap(rows.map((r, i) => row(r[0], r[1], i === rows.length - 1)).join(""), "2px 20px");
+// Kaart met een tijd links per regel (dagoverzicht "je afspraken voor morgen",
+// send-reminders). Kolom breed genoeg voor "10:30 AM" (VS).
+export const timeCard = (rows: [string, string][]) => cardWrap(rows.map((r, i) => {
+  const last = i === rows.length - 1;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="${last ? "" : "vl-sep"}" style="border-collapse:collapse;${last ? "" : "border-bottom:1px solid #e9e3d9;"}"><tr><td class="vl-ac" width="76" valign="top" style="width:76px;padding:14px 8px 14px 0;white-space:nowrap;font-family:${SANS};font-size:15px;font-weight:600;line-height:1.4;color:${AC};">${r[0]}</td><td valign="top" style="padding:14px 0;">${r[1]}</td></tr></table>`;
+}).join(""), "2px 20px");
 // Rond kopicoon (check, hreceipt, hlink, ...), titel, één korte zin.
 export const head = (icon: string, title: string, intro: string) => `<div style="text-align:center;">${dualImg(icon, 56, 56, "display:block;margin:0 auto 16px;")}</div><h2 class="vl-t" style="font-family:${SERIF};font-weight:300;font-size:30px;line-height:1.2;margin:0 0 8px;text-align:center;color:#1a1a1a;">${title}</h2><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p>`;
 // Kopje boven een kaart of rij chips.

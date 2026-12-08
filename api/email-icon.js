@@ -16,7 +16,9 @@
 //      image sinds 07-12-2026, kaart "Make it yours" in de welkomstmail;
 //      card en hcard sinds 08-12-2026, mail "betaling niet gelukt";
 //      link, receipt en huser sinds 08-12-2026: abonnementsmails, factuur en
-//      de uitnodiging voor een teamlid in de nieuwe opmaak)
+//      de uitnodiging voor een teamlid in de nieuwe opmaak;
+//      star, gift, mail, hstar, hgift, hmail en hcalendar ook sinds 08-12-2026:
+//      dagoverzicht, beoordelingsmail en de klantmails buiten send-emails)
 //      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen;
 //       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
@@ -91,6 +93,18 @@ const ICONS = {
   image: [rrect(3, 3, 18, 18, 2), circle(8.5, 8.5, 1.5), [[21, 15], [16, 10], [5, 21]]],
   // feather "credit-card": kaart met magneetstrook (mail "betaling niet gelukt").
   card: [rrect(1, 4, 22, 16, 2), [[1, 10], [23, 10]]],
+  // feather "star": polygon 12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26.
+  star: [[[12, 2], [15.09, 8.26], [22, 9.27], [17, 14.14], [18.18, 21.02], [12, 17.77], [5.82, 21.02], [7, 14.14], [2, 9.27], [8.91, 8.26], [12, 2]]],
+  // feather "gift": doos, deksel, lint, twee lussen (M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z en gespiegeld).
+  gift: [
+    [[20, 12], [20, 22], [4, 22], [4, 12]],
+    [[2, 7], [22, 7], [22, 12], [2, 12], [2, 7]],
+    [[12, 22], [12, 7]],
+    [[12, 7], [7.5, 7], ...arcTo([7.5, 7], 2.5, 0, 1, [7.5, 2], 16).slice(1), ...cubic([7.5, 2], [11, 2], [12, 7], [12, 7]).slice(1)],
+    [[12, 7], [16.5, 7], ...arcTo([16.5, 7], 2.5, 0, 0, [16.5, 2], 16).slice(1), ...cubic([16.5, 2], [13, 2], [12, 7], [12, 7]).slice(1)],
+  ],
+  // feather "mail": envelop met klep.
+  mail: [rrect(2, 4, 20, 16, 2), [[22, 6], [12, 13], [2, 6]]],
 };
 const SEGS = {};
 for (const [k, lines] of Object.entries(ICONS)) {
@@ -154,6 +168,9 @@ const SPEC = {
   card: { size: 120, icon: "card", iconPx: 56, tile: "rrect" },
   link: { size: 120, icon: "link", iconPx: 56, tile: "rrect" },
   receipt: { size: 120, icon: "receipt", iconPx: 56, tile: "rrect" },
+  star: { size: 120, icon: "star", iconPx: 56, tile: "rrect" },
+  gift: { size: 120, icon: "gift", iconPx: 56, tile: "rrect" },
+  mail: { size: 120, icon: "mail", iconPx: 56, tile: "rrect" },
   // Grote ronde iconen bovenaan een mail (zoals het vinkje van de bevestiging).
   hclock: { size: 224, icon: "clock", iconPx: 96, tile: "circle" },
   hx: { size: 224, icon: "x", iconPx: 96, tile: "circle" },
@@ -163,6 +180,10 @@ const SPEC = {
   hlink: { size: 224, icon: "link", iconPx: 96, tile: "circle" },
   hcard: { size: 224, icon: "card", iconPx: 96, tile: "circle" },
   huser: { size: 224, icon: "user", iconPx: 96, tile: "circle" },
+  hstar: { size: 224, icon: "star", iconPx: 96, tile: "circle" },
+  hgift: { size: 224, icon: "gift", iconPx: 96, tile: "circle" },
+  hmail: { size: 224, icon: "mail", iconPx: 96, tile: "circle" },
+  hcalendar: { size: 224, icon: "calendar", iconPx: 96, tile: "circle" },
 };
 export function render(name, accentHex, mode) {
   const sp = SPEC[name];

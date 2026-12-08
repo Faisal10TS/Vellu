@@ -23,6 +23,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// Team Vellu-opmaak (08-12-2026). Spaties rond from (CLI-bundelvalkuil).
+import { teamMail, head as tmHead, card as tmCard, tileIcon as tmIcon, lab as tmLab, val as tmVal, sub as tmSub, subLink as tmLink, btn as tmBtn, note as tmNote, para as tmPara, foot as tmFoot } from "../_shared/teamMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -61,39 +63,41 @@ function render(lang: "nl" | "en", salon: string, link: string, again = false) {
   const t = lang === "nl" ? {
     subject: (again ? "Herinnering: " : "") + "Hoe bevalt Vellu? Geef je cijfer in één minuut",
     fromName: "Vellu",
-    hi: `Hoi ${eS},`,
+    pre: "Een cijfer van 1 tot 5 en twee korte vragen.",
+    title: "Hoe bevalt Vellu?",
+    intro: `Hoi ${eS}, je werkt nu een tijdje met Vellu en we willen graag weten wat je ervan vindt.`,
     again: "Je kreeg deze mail al eerder. Hierbij nog een keer je persoonlijke link, voor als hij was weggezakt.",
-    p1: "Je werkt nu een tijdje met Vellu, en we willen graag weten wat je ervan vindt. Het kost je één minuut: een cijfer van 1 tot 5 en twee korte vragen. Wat vind je van Vellu, en wat mis je?",
+    k1: "Eén minuut", v1: "Een cijfer van 1 tot 5", s1: "En twee korte vragen: wat vind je van Vellu, en wat mis je?",
+    k2: "Op vellu.cc", v2: "Je cijfer telt mee in het gemiddelde", s2: "Je salonnaam en je woorden komen er alleen als je dat op de pagina aanvinkt.",
     btn: "Geef je cijfer",
-    p2: "Je cijfer telt mee in het gemiddelde op vellu.cc. Je salonnaam en je woorden komen er alleen als je dat op de pagina aanvinkt.",
-    p3: "Liever direct antwoorden? Reageer gewoon op deze mail.",
-    thanks: "Dankjewel,",
+    p3: "Liever direct antwoorden? Reageer gewoon op deze mail. Dankjewel!",
     fallback: "Werkt de knop niet? Kopieer deze link in je browser:",
     plain: `Hoi ${salon},\n\n${again ? "Je kreeg deze mail al eerder. Hierbij nog een keer je persoonlijke link, voor als hij was weggezakt.\n\n" : ""}Je werkt nu een tijdje met Vellu, en we willen graag weten wat je ervan vindt. Het kost je één minuut: een cijfer van 1 tot 5 en twee korte vragen. Wat vind je van Vellu, en wat mis je?\n\nGeef je cijfer: ${link}\n\nJe cijfer telt mee in het gemiddelde op vellu.cc. Je salonnaam en je woorden komen er alleen als je dat op de pagina aanvinkt.\n\nLiever direct antwoorden? Reageer gewoon op deze mail.\n\nDankjewel,\nTeam Vellu\nvellu.cc`,
   } : {
     subject: (again ? "Reminder: " : "") + "How is Vellu working for you? Rate it in one minute",
     fromName: "Vellu",
-    hi: `Hi ${eS},`,
+    pre: "A score from 1 to 5 and two short questions.",
+    title: "How is Vellu working for you?",
+    intro: `Hi ${eS}, you have been using Vellu for a while now, and we would love to hear what you think.`,
     again: "You received this email before. Here is your personal link once more, in case it slipped away.",
-    p1: "You have been using Vellu for a while now, and we would love to hear what you think. It takes one minute: a score from 1 to 5 and two short questions. What do you think of Vellu, and what do you miss?",
+    k1: "One minute", v1: "A score from 1 to 5", s1: "And two short questions: what do you think of Vellu, and what do you miss?",
+    k2: "On vellu.cc", v2: "Your score counts towards the average", s2: "Your salon name and your words only appear there if you tick the box on the page.",
     btn: "Give your score",
-    p2: "Your score counts towards the average on vellu.cc. Your salon name and your words only appear there if you tick the box on the page.",
-    p3: "Prefer to answer directly? Just reply to this email.",
-    thanks: "Thank you,",
+    p3: "Prefer to answer directly? Just reply to this email. Thank you!",
     fallback: "Button not working? Copy this link into your browser:",
     plain: `Hi ${salon},\n\n${again ? "You received this email before. Here is your personal link once more, in case it slipped away.\n\n" : ""}You have been using Vellu for a while now, and we would love to hear what you think. It takes one minute: a score from 1 to 5 and two short questions. What do you think of Vellu, and what do you miss?\n\nGive your score: ${link}\n\nYour score counts towards the average on vellu.cc. Your salon name and your words only appear there if you tick the box on the page.\n\nPrefer to answer directly? Just reply to this email.\n\nThank you,\nTeam Vellu\nvellu.cc`,
   };
-  const html = `<div style="font-family:Georgia,serif;max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;">
-  <div style="text-align:center;margin-bottom:32px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;">vellu</h1><div style="width:40px;height:1px;background:#8A7356;margin:12px auto;"></div></div>
-  <p style="font-size:16px;line-height:1.6;margin:0 0 16px;">${t.hi}</p>
-  ${again ? `<p style="font-size:14px;line-height:1.7;margin:0 0 16px;color:#8A7356;">${t.again}</p>` : ""}
-  <p style="font-size:15px;line-height:1.7;margin:0 0 24px;color:#333;">${t.p1}</p>
-  <div style="text-align:center;margin:0 0 24px;"><a href="${eL}" style="display:inline-block;background:#5B4C3A;color:#F4EFE6;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:15px 34px;border-radius:8px;">${t.btn}</a></div>
-  <p style="font-size:14px;line-height:1.7;margin:0 0 14px;color:#333;">${t.p2}</p>
-  <p style="font-size:14px;line-height:1.7;margin:0 0 24px;color:#333;">${t.p3}</p>
-  <p style="font-size:15px;line-height:1.7;margin:0;">${t.thanks}<br><strong>Team Vellu</strong><br><span style="color:#888;font-size:13px;">vellu.cc</span></p>
-  <div style="border-top:1px solid #e8e0d5;margin-top:32px;padding-top:14px;font-size:12px;color:#888;line-height:1.6;">${t.fallback}<br><a href="${eL}" style="color:#8A7356;word-break:break-all;">${eL}</a><br>${REPLY_TO}</div>
-</div>`;
+  // NIEUWE OPMAAK (08-12-2026, Faisal: "do them all"): Team Vellu-opmaak uit
+  // _shared/teamMail.ts, zoals de welkomst- en abonnementsmails. Zelfde inhoud:
+  // aanhef en vraag bovenaan, wat het kost en wat er met het cijfer gebeurt als
+  // regels in een kaart, één knop, de link om te kopiëren en het antwoordadres.
+  // Onderwerp, afzender en tekstversie zijn niet veranderd.
+  const rows: [string, string][] = [
+    [tmIcon("clock"), tmLab(t.k1) + tmVal(t.v1) + tmSub(t.s1)],
+    [tmIcon("star"), tmLab(t.k2) + tmVal(t.v2) + tmSub(t.s2)],
+  ];
+  // De link mag overal afbreken: een lang token past anders niet op een telefoon.
+  const html = teamMail(t.pre, `${tmHead("hstar", t.title, t.intro)}${again ? tmPara(t.again) : ""}${tmCard(rows)}${tmBtn(link, t.btn)}${tmNote(`${t.fallback}<br><span style="word-break:break-all;">${tmLink(link, eL)}</span><br>${REPLY_TO}`)}${tmFoot(t.p3)}`);
   return { subject: t.subject, fromName: t.fromName, html, text: t.plain };
 }
 

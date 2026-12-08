@@ -80,6 +80,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// Team Vellu-opmaak voor het dagoverzicht (08-12-2026). Spaties rond from (CLI-bundelvalkuil).
+import { teamMail, head as tmHead, val as tmVal, sub as tmSub, timeCard, foot as tmFoot } from "../_shared/teamMail.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
@@ -457,24 +459,24 @@ async function sendOwnerDigest(owner: {
   if (!RESEND_API_KEY || !owner.email || owner.appts.length === 0) return false;
   const nl = owner.lang !== "en";
   const dateLabel = fmtDate(owner.date, owner.lang, owner.country_code);
-  const rows = owner.appts
-    .slice()
-    .sort((a, b) => (a.time || "").localeCompare(b.time || ""))
-    .map((a) => `<tr>
-      <td style="padding:8px 12px 8px 0;font-weight:600;white-space:nowrap;vertical-align:top;">${esc(usTime((a.time || "").slice(0, 5), owner.country_code))}</td>
-      <td style="padding:8px 0;vertical-align:top;">
-        <div style="font-weight:500;">${esc(a.client_name)}</div>
-        <div style="color:#888;font-size:12px;">${esc(a.service_name)}${a.staff_name ? " · " + esc(a.staff_name) : ""}</div>
-      </td>
-    </tr>`).join("");
-  const html = `<div style="font-family:Georgia,serif;max-width:500px;margin:0 auto;padding:40px 20px;color:#1a1a1a;">
-    <div style="text-align:center;margin-bottom:32px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;">vellu</h1><div style="width:40px;height:1px;background:#c9a96e;margin:12px auto;"></div></div>
-    <h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${nl ? "Je afspraken voor morgen" : "Your appointments for tomorrow"}</h2>
-    <p style="color:#666;margin-bottom:24px;">${nl
-      ? `${dateLabel} — ${owner.appts.length} ${owner.appts.length === 1 ? "afspraak" : "afspraken"} bij <strong>${esc(owner.salon_name)}</strong>.`
-      : `${dateLabel} — ${owner.appts.length} appointment${owner.appts.length === 1 ? "" : "s"} at <strong>${esc(owner.salon_name)}</strong>.`}</p>
-    <div style="background:#f9f7f4;border-radius:12px;padding:16px 24px;margin-bottom:28px;"><table style="width:100%;border-collapse:collapse;">${rows}</table></div>
-    ${owner.reminderHours > 0 ? `<p style="color:#888;font-size:12px;text-align:center;">${(owner.reminderHours2 || 0) > 0
+  // NIEUWE OPMAAK (08-12-2026, Faisal: "do them all"): Team Vellu-opmaak uit
+  // _shared/teamMail.ts (woordmerk, voorvertoningsregel, donkere modus), zoals de
+  // abonnementsmails. Zelfde inhoud: per afspraak tijd, klant, behandeling en
+  // medewerker; de herinneringszin onderaan. Onderwerp en tekstversie gelijk.
+  const sorted = owner.appts.slice().sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+  const timeOf = (a: { time: string }) => usTime((a.time || "").slice(0, 5), owner.country_code);
+  const rows: [string, string][] = sorted.map((a) => [esc(timeOf(a)), tmVal(esc(a.client_name)) + tmSub(`${esc(a.service_name)}${a.staff_name ? " · " + esc(a.staff_name) : ""}`)]);
+  const n = owner.appts.length;
+  const dagCap = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
+  const intro = nl
+    ? `${esc(dagCap)}: ${n} ${n === 1 ? "afspraak" : "afspraken"} bij <strong>${esc(owner.salon_name)}</strong>.`
+    : `${esc(dagCap)}: ${n} appointment${n === 1 ? "" : "s"} at <strong>${esc(owner.salon_name)}</strong>.`;
+  // Voorvertoning in de inbox: eerste en laatste tijd (teamMail escapet zelf).
+  const first = timeOf(sorted[0]), lastT = timeOf(sorted[sorted.length - 1]);
+  const pre = n === 1
+    ? (nl ? `Om ${first}: ${sorted[0].client_name}.` : `At ${first}: ${sorted[0].client_name}.`)
+    : (nl ? `Eerste afspraak om ${first}, laatste om ${lastT}.` : `First appointment at ${first}, last at ${lastT}.`);
+  const reminderLine = owner.reminderHours > 0 ? `${(owner.reminderHours2 || 0) > 0
       ? (owner.lang === "es"
         ? `Tus clientes reciben automáticamente un recordatorio ${owner.reminderHours} horas antes y otro ${owner.reminderHours2} ${owner.reminderHours2 === 1 ? "hora" : "horas"} antes.`
         : nl
@@ -484,8 +486,8 @@ async function sendOwnerDigest(owner: {
       ? `Tus clientes reciben automáticamente un recordatorio ${owner.reminderHours} ${owner.reminderHours === 1 ? "hora" : "horas"} antes.`
       : nl
       ? `Je klanten krijgen automatisch een herinnering ${owner.reminderHours} uur van tevoren.`
-      : `Your clients automatically get a reminder ${owner.reminderHours} ${owner.reminderHours === 1 ? "hour" : "hours"} in advance.`}</p>` : ""}
-  </div>`;
+      : `Your clients automatically get a reminder ${owner.reminderHours} ${owner.reminderHours === 1 ? "hour" : "hours"} in advance.`}` : "";
+  const html = teamMail(pre, `${tmHead("hcalendar", nl ? "Je afspraken voor morgen" : "Your appointments for tomorrow", intro)}${timeCard(rows)}${tmFoot(reminderLine)}`);
   const text = owner.appts.map((a) => `${usTime((a.time || "").slice(0, 5), owner.country_code)} — ${a.client_name} — ${a.service_name}${a.staff_name ? " (" + a.staff_name + ")" : ""}`).join("\n");
   try {
     const r = await fetch("https://api.resend.com/emails", {
