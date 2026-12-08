@@ -257,6 +257,15 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/request-password-reset/index.ts"
 
+[functions.pay-link]
+enabled = true
+# Betaallink zonder inloggen (vellu.cc/pay/<token>) uit de betaalmails: de
+# bezoeker heeft geen sessie, het token is de toegang, dus verify_jwt=false (net
+# als request-password-reset). De functie controleert het token zelf en kan
+# alleen een checkout voor het abonnement van die eigenaar maken.
+verify_jwt = false
+entrypoint = "./functions/pay-link/index.ts"
+
 [functions.loyalty-notify]
 enabled = true
 # Stempelkaart-mail + eigenaarsmelding. Aangeroepen door de app (user-JWT,

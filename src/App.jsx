@@ -30,6 +30,9 @@ const GoogleIntegrationPage = lazy(() => import("./LegalPages.jsx").then(m => ({
 // Beoordeel Vellu: de pagina achter de link in de beoordelingsmail aan salons
 // (token in de URL is de toegang, geen inlog). Zie src/RateVellu.jsx.
 const RateVelluPage = lazy(() => import("./RateVellu.jsx"));
+// Betaallink zonder inloggen (08-12-2026): vellu.cc/pay/<token> uit de
+// betaalmails. Token = toegang, geen login. Zie src/PayLink.jsx.
+const PayLinkPage = lazy(() => import("./PayLink.jsx"));
 
 // ─── PLAN-TOEGANG ─────────────────────────────────────────────
 // planIsActive (incl. verlengingscoulance en de speling voor automatisch
@@ -1641,6 +1644,7 @@ export default function VelluApp() {
               <Route path="/integrations/google" element={<GoogleIntegrationPage lang={lang} setLang={setLangPersist} />} />
               <Route path="/beoordeel/:token" element={<RateVelluPage />} />
               <Route path="/rate/:token" element={<RateVelluPage />} />
+              <Route path="/pay/:token" element={<PayLinkPage />} />
               {/* Admin route — rendered for anyone, but the component itself
                   calls is_admin() via RPC and shows "Not authorised" for
                   non-admins. Real enforcement sits in the DB (app_admins). */}

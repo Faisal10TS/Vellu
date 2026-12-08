@@ -14,8 +14,8 @@
 const FILTERED = "[filtered]";
 
 // Paden met een token als tweede segment: /cancel/:token, /beoordeel/:token,
-// /rate/:token (App.jsx-routes).
-const PATH_TOKEN_RE = /(\/(?:cancel|beoordeel|rate)\/)[^/?#\s"'<>]+/gi;
+// /rate/:token, /pay/:token (App.jsx-routes; /pay = betaallink, 08-12-2026).
+const PATH_TOKEN_RE = /(\/(?:cancel|beoordeel|rate|pay)\/)[^/?#\s"'<>]+/gi;
 
 // Queryparameters die een geheim of token dragen. "review" is ook de oude
 // vorm ?review=true, die blijft leesbaar.
@@ -33,7 +33,7 @@ const HASH_RE = /#[^\s"'<>]*/g;
 export function scrubUrl(value) {
   if (typeof value !== "string" || value.length === 0) return value;
   // Snelle uitweg: alleen strings waar iets in kan zitten.
-  if (!/[#?&]|\/(cancel|beoordeel|rate)\//i.test(value)) return value;
+  if (!/[#?&]|\/(cancel|beoordeel|rate|pay)\//i.test(value)) return value;
   let out = value.replace(HASH_RE, (h) => (HASH_SECRET_RE.test(h) ? "#" + FILTERED : h));
   out = out.replace(PATH_TOKEN_RE, (_m, prefix) => prefix + FILTERED);
   out = out.replace(QUERY_PARAM_RE, (m, sep, name, val) => {

@@ -14,6 +14,27 @@
 
 export const RELEASES = [
   {
+    // 08-12-2026 (idee E na Get Niq'd Up): de betaalmails (betaling niet
+    // gelukt, jaarabonnement loopt af, proef eindigt/afgelopen) hebben een
+    // persoonlijke betaallink www.vellu.cc/pay/<token>, 7 dagen geldig, zonder
+    // inloggen (edge function pay-link, src/PayLink.jsx). Eigen id, niet in
+    // 2026-12-08a: wie dat blok al zag, krijgt dit punt anders nooit te zien.
+    // Gaat het op een latere dag live: id/date naar die dag (hoger dan live).
+    id: "2026-12-08b",
+    date: "2026-12-08",
+    title: { nl: "Betalen zonder in te loggen", en: "Pay without signing in", es: "Pagar sin iniciar sesión" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Betaling niet gelukt, of loopt je proef of jaarabonnement af? De knop in de mail van Vellu brengt je meteen naar de betaalpagina, ook als je niet bent ingelogd. De knop werkt 7 dagen.",
+          en: "Payment didn't go through, or is your trial or yearly plan ending? The button in the email from Vellu takes you straight to payment, even if you're not signed in. The button works for 7 days.",
+          es: "¿Un pago no se completó, o termina tu prueba o tu plan anual? El botón del correo de Vellu te lleva directo al pago, aunque no hayas iniciado sesión. El botón funciona durante 7 días.",
+        },
+      },
+    ],
+  },
+  {
     // 08-12-2026 (Get Niq'd Up): login get.niqdup@gmail.com, herstelaanvraag op
     // getniqdup@gmail.com kwam nooit aan. Nu: Gmail-bewuste herstellink
     // (request-password-reset), login-adres in herstel- en platformmails, knop
