@@ -14,7 +14,9 @@
 //      (user en chat sinds 06-12-2026, voor de meldingen aan de salon)
 //      (hlink sinds 07-12-2026, kop van de mail "deel je boekingslink";
 //      image sinds 07-12-2026, kaart "Make it yours" in de welkomstmail;
-//      card en hcard sinds 08-12-2026, mail "betaling niet gelukt")
+//      card en hcard sinds 08-12-2026, mail "betaling niet gelukt";
+//      link, receipt en huser sinds 08-12-2026: abonnementsmails, factuur en
+//      de uitnodiging voor een teamlid in de nieuwe opmaak)
 //      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen;
 //       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
@@ -150,6 +152,8 @@ const SPEC = {
   chat: { size: 120, icon: "chat", iconPx: 56, tile: "rrect" },
   image: { size: 120, icon: "image", iconPx: 56, tile: "rrect" },
   card: { size: 120, icon: "card", iconPx: 56, tile: "rrect" },
+  link: { size: 120, icon: "link", iconPx: 56, tile: "rrect" },
+  receipt: { size: 120, icon: "receipt", iconPx: 56, tile: "rrect" },
   // Grote ronde iconen bovenaan een mail (zoals het vinkje van de bevestiging).
   hclock: { size: 224, icon: "clock", iconPx: 96, tile: "circle" },
   hx: { size: 224, icon: "x", iconPx: 96, tile: "circle" },
@@ -158,6 +162,7 @@ const SPEC = {
   hbell: { size: 224, icon: "bell", iconPx: 96, tile: "circle" },
   hlink: { size: 224, icon: "link", iconPx: 96, tile: "circle" },
   hcard: { size: 224, icon: "card", iconPx: 96, tile: "circle" },
+  huser: { size: 224, icon: "user", iconPx: 96, tile: "circle" },
 };
 export function render(name, accentHex, mode) {
   const sp = SPEC[name];

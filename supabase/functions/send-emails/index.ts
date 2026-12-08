@@ -1,7 +1,7 @@
 import{serve}from"https://deno.land/std@0.168.0/http/server.ts";
 import { staffInvoiceMoney, needsCatalog } from "./staffShare.ts";
 // Team Vellu-opmaak (woordmerk, voorvertoningsregel) voor de mail "betaling niet gelukt" (08-12-2026).
-import { teamMail as tmMail, head as tmHead, card as tmCard, tileIcon as tmIcon, lab as tmLab, val as tmVal, sub as tmSub, btn as tmBtn, note as tmNote, foot as tmFoot } from "../_shared/teamMail.ts";
+import { teamMail as tmMail, head as tmHead, card as tmCard, tileIcon as tmIcon, lab as tmLab, val as tmVal, sub as tmSub, subLink as tmLink, kv as tmKV, btn as tmBtn, note as tmNote, foot as tmFoot } from "../_shared/teamMail.ts";
 const R=Deno.env.get("RESEND_API_KEY"),F="noreply@vellu.cc";
 const SU=Deno.env.get("SUPABASE_URL"),SK=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const AO=["https://vellu.cc","https://www.vellu.cc","https://vellu.io","https://www.vellu.io","http://localhost:5173","http://localhost:5174","http://localhost:5175","http://localhost:5176"];
@@ -468,7 +468,11 @@ const send=(to,subject,html,rt)=>sendEmail(to,subject,html,fromLine,rt===undefin
 // adres al, dus daarvoor geen opzoeking.
 const loginMail=isPlatform&&type!=="subscription_invoice"?await loginEmailOf(b.owner_id):null;
 const showLogin=!!loginMail&&loginMail===String(plainText(b.owner_email)||"").trim().toLowerCase();
-const loginZin=showLogin?`<p style="color:#888;font-size:13px;">${txt(oLang,`Je logt in bij Vellu met ${esc(loginMail)}. Gebruik precies dit adres.`,`You sign in to Vellu with ${esc(loginMail)}. Use exactly this address.`,`Inicias sesión en Vellu con ${esc(loginMail)}. Usa exactamente esta dirección.`)}</p>`:"";
+// Kaartregel "Je Vellu-login" voor de platformmails in de Team Vellu-opmaak
+// (sinds 08-12-2026 alle abonnementsmails). Lang adres mag afbreken.
+const loginRow=showLogin?[tmIcon("user"),tmLab(txt(oLang,"Je Vellu-login","Your Vellu login","Tu acceso a Vellu"))+tmVal(`<span style="word-break:break-word;overflow-wrap:anywhere;">${esc(loginMail)}</span>`)+tmSub(txt(oLang,"Log altijd in met precies dit adres.","Always sign in with exactly this address.","Inicia sesión siempre con exactamente esta dirección."))]:null;
+// Datum midden in een zin: fmtD geeft NL/ES een hoofdletter ("Dinsdag 8 december").
+const lcO=(s)=>oLang==="en"?String(s):String(s).charAt(0).toLowerCase()+String(s).slice(1);
 // BETAALLINK ZONDER INLOGGEN (08-12-2026, na Get Niq'd Up: ze kon niet inloggen
 // en de knop in "je betaling is niet gelukt" ging naar vellu.cc/owner, waar je
 // eerst moet inloggen). Deze vier mails krijgen een persoonlijke link
@@ -484,7 +488,6 @@ const payIntervalOf=(t)=>t==="renewal_reminder"?"yearly":t==="payment_failed"&&b
 const payUrl=!callerId&&PAY_LINK_TYPES.includes(type)?await payLinkFor(b.owner_id,type,b.plan,payIntervalOf(type),oLang):null;
 // Regel onder de betaalknop: zo weet wie niet kan inloggen dat het zonder kan.
 const payNoteTxt=txt(oLang,"Deze knop werkt 7 dagen, ook als je niet bent ingelogd.","This button works for 7 days, even if you're not signed in.","Este botón funciona durante 7 días, aunque no hayas iniciado sesión.");
-const payNoteOld=payUrl?`<p style="color:#888;font-size:13px;text-align:center;margin:0 0 28px;">${payNoteTxt}</p>`:"";
 // MELDINGEN AAN DE SALON over een klant (booking_notification,
 // owner_cancellation, waitlist_joined en de salonkopie van prepay_expired)
 // hadden het adres van de salon zelf als Reply-To: wie antwoordde, schreef
@@ -976,8 +979,21 @@ for(const em of rcp){await send(plainText(em),plainText(subj),sMail("hclock",txt
 if(type==="staff_invite"){
 const inv=String(b.invite_url||"");
 if(!/^https:\/\/vellu\.cc\/owner\?invite=[0-9a-f]{64}$/.test(inv))return new Response(JSON.stringify({error:"invalid_invite_url"}),{status:400,headers:{...headers,"Content-Type":"application/json"}});
+// NIEUWE OPMAAK (08-12-2026, Faisal: "do them all"): in de stijl van de salon
+// (logo en accent, nMail), zoals de klantmails: de salon nodigt uit en de mail
+// komt van haar naam. Zelfde inhoud; het adres waarmee ze een account maakt en
+// de geldigheid staan nu als regels in een kaart.
 const eN=esc(b.staff_name||"");
-await send(plainText(b.client_email),plainText(b.salon_name?txt(lang,`${b.salon_name} nodigt je uit in Vellu`,`${b.salon_name} invited you to Vellu`,`${b.salon_name} te ha invitado a Vellu`):txt(lang,"Uitnodiging voor Vellu","Invitation to Vellu","Invitación a Vellu")),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(lang,"Je bent uitgenodigd","You're invited","Te han invitado")}</h2>${eN?`<p style="color:#666;margin:0 0 12px;">${txt(lang,`Hoi ${eN},`,`Hi ${eN},`,`Hola ${eN}:`)}</p>`:""}<p style="color:#666;margin-bottom:28px;">${txt(lang,`<strong>${eS}</strong> heeft je uitgenodigd als teamlid in Vellu. Maak met dit e-mailadres een account aan, of log in als je er al een hebt. De uitnodiging is 7 dagen geldig.`,`<strong>${eS}</strong> has invited you to join their team in Vellu. Create an account with this email address, or log in if you already have one. The invitation is valid for 7 days.`,`<strong>${eS}</strong> te ha invitado a su equipo en Vellu. Crea una cuenta con esta dirección de correo, o inicia sesión si ya tienes una. La invitación es válida durante 7 días.`)}</p><p style="text-align:center;margin:20px 0 28px;"><a href="${esc(inv)}" style="display:inline-block;background:${AC};color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:13px;font-weight:500;">${txt(lang,"Uitnodiging accepteren","Accept invitation","Aceptar invitación")}</a></p><p style="color:#888;font-size:12px;text-align:center;">${txt(lang,"Verwachtte je deze uitnodiging niet? Dan kun je deze mail gewoon negeren.","Not expecting this invitation? You can simply ignore this email.","¿No esperabas esta invitación? Puedes ignorar este correo.")}</p></div>`);}
+const eE=esc(String(b.client_email||"").trim());
+const wie=eS?`<strong>${eS}</strong>`:txt(lang,"Een salon","A salon","Un salón");
+const intro=eN
+?txt(lang,`Hoi ${eN}, ${wie} heeft je uitgenodigd als teamlid in Vellu.`,`Hi ${eN}, ${wie} has invited you to join their team in Vellu.`,`Hola ${eN}: ${wie} te ha invitado a su equipo en Vellu.`)
+:txt(lang,`${wie} heeft je uitgenodigd als teamlid in Vellu.`,`${wie} has invited you to join their team in Vellu.`,`${wie} te ha invitado a su equipo en Vellu.`);
+const rows=[
+  eE?["user",nLab(txt(lang,"Gebruik dit e-mailadres","Use this email address","Usa esta dirección de correo"))+`<div style="word-break:break-word;overflow-wrap:anywhere;">${nVal(eE)}</div>`+nSub(txt(lang,"Maak er een account mee aan, of log in als je er al een hebt.","Create an account with it, or log in if you already have one.","Crea una cuenta con ella, o inicia sesión si ya tienes una."))]:null,
+  ["clock",nLab(txt(lang,"Geldig","Valid for","Válida durante"))+nVal(txt(lang,"7 dagen","7 days","7 días"))],
+];
+await send(plainText(b.client_email),plainText(b.salon_name?txt(lang,`${b.salon_name} nodigt je uit in Vellu`,`${b.salon_name} invited you to Vellu`,`${b.salon_name} te ha invitado a Vellu`):txt(lang,"Uitnodiging voor Vellu","Invitation to Vellu","Invitación a Vellu")),nMail(`${nHead("huser",txt(lang,"Je bent uitgenodigd","You're invited","Te han invitado"),intro)}${nCard(rows)}${nBtn(inv,txt(lang,"Uitnodiging accepteren","Accept invitation","Aceptar invitación"))}<div style="height:24px;line-height:24px;font-size:0;">&nbsp;</div>${nFoot(txt(lang,"Verwachtte je deze uitnodiging niet? Dan kun je deze mail gewoon negeren.","Not expecting this invitation? You can simply ignore this email.","¿No esperabas esta invitación? Puedes ignorar este correo."))}`));}
 // Betaling voor het Vellu-abonnement niet gelukt. Ging hier eerder NIETS uit:
 // mollie-webhook logde alleen een regel naar de console, dus de salon zag een
 // laadscherm en hoorde daarna nooit meer iets. Dat kostte een klant op Bonaire
@@ -993,15 +1009,21 @@ if(type==="renewal_reminder"){
 const planName=b.plan==="professional"?"Vellu Professional":"Vellu Starter";
 // Datum op de klok van de salon (country_code), niet de UTC-datum.
 const verlooptOp=b.plan_expires_at?fmtD(localYmd(b.plan_expires_at,b.country_code,b.timezone),oLang):"";
+// NIEUWE OPMAAK (08-12-2026, Faisal: "do them all"): Team Vellu-opmaak zoals
+// payment_failed. Zelfde inhoud: wat en wanneer in de kaart, waarom het niet
+// vanzelf verlengt eronder, één knop (betaallink of dashboard).
+const rows=[
+  [tmIcon("tag"),tmLab(txt(oLang,"Abonnement","Subscription","Suscripción"))+tmVal(esc(planName))+tmSub(txt(oLang,"Jaarlijks","Yearly","Anual"))],
+  [tmIcon("calendar"),tmLab(txt(oLang,"Loopt af op","Expires on","Vence el"))+tmVal(esc(verlooptOp))+tmSub(txt(oLang,"Een jaarabonnement wordt niet automatisch verlengd. Dat is bewust: zo heb je er zelf grip op.","A yearly subscription does not renew automatically. That is by design, so you stay in control.","Una suscripción anual no se renueva automáticamente. Es a propósito, así mantienes el control."))],
+  loginRow,
+].filter(Boolean);
+const intro=payUrl
+?txt(oLang,"Verleng het met de knop hieronder, dan blijft alles gewoon doorlopen.","Renew it with the button below and everything keeps running.","Renuévala con el botón de abajo y todo sigue funcionando.")
+:txt(oLang,"Verleng het in je dashboard, dan blijft alles gewoon doorlopen.","Renew it in your dashboard and everything keeps running.","Renuévala en tu panel y todo sigue funcionando.");
+const pre=verlooptOp?txt(oLang,`Je jaarabonnement ${planName} loopt af op ${lcO(verlooptOp)}.`,`Your yearly ${planName} subscription expires on ${verlooptOp}.`,`Tu suscripción anual ${planName} vence el ${lcO(verlooptOp)}.`):txt(oLang,`Je jaarabonnement ${planName} loopt bijna af.`,`Your yearly ${planName} subscription is about to expire.`,`Tu suscripción anual ${planName} está por vencer.`);
 await send(plainText(b.owner_email),
 plainText(txt(oLang,`Je Vellu-abonnement loopt bijna af`,`Your Vellu subscription is about to expire`,`Tu suscripción de Vellu está por vencer`)),
-`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(oLang,"Je abonnement loopt bijna af","Your subscription is about to expire","Tu suscripción está por vencer")}</h2>
-<p style="color:#666;margin-bottom:8px;">${txt(oLang,`Je jaarabonnement <strong>${esc(planName)}</strong> loopt af op <strong>${esc(verlooptOp)}</strong>.`,`Your yearly <strong>${esc(planName)}</strong> subscription expires on <strong>${esc(verlooptOp)}</strong>.`,`Tu suscripción anual <strong>${esc(planName)}</strong> vence el <strong>${esc(verlooptOp)}</strong>.`)}</p>
-<p style="color:#666;margin-bottom:28px;">${payUrl
-?txt(oLang,"Een jaarabonnement wordt niet automatisch verlengd — dat is bewust, zo heb je er zelf grip op. Verleng het met de knop hieronder, dan blijft alles gewoon doorlopen.","A yearly subscription does not renew automatically — that is by design, so you stay in control. Renew it with the button below and everything keeps running.","Una suscripción anual no se renueva automáticamente — es a propósito, así mantienes el control. Renuévala con el botón de abajo y todo sigue funcionando.")
-:txt(oLang,"Een jaarabonnement wordt niet automatisch verlengd — dat is bewust, zo heb je er zelf grip op. Verleng het in je dashboard, dan blijft alles gewoon doorlopen.","A yearly subscription does not renew automatically — that is by design, so you stay in control. Renew it in your dashboard and everything keeps running.","Una suscripción anual no se renueva automáticamente — es a propósito, así mantienes el control. Renuévala en tu panel y todo sigue funcionando.")}</p>
-<p style="text-align:center;margin-bottom:${payUrl?"10px":"28px"};"><a href="${esc(payUrl||"https://vellu.cc/owner?tab=billing")}" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${payUrl?txt(oLang,"Nu verlengen","Renew now","Renovar ahora"):txt(oLang,"Verlengen in je dashboard","Renew in your dashboard","Renovar en tu panel")}</a></p>
-${payNoteOld}${loginZin}<p style="color:#888;font-size:13px;">${txt(oLang,"Liever maandelijks betalen, of vragen? Antwoord gewoon op deze mail.","Prefer to pay monthly, or have a question? Just reply to this email.","¿Prefieres pagar mensualmente o tienes una pregunta? Responde a este correo.")}</p></div>`);}
+tmMail(pre,`${tmHead("hrefresh",txt(oLang,"Je abonnement loopt bijna af","Your subscription is about to expire","Tu suscripción está por vencer"),intro)}${tmCard(rows)}${tmBtn(payUrl||"https://vellu.cc/owner?tab=billing",payUrl?txt(oLang,"Nu verlengen","Renew now","Renovar ahora"):txt(oLang,"Verlengen in je dashboard","Renew in your dashboard","Renovar en tu panel"))}${payUrl?tmNote(payNoteTxt):""}${tmFoot(txt(oLang,"Liever maandelijks betalen, of vragen? Antwoord gewoon op deze mail.","Prefer to pay monthly, or have a question? Just reply to this email.","¿Prefieres pagar mensualmente o tienes una pregunta? Responde a este correo."))}`));}
 // Proefperiode: 3 dagen vóór het einde en op de dag dat hij afloopt. Tot
 // 11-09-2026 ging hier NIETS uit — twee salons liepen zonder waarschuwing uit
 // hun proef. Verstuurd door send-renewal-reminder (dagelijks, met dedupe).
@@ -1011,9 +1033,12 @@ const eindigtOp=b.trial_ends_at?fmtD(localYmd(b.trial_ends_at,b.country_code,b.t
 const dagen=parseInt(String(b.days_left??""))||0;
 // Met betaallink (08-12-2026): de knop betaalt meteen het plan van de proef
 // (maandelijks); een ander plan kiezen blijft via het dashboard (regel eronder).
+// NIEUWE OPMAAK (08-12-2026): Team Vellu-opmaak zoals payment_failed. Zelfde
+// inhoud; datum, wat er met dashboard en boekingspagina gebeurt en de prijzen
+// staan nu als regels in een kaart.
 const knop=payUrl
-?`<p style="text-align:center;margin-bottom:10px;"><a href="${esc(payUrl)}" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${txt(oLang,`Doorgaan met ${esc(planName)}`,`Continue with ${esc(planName)}`,`Continuar con ${esc(planName)}`)}</a></p><p style="color:#888;font-size:13px;text-align:center;margin:0 0 28px;">${payNoteTxt}<br><a href="https://vellu.cc/owner?tab=billing" style="color:#888;">${txt(oLang,"Liever een ander plan? Kies het in je dashboard.","Prefer a different plan? Choose it in your dashboard.","¿Prefieres otro plan? Elígelo en tu panel.")}</a></p>`
-:`<p style="text-align:center;margin-bottom:28px;"><a href="https://vellu.cc/owner?tab=settings" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${txt(oLang,"Plan kiezen","Choose a plan","Elegir un plan")}</a></p>`;
+?`${tmBtn(payUrl,txt(oLang,`Doorgaan met ${esc(planName)}`,`Continue with ${esc(planName)}`,`Continuar con ${esc(planName)}`))}${tmNote(`${payNoteTxt}<br>${tmLink("https://vellu.cc/owner?tab=billing",txt(oLang,"Liever een ander plan? Kies het in je dashboard.","Prefer a different plan? Choose it in your dashboard.","¿Prefieres otro plan? Elígelo en tu panel."))}`)}`
+:tmBtn("https://vellu.cc/owner?tab=settings",txt(oLang,"Plan kiezen","Choose a plan","Elegir un plan"));
 // "(incl. btw)" alleen waar Vellu ook echt btw rekent. Elk land buiten de EU
 // (de Caribische delen, sinds 15-11-2026 ook de VS) valt buiten het EU-btw-
 // gebied: die abonnementsfactuur heeft geen btw-regel (vatForCustomer in
@@ -1021,9 +1046,11 @@ const knop=payUrl
 // zelfde terugval (geen land = NL); EU buiten NL krijgt daar nog 21%.
 const EU_LANDEN=["AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI","FR","GR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK"];
 const exVat=!EU_LANDEN.includes(String(b.country_code||"NL").toUpperCase());
-const prijzen=exVat
-?txt(oLang,"Starter €19 of Professional €35 per maand; jaarlijks betaal je 10 maanden en krijg je er 2 gratis.","Starter €19 or Professional €35 per month; pay yearly and you get 2 months free.","Starter €19 o Professional €35 al mes; pagando anual, 2 meses gratis.")
-:txt(oLang,"Starter €19 of Professional €35 per maand (incl. btw); jaarlijks betaal je 10 maanden en krijg je er 2 gratis.","Starter €19 or Professional €35 per month (incl. VAT); pay yearly and you get 2 months free.","Starter €19 o Professional €35 al mes (IVA incl.); pagando anual, 2 meses gratis.");
+const prijsVal=exVat
+?txt(oLang,"Starter €19 of Professional €35 per maand","Starter €19 or Professional €35 per month","Starter €19 o Professional €35 al mes")
+:txt(oLang,"Starter €19 of Professional €35 per maand (incl. btw)","Starter €19 or Professional €35 per month (incl. VAT)","Starter €19 o Professional €35 al mes (IVA incl.)");
+const prijsSub=txt(oLang,"Jaarlijks betaal je 10 maanden en krijg je er 2 gratis.","Pay yearly and you get 2 months free.","Pagando anual, 2 meses gratis.");
+const proefRij=(lab)=>[tmIcon("calendar"),tmLab(lab)+tmVal(esc(eindigtOp))+tmSub(esc(planName))];
 if(type==="trial_ending"){
 // Sinds 10-10-2026 kan een salon tijdens de proef niet meer meteen betalen
 // (create-subscription weigert dat); zonder onderbreking doorgaan kan alleen met
@@ -1032,12 +1059,30 @@ if(type==="trial_ending"){
 // Met betaallink (08-12-2026): de knop zet automatisch betalen meteen aan
 // (pagina /pay, zelfde machtiging als in de app); anders naar het dashboard.
 const knopOpties=payUrl
-?`<p style="text-align:center;margin-bottom:10px;"><a href="${esc(payUrl)}" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${txt(oLang,"Automatisch betalen aanzetten","Turn on automatic payment","Activar el pago automático")}</a></p>${payNoteOld}`
-:`<p style="text-align:center;margin-bottom:28px;"><a href="https://vellu.cc/owner?tab=billing" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${txt(oLang,"Bekijk opties","See options","Ver opciones")}</a></p>`;
-const waar=payUrl?txt(oLang,"met de knop hieronder","with the button below","con el botón de abajo"):txt(oLang,"onder Instellingen, Abonnement & account","under Settings, Subscription & account","en Ajustes, Suscripción y cuenta");
-await send(plainText(b.owner_email),plainText(txt(oLang,`Je proefperiode van Vellu eindigt ${dagen<=1?"morgen":`over ${dagen} dagen`}`,`Your Vellu trial ends ${dagen<=1?"tomorrow":`in ${dagen} days`}`,`Tu prueba de Vellu termina ${dagen<=1?"mañana":`en ${dagen} días`}`)),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(oLang,"Je proefperiode eindigt bijna","Your trial is almost over","Tu prueba está por terminar")}</h2><p style="color:#666;margin-bottom:8px;">${txt(oLang,`Op <strong>${esc(eindigtOp)}</strong> eindigt je gratis proefperiode van <strong>${esc(planName)}</strong>. Wil je daarna zonder onderbreking doorgaan? Zet dan automatisch betalen aan ${waar}: er wordt nu niets afgeschreven, de eerste afschrijving is pas na het einde van je proef. Je agenda, je klanten en je boekingspagina lopen dan gewoon door.`,`Your free trial of <strong>${esc(planName)}</strong> ends on <strong>${esc(eindigtOp)}</strong>. Want to continue without interruption? Turn on automatic payment ${waar}: nothing is charged now, the first charge only comes after your trial ends. Your agenda, your clients and your booking page then simply continue.`,`Tu prueba gratuita de <strong>${esc(planName)}</strong> termina el <strong>${esc(eindigtOp)}</strong>. ¿Quieres seguir sin interrupción? Activa el pago automático ${waar}: ahora no se cobra nada, el primer cobro llega después de que termine tu prueba. Tu agenda, tus clientes y tu página de reservas siguen igual.`)}</p><p style="color:#666;margin-bottom:28px;">${txt(oLang,"Doe je niets, dan kies je na je proef zelf een plan. ","If you do nothing, you choose a plan yourself after your trial. ","Si no haces nada, eliges tú misma un plan después de la prueba. ")}${prijzen}</p>${knopOpties}${loginZin}<p style="color:#888;font-size:13px;">${txt(oLang,"Twijfel je nog, of lukt betalen niet? Antwoord gewoon op deze mail.","Still deciding, or having trouble paying? Just reply to this email.","¿Aún lo dudas o no consigues pagar? Responde a este correo.")}</p></div>`);}
+?`${tmBtn(payUrl,txt(oLang,"Automatisch betalen aanzetten","Turn on automatic payment","Activar el pago automático"))}${tmNote(payNoteTxt)}`
+:tmBtn("https://vellu.cc/owner?tab=billing",txt(oLang,"Bekijk opties","See options","Ver opciones"));
+// Zonder betaallink zegt de regel waar ze het zelf aanzet; met link doet de knop het.
+const waar=payUrl?"":" "+txt(oLang,"Aanzetten doe je onder Instellingen, Abonnement & account.","You turn it on under Settings, Subscription & account.","Se activa en Ajustes, Suscripción y cuenta.");
+const rows=[
+  proefRij(txt(oLang,"Je proef eindigt op","Your trial ends on","Tu prueba termina el")),
+  [tmIcon("card"),tmLab(txt(oLang,"Automatisch betalen","Automatic payment","Pago automático"))+tmVal(txt(oLang,"Er wordt nu niets afgeschreven","Nothing is charged now","Ahora no se cobra nada"))+tmSub(txt(oLang,"De eerste afschrijving is pas na het einde van je proef. Je agenda, je klanten en je boekingspagina lopen dan gewoon door.","The first charge only comes after your trial ends. Your agenda, your clients and your booking page then simply continue.","El primer cobro llega después de que termine tu prueba. Tu agenda, tus clientes y tu página de reservas siguen igual.")+waar)],
+  [tmIcon("tag"),tmLab(txt(oLang,"Doe je niets?","If you do nothing","¿Y si no haces nada?"))+tmVal(txt(oLang,"Dan kies je na je proef zelf een plan","You choose a plan yourself after your trial","Eliges tú misma un plan después de la prueba"))+tmSub(`${prijsVal}. ${prijsSub}`)],
+  loginRow,
+].filter(Boolean);
+await send(plainText(b.owner_email),plainText(txt(oLang,`Je proefperiode van Vellu eindigt ${dagen<=1?"morgen":`over ${dagen} dagen`}`,`Your Vellu trial ends ${dagen<=1?"tomorrow":`in ${dagen} days`}`,`Tu prueba de Vellu termina ${dagen<=1?"mañana":`en ${dagen} días`}`)),
+tmMail(txt(oLang,"Er wordt nu niets afgeschreven. Zo ga je zonder onderbreking door.","Nothing is charged now. Here is how to continue without interruption.","Ahora no se cobra nada. Así sigues sin interrupción."),
+`${tmHead("hclock",txt(oLang,"Je proefperiode eindigt bijna","Your trial is almost over","Tu prueba está por terminar"),txt(oLang,"Wil je daarna zonder onderbreking doorgaan? Zet dan automatisch betalen aan.","Want to continue without interruption? Then turn on automatic payment.","¿Quieres seguir sin interrupción? Activa el pago automático."))}${tmCard(rows)}${knopOpties}${tmFoot(txt(oLang,"Twijfel je nog, of lukt betalen niet? Antwoord gewoon op deze mail.","Still deciding, or having trouble paying? Just reply to this email.","¿Aún lo dudas o no consigues pagar? Responde a este correo."))}`));}
 else{
-await send(plainText(b.owner_email),plainText(txt(oLang,"Je proefperiode van Vellu is afgelopen","Your Vellu trial has ended","Tu prueba de Vellu ha terminado")),`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${txt(oLang,"Je proefperiode is afgelopen","Your trial has ended","Tu prueba ha terminado")}</h2><p style="color:#666;margin-bottom:8px;">${txt(oLang,`Je proefperiode van <strong>${esc(planName)}</strong> eindigde op <strong>${esc(eindigtOp)}</strong>. Je boekingspagina blijft online en klanten kunnen gewoon blijven boeken, maar je dashboard (agenda, klanten, facturen) staat op pauze tot je een plan kiest.`,`Your trial of <strong>${esc(planName)}</strong> ended on <strong>${esc(eindigtOp)}</strong>. Your booking page stays online and clients can keep booking, but your dashboard (agenda, clients, invoices) is paused until you choose a plan.`,`Tu prueba de <strong>${esc(planName)}</strong> terminó el <strong>${esc(eindigtOp)}</strong>. Tu página de reservas sigue en línea y los clientes pueden seguir reservando, pero tu panel (agenda, clientes, facturas) está en pausa hasta que elijas un plan.`)}</p><p style="color:#666;margin-bottom:28px;">${txt(oLang,"Alles blijft bewaard: kies een plan en je gaat verder waar je gebleven was. ","Everything is kept: choose a plan and pick up where you left off. ","Todo se conserva: elige un plan y continúa donde lo dejaste. ")}${prijzen}</p>${knop}${loginZin}<p style="color:#888;font-size:13px;">${txt(oLang,"Lukt betalen niet, bijvoorbeeld omdat je bank online betalen weigert? Antwoord op deze mail, dan helpen we je verder.","Trouble paying, for example because your bank refuses online payments? Reply to this email and we will help you.","¿No consigues pagar, por ejemplo porque tu banco rechaza pagos en línea? Responde a este correo y te ayudamos.")}</p></div>`);}}
+const rows=[
+  proefRij(txt(oLang,"Je proef eindigde op","Your trial ended on","Tu prueba terminó el")),
+  [tmIcon("clock"),tmLab(txt(oLang,"Je dashboard","Your dashboard","Tu panel"))+tmVal(txt(oLang,"Staat op pauze tot je een plan kiest","Paused until you choose a plan","En pausa hasta que elijas un plan"))+tmSub(txt(oLang,"Agenda, klanten en facturen. Alles blijft bewaard.","Agenda, clients and invoices. Everything is kept.","Agenda, clientes y facturas. Todo se conserva."))],
+  [tmIcon("link"),tmLab(txt(oLang,"Je boekingspagina","Your booking page","Tu página de reservas"))+tmVal(txt(oLang,"Blijft online","Stays online","Sigue en línea"))+tmSub(txt(oLang,"Klanten kunnen gewoon blijven boeken.","Clients can keep booking.","Los clientes pueden seguir reservando."))],
+  [tmIcon("tag"),tmLab(txt(oLang,"Prijzen","Prices","Precios"))+tmVal(prijsVal)+tmSub(prijsSub)],
+  loginRow,
+].filter(Boolean);
+await send(plainText(b.owner_email),plainText(txt(oLang,"Je proefperiode van Vellu is afgelopen","Your Vellu trial has ended","Tu prueba de Vellu ha terminado")),
+tmMail(txt(oLang,"Je boekingspagina blijft online en alles blijft bewaard.","Your booking page stays online and everything is kept.","Tu página de reservas sigue en línea y todo se conserva."),
+`${tmHead("hclock",txt(oLang,"Je proefperiode is afgelopen","Your trial has ended","Tu prueba ha terminado"),txt(oLang,"Kies een plan en je gaat verder waar je gebleven was.","Choose a plan and pick up where you left off.","Elige un plan y continúa donde lo dejaste."))}${tmCard(rows)}${knop}${tmFoot(txt(oLang,"Lukt betalen niet, bijvoorbeeld omdat je bank online betalen weigert? Antwoord op deze mail, dan helpen we je verder.","Trouble paying, for example because your bank refuses online payments? Reply to this email and we will help you.","¿No consigues pagar, por ejemplo porque tu banco rechaza pagos en línea? Responde a este correo y te ayudamos."))}`));}}
 // Automatisch betalen na de proef (sinds 10-10-2026). De salon legt tijdens de
 // proef alleen haar betaalgegevens vast (creditcard EUR 0,00, iDEAL EUR 0,01);
 // de eerste afschrijving is pas na het einde van de proef (de eerste Amsterdamse
@@ -1053,7 +1098,7 @@ if(type==="trial_autopay_on"||type==="trial_autopay_ending"||type==="trial_autop
 // is het 18:00 of 19:00 de avond ervoor, in Engeland 23:00. Alleen "vóór
 // <afschrijvingsdatum>" schrijven liet een Caribische salon na 18:00 nog op de
 // knop drukken en dan toch betalen.
-const offByTxt=(iso,cc,l,tz)=>{const d=new Date(String(iso||""));if(isNaN(d.getTime()))return "";let hm="";try{hm=new Intl.DateTimeFormat("en-GB",{timeZone:tzFor(cc,tz),hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d);}catch{hm="";}const dt=fmtD(localYmd(d.toISOString(),cc,tz),l);if(!hm||hm==="00:00")return txt(l,`vóór ${dt}`,`before ${dt}`,`antes del ${dt}`);if(isUsCc(cc))hm=usTime(hm);return txt(l,`vóór ${dt} om ${hm}`,`before ${hm} on ${dt}`,`antes de las ${hm} del ${dt}`);};
+const offByTxt=(iso,cc,l,tz)=>{const d=new Date(String(iso||""));if(isNaN(d.getTime()))return "";let hm="";try{hm=new Intl.DateTimeFormat("en-GB",{timeZone:tzFor(cc,tz),hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d);}catch{hm="";}const dt0=fmtD(localYmd(d.toISOString(),cc,tz),l);const dt=l==="en"?dt0:dt0.charAt(0).toLowerCase()+dt0.slice(1);if(!hm||hm==="00:00")return txt(l,`vóór ${dt}`,`before ${dt}`,`antes del ${dt}`);if(isUsCc(cc))hm=usTime(hm);return txt(l,`vóór ${dt} om ${hm}`,`before ${hm} on ${dt}`,`antes de las ${hm} del ${dt}`);};
 const planName=b.plan==="professional"?"Vellu Professional":"Vellu Starter";
 const eindigtOp=esc(b.trial_ends_at?fmtD(localYmd(b.trial_ends_at,b.country_code,b.timezone),oLang):"");
 // Kale datum: localYmd laat hem zoals hij is (Amsterdamse dag = Mollies dag).
@@ -1067,26 +1112,33 @@ const dagen=parseInt(String(b.days_left??""))||0;
 const offIso=b.autopay_off_deadline||"";
 const offBy=offIso?esc(offByTxt(offIso,b.country_code,oLang,b.timezone)):txt(oLang,`vóór ${chargeOp}`,`before ${chargeOp}`,`antes del ${chargeOp}`);
 const offVoorbij=offIso?new Date(String(offIso)).getTime()<=Date.now():false;
-const pS=`style="color:#666;margin-bottom:12px;"`;
-const pL=`style="color:#666;margin-bottom:28px;"`;
-const h2=(t)=>`<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${t}</h2>`;
-const knop=(t)=>`<p style="text-align:center;margin-bottom:28px;"><a href="https://vellu.cc/owner?tab=billing" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${t}</a></p>`;
-const voet=`${loginZin}<p style="color:#888;font-size:13px;">${txt(oLang,"Vragen? Antwoord gewoon op deze mail.","Questions? Just reply to this email.","¿Preguntas? Responde a este correo.")}</p></div>`;
-const creditZin=credit>0?`<p ${pS}>${txt(oLang,`Je tegoed van ${credit} dagen komt bij je eerste betaalde maand: je volgende afschrijving schuift zoveel dagen op.`,`Your credit of ${credit} days is added to your first paid month: your next charge moves that many days later.`,`Tu crédito de ${credit} días se suma a tu primer mes de pago: tu siguiente cobro se retrasa esos días.`)}</p>`:"";
+// NIEUWE OPMAAK (08-12-2026): Team Vellu-opmaak zoals payment_failed. Zelfde
+// inhoud als regels in een kaart: proef, eerste afschrijving (bedrag en datum
+// samen: trial_autopay_on is ook de SEPA-vooraankondiging), tegoed, tot wanneer
+// uitzetten kan, login.
+const knop=(t)=>tmBtn("https://vellu.cc/owner?tab=billing",t);
+const voet=tmFoot(txt(oLang,"Vragen? Antwoord gewoon op deze mail.","Questions? Just reply to this email.","¿Preguntas? Responde a este correo."));
+const creditRij=credit>0?[tmIcon("tag"),tmLab(txt(oLang,"Tegoed","Credit","Crédito"))+tmVal(txt(oLang,`${credit} ${credit===1?"dag":"dagen"}`,`${credit} ${credit===1?"day":"days"}`,`${credit} ${credit===1?"día":"días"}`))+tmSub(txt(oLang,"Komt bij je eerste betaalde maand: je volgende afschrijving schuift zoveel dagen op.","Added to your first paid month: your next charge moves that many days later.","Se suma a tu primer mes de pago: tu siguiente cobro se retrasa esos días."))]:null;
 const knopBeheer=knop(txt(oLang,"Naar je abonnement","Go to your subscription","Ir a tu suscripción"));
+const proefRij=(lab)=>[tmIcon("calendar"),tmLab(lab)+tmVal(eindigtOp)+tmSub(esc(planName))];
+const afschrijfRij=(sub)=>[tmIcon("card"),tmLab(txt(oLang,"Eerste afschrijving","First charge","Primer cobro"))+tmVal(txt(oLang,`${bedrag} op ${lcO(chargeOp)}`,`${bedrag} on ${chargeOp}`,`${bedrag} el ${lcO(chargeOp)}`))+tmSub(sub)];
+const uitRij=(lab,sub)=>[tmIcon("clock"),tmLab(lab)+tmVal(txt(oLang,`Zet het uit ${offBy}`,`Turn it off ${offBy}`,`Desactívalo ${offBy}`))+tmSub(sub)];
+// Voorvertoning (teamMail escapet zelf: ruwe tekst).
+const chargeRaw=b.first_charge_date?fmtD(String(b.first_charge_date).slice(0,10),oLang):"";
+const preCharge=chargeRaw?txt(oLang,`Eerste afschrijving: ${fP(b.first_charge_amount)} op ${lcO(chargeRaw)}.`,`First charge: ${fP(b.first_charge_amount)} on ${chargeRaw}.`,`Primer cobro: ${fP(b.first_charge_amount)} el ${lcO(chargeRaw)}.`):txt(oLang,"Automatisch betalen staat aan.","Automatic payment is on.","El pago automático está activado.");
 if(type==="trial_autopay_on"){
 const subj=txt(oLang,"Automatisch betalen staat aan","Automatic payment is on","El pago automático está activado");
 const p1=(parseFloat(b.amount_now)||0)>0
 ?txt(oLang,`Je betaalgegevens zijn vastgelegd. Er is nu alleen ${nu} afgeschreven om je rekening te bevestigen.`,`Your payment details are saved. Only ${nu} was charged to confirm your account.`,`Tus datos de pago están guardados. Solo se cobró ${nu} para confirmar tu cuenta.`)
 :txt(oLang,"Je betaalgegevens zijn vastgelegd. Er is nu niets afgeschreven.","Your payment details are saved. Nothing has been charged.","Tus datos de pago están guardados. No se ha cobrado nada.");
-const p2=txt(oLang,`Je proefperiode van <strong>${esc(planName)}</strong> loopt gewoon door tot <strong>${eindigtOp}</strong>. Op <strong>${chargeOp}</strong> schrijven we <strong>${bedrag}</strong> af, daarna elke maand hetzelfde bedrag.`,`Your trial of <strong>${esc(planName)}</strong> simply continues until <strong>${eindigtOp}</strong>. On <strong>${chargeOp}</strong> we will charge <strong>${bedrag}</strong>, then the same amount every month.`,`Tu prueba de <strong>${esc(planName)}</strong> sigue hasta el <strong>${eindigtOp}</strong>. El <strong>${chargeOp}</strong> cobraremos <strong>${bedrag}</strong> y después el mismo importe cada mes.`);
 // Werd het pas aangezet toen de afschrijvingsdag al begonnen was (de proef was
 // net voorbij), dan kan uitzetten niet meer (cancel-subscription weigert): geen
 // belofte doen die de knop niet waarmaakt.
-const p4=offVoorbij
-?txt(oLang,"Omdat je proef al is afgelopen, start de eerste afschrijving meteen en kan automatisch betalen niet meer uit. Zodra de betaling binnen is, kun je opzeggen; je houdt dan toegang tot het einde van de betaalde maand.","Because your trial has already ended, the first charge starts right away and automatic payment can no longer be turned off. Once the payment is in, you can cancel; you keep access until the end of the paid month.","Como tu prueba ya terminó, el primer cobro empieza enseguida y el pago automático ya no se puede desactivar. Cuando llegue el pago, puedes cancelar; mantienes el acceso hasta el final del mes pagado.")
-:txt(oLang,`Bedenk je je? Zet automatisch betalen uit ${offBy} onder Instellingen, Abonnement & account. Dan wordt er niets afgeschreven en loopt je proef gewoon af.`,`Changed your mind? Turn off automatic payment ${offBy} under Settings, Subscription & account. Nothing will be charged and your trial simply ends.`,`¿Cambias de idea? Desactiva el pago automático ${offBy} en Ajustes, Suscripción y cuenta. No se cobrará nada y tu prueba terminará sin más.`);
-await send(plainText(b.owner_email),plainText(subj),`${W}${lH(b)}${h2(subj)}<p ${pS}>${p1}</p><p ${pS}>${p2}</p>${creditZin}<p ${pL}>${p4}</p>${knopBeheer}${voet}`);}
+const offRij=offVoorbij
+?[tmIcon("clock"),tmLab(txt(oLang,"Uitzetten","Turning it off","Desactivarlo"))+tmVal(txt(oLang,"Kan niet meer","No longer possible","Ya no es posible"))+tmSub(txt(oLang,"Je proef is al afgelopen, dus de eerste afschrijving start meteen. Zodra de betaling binnen is, kun je opzeggen; je houdt dan toegang tot het einde van de betaalde maand.","Your trial has already ended, so the first charge starts right away. Once the payment is in, you can cancel; you keep access until the end of the paid month.","Tu prueba ya terminó, así que el primer cobro empieza enseguida. Cuando llegue el pago, puedes cancelar; mantienes el acceso hasta el final del mes pagado."))]
+:uitRij(txt(oLang,"Bedenk je je?","Changed your mind?","¿Cambias de idea?"),txt(oLang,"Onder Instellingen, Abonnement & account. Dan wordt er niets afgeschreven en loopt je proef gewoon af.","Under Settings, Subscription & account. Nothing will be charged and your trial simply ends.","En Ajustes, Suscripción y cuenta. No se cobrará nada y tu prueba terminará sin más."));
+const rows=[proefRij(offVoorbij?txt(oLang,"Je proef eindigde op","Your trial ended on","Tu prueba terminó el"):txt(oLang,"Je proef loopt door tot","Your trial continues until","Tu prueba sigue hasta")),afschrijfRij(txt(oLang,"Daarna elke maand hetzelfde bedrag.","Then the same amount every month.","Después, el mismo importe cada mes.")),creditRij,offRij,loginRow].filter(Boolean);
+await send(plainText(b.owner_email),plainText(subj),tmMail(preCharge,`${tmHead("check",esc(subj),p1)}${tmCard(rows)}${knopBeheer}${voet}`));}
 else if(type==="trial_autopay_ending"){
 // days_left = kalenderdagen tot de einddatum van de proef op de klok van de
 // salon (send-renewal-reminder), dus "vandaag"/"morgen" klopt met de datum in de mail.
@@ -1095,15 +1147,25 @@ const subj=dagen<=0
 :dagen===1
 ?txt(oLang,"Je proefperiode eindigt morgen: automatisch betalen staat aan","Your trial ends tomorrow: automatic payment is on","Tu prueba termina mañana: el pago automático está activado")
 :txt(oLang,`Je proefperiode eindigt over ${dagen} dagen: automatisch betalen staat aan`,`Your trial ends in ${dagen} days: automatic payment is on`,`Tu prueba termina en ${dagen} días: el pago automático está activado`);
-const p1=txt(oLang,`Je gratis proefperiode van <strong>${esc(planName)}</strong> eindigt op <strong>${eindigtOp}</strong>. Omdat automatisch betalen aanstaat, loopt alles daarna gewoon door: op <strong>${chargeOp}</strong> schrijven we <strong>${bedrag}</strong> af, daarna elke maand. Je hoeft niets te doen.`,`Your free trial of <strong>${esc(planName)}</strong> ends on <strong>${eindigtOp}</strong>. Because automatic payment is on, everything simply continues: on <strong>${chargeOp}</strong> we will charge <strong>${bedrag}</strong>, then every month. You don't need to do anything.`,`Tu prueba gratuita de <strong>${esc(planName)}</strong> termina el <strong>${eindigtOp}</strong>. Como el pago automático está activado, todo sigue igual: el <strong>${chargeOp}</strong> cobraremos <strong>${bedrag}</strong> y después cada mes. No tienes que hacer nada.`);
-const p3=txt(oLang,`Wil je dit niet? Zet automatisch betalen uit ${offBy}. Dan wordt er niets afgeschreven en loopt je proef op ${eindigtOp} gewoon af.`,`Don't want this? Turn off automatic payment ${offBy}. Nothing will be charged and your trial simply ends on ${eindigtOp}.`,`¿No lo quieres? Desactiva el pago automático ${offBy}. No se cobrará nada y tu prueba terminará el ${eindigtOp}.`);
-await send(plainText(b.owner_email),plainText(subj),`${W}${lH(b)}${h2(txt(oLang,"Je proefperiode eindigt bijna","Your trial is almost over","Tu prueba está por terminar"))}<p ${pS}>${p1}</p>${creditZin}<p ${pL}>${p3}</p>${knop(txt(oLang,"Automatisch betalen beheren","Manage automatic payment","Gestionar el pago automático"))}${voet}`);}
+const rows=[
+  proefRij(txt(oLang,"Je proef eindigt op","Your trial ends on","Tu prueba termina el")),
+  afschrijfRij(txt(oLang,"Daarna elke maand.","Then every month.","Después, cada mes.")),
+  creditRij,
+  uitRij(txt(oLang,"Wil je dit niet?","Don't want this?","¿No lo quieres?"),txt(oLang,`Dan wordt er niets afgeschreven en loopt je proef op ${lcO(eindigtOp)} gewoon af.`,`Nothing will be charged and your trial simply ends on ${eindigtOp}.`,`No se cobrará nada y tu prueba terminará el ${lcO(eindigtOp)}.`)),
+  loginRow,
+].filter(Boolean);
+await send(plainText(b.owner_email),plainText(subj),tmMail(preCharge,`${tmHead("hclock",txt(oLang,"Je proefperiode eindigt bijna","Your trial is almost over","Tu prueba está por terminar"),txt(oLang,"Automatisch betalen staat aan, dus daarna loopt alles gewoon door. Je hoeft niets te doen.","Automatic payment is on, so everything simply continues. You don't need to do anything.","El pago automático está activado, así que todo sigue igual. No tienes que hacer nada."))}${tmCard(rows)}${knop(txt(oLang,"Automatisch betalen beheren","Manage automatic payment","Gestionar el pago automático"))}${voet}`));}
 else{
 const subj=txt(oLang,"Je Vellu-abonnement gaat vandaag in","Your Vellu subscription starts today","Tu suscripción de Vellu empieza hoy");
 // De afschrijvingsdag begint pas na het einde van de proef, dus "is afgelopen".
-const p1=txt(oLang,`Je proefperiode van <strong>${esc(planName)}</strong> is afgelopen en automatisch betalen staat aan. Vandaag schrijven we <strong>${bedrag}</strong> af, daarna elke maand.`,`Your trial of <strong>${esc(planName)}</strong> has ended and automatic payment is on. Today we charge <strong>${bedrag}</strong>, then every month.`,`Tu prueba de <strong>${esc(planName)}</strong> ha terminado y el pago automático está activado. Hoy cobramos <strong>${bedrag}</strong> y después cada mes.`);
-const p2=txt(oLang,"Betaal je via je bankrekening, dan kan het een paar werkdagen duren voor de afschrijving zichtbaar is. Je dashboard blijft gewoon open. Je factuur krijg je per mail zodra de betaling binnen is.","If you pay from your bank account, it can take a few working days before the charge shows. Your dashboard stays open. You will get your invoice by email once the payment is in.","Si pagas desde tu cuenta bancaria, el cargo puede tardar unos días hábiles en aparecer. Tu panel sigue abierto. Recibirás tu factura por correo cuando llegue el pago.");
-await send(plainText(b.owner_email),plainText(subj),`${W}${lH(b)}${h2(txt(oLang,"Je abonnement gaat vandaag in","Your subscription starts today","Tu suscripción empieza hoy"))}<p ${pS}>${p1}</p><p ${pL}>${p2}</p>${knopBeheer}${voet}`);}}
+const p1=txt(oLang,`Je proefperiode van <strong>${esc(planName)}</strong> is afgelopen en automatisch betalen staat aan.`,`Your trial of <strong>${esc(planName)}</strong> has ended and automatic payment is on.`,`Tu prueba de <strong>${esc(planName)}</strong> ha terminado y el pago automático está activado.`);
+const rows=[
+  [tmIcon("card"),tmLab(txt(oLang,"Afschrijving vandaag","Charged today","Cobro de hoy"))+tmVal(bedrag)+tmSub(txt(oLang,"Daarna elke maand.","Then every month.","Después, cada mes."))],
+  [tmIcon("clock"),tmLab(txt(oLang,"Je dashboard","Your dashboard","Tu panel"))+tmVal(txt(oLang,"Blijft gewoon open","Stays open","Sigue abierto"))+tmSub(txt(oLang,"Betaal je via je bankrekening, dan kan het een paar werkdagen duren voor de afschrijving zichtbaar is.","If you pay from your bank account, it can take a few working days before the charge shows.","Si pagas desde tu cuenta bancaria, el cargo puede tardar unos días hábiles en aparecer."))],
+  [tmIcon("receipt"),tmLab(txt(oLang,"Je factuur","Your invoice","Tu factura"))+tmVal(txt(oLang,"Krijg je per mail","Comes by email","Te llega por correo"))+tmSub(txt(oLang,"Zodra de betaling binnen is.","Once the payment is in.","Cuando llegue el pago."))],
+  loginRow,
+].filter(Boolean);
+await send(plainText(b.owner_email),plainText(subj),tmMail(txt(oLang,`Vandaag schrijven we ${fP(b.first_charge_amount)} af, daarna elke maand.`,`Today we charge ${fP(b.first_charge_amount)}, then every month.`,`Hoy cobramos ${fP(b.first_charge_amount)} y después cada mes.`),`${tmHead("check",txt(oLang,"Je abonnement gaat vandaag in","Your subscription starts today","Tu suscripción empieza hoy"),p1)}${tmCard(rows)}${knopBeheer}${voet}`));}}
 if(type==="payment_failed"){
 // NIEUWE OPMAAK (08-12-2026, Faisal: "Yes, redo it"). Team Vellu-opmaak uit
 // _shared/teamMail.ts (woordmerk, voorvertoningsregel, donkere modus), net als
@@ -1267,10 +1329,10 @@ const total=parseFloat(b.amount||0);
 const btwBuitenBereik = b.vat_rate === null;
 const exclVat=btwBuitenBereik?total:(b.amount_excl_vat?parseFloat(b.amount_excl_vat):+(total/1.21).toFixed(2));
 const vatAmount=btwBuitenBereik?null:(b.vat_amount?parseFloat(b.vat_amount):+(total-exclVat).toFixed(2));
-const geenBtwRegel=btwBuitenBereik?`<p style="color:#888;font-size:11px;line-height:1.6;margin:16px 0 0;">${txt(lang,
+const geenBtwRegel=btwBuitenBereik?tmNote(txt(lang,
   "Niet belast met Nederlandse btw: de plaats van dienst ligt in het land van de afnemer, en dat valt buiten het btw-gebied van de Europese Unie. Eventuele lokale belasting komt voor rekening van de afnemer.",
   "Not subject to Dutch VAT: the place of supply is the customer's country, which falls outside the VAT territory of the European Union. Any local tax is payable by the customer.",
-  "No sujeto al IVA neerland\u00e9s: el lugar de prestaci\u00f3n es el pa\u00eds del cliente, que queda fuera del territorio del IVA de la Uni\u00f3n Europea. Cualquier impuesto local corre por cuenta del cliente.")}</p>`:"";
+  "No sujeto al IVA neerland\u00e9s: el lugar de prestaci\u00f3n es el pa\u00eds del cliente, que queda fuera del territorio del IVA de la Uni\u00f3n Europea. Cualquier impuesto local corre por cuenta del cliente.")):"";
 const invoiceNum=esc(b.invoice_number||"");const ownerEmail=plainText(b.owner_email);const businessName=esc(b.business_name||ownerEmail);
 const periodStart=b.period_start?fmtD(String(b.period_start).slice(0,10),lang):"";const credits=parseInt(b.credits_used||0,10);
 // period_end is het einde van de TOEGANG: betaalde periode + referral-dagen
@@ -1285,6 +1347,23 @@ const periodEnd=paidEndYmd?fmtD(paidEndYmd,lang):"";
 // Midden in een zin zonder hoofdletter ("tot maandag 1 februari 2027"); in het Engels blijft "Monday".
 const accessEndInZin=(()=>{const d=accessEndYmd?fmtD(accessEndYmd,lang):"";return lang==="en"?d:d.charAt(0).toLowerCase()+d.slice(1);})();
 const subj=`${txt(lang,"Factuur","Invoice","Factura")} ${invoiceNum} - Vellu`;
-await send(ownerEmail,plainText(subj),`${W}<div style="text-align:center;margin-bottom:32px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;">vellu</h1><div style="width:40px;height:1px;background:#c9a96e;margin:12px auto;"></div></div><h2 style="font-weight:400;font-size:22px;margin:0 0 4px;">${txt(lang,"Factuur","Invoice","Factura")}</h2><p style="color:#888;font-size:13px;margin:0 0 24px;">${invoiceNum}</p><div ${bS}><div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#999;margin-bottom:8px;">${txt(lang,"Van","From","De")}</div><div style="font-size:13px;font-weight:500;">${billerName}</div><div style="font-size:12px;color:#666;">KVK: ${billerKvk}</div><div style="font-size:12px;color:#666;">${billerCity}, ${txt(lang,"Nederland","Netherlands","Países Bajos")}</div><div style="font-size:12px;color:#666;">${billerEmail}</div></div><div ${bS}><div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#999;margin-bottom:8px;">${txt(lang,"Aan","To","Para")}</div><div style="font-size:13px;font-weight:500;">${businessName}</div><div style="font-size:12px;color:#666;">${ownerEmail}</div></div><div ${bS}><table ${tS}>${row(txt(lang,"Beschrijving","Description","Descripción"),`${esc(planName)} - ${intervalLabel}`)}${periodStart&&periodEnd?row(txt(lang,"Periode","Period","Período"),`${periodStart} - ${periodEnd}`):""}${btwBuitenBereik?"":`${row(txt(lang,"Subtotaal","Subtotal","Subtotal"),fP(exclVat))}${row(`${txt(lang,"BTW","VAT","IVA")} 21%`,fP(vatAmount))}`}${totRow(txt(lang,"Totaal","Total","Total"),fP(total))}</table></div>${credits>0?`<div style="background:#f0ede8;border-radius:10px;padding:12px 16px;font-size:12px;color:#666;margin-bottom:24px;">${txt(lang,`${credits} ${credits===1?"dag":"dagen"} gratis met je referral-tegoed: je toegang loopt door tot ${accessEndInZin}, zonder extra kosten.`,`${credits} free ${credits===1?"day":"days"} from your referral credit: your access continues until ${accessEndInZin} at no extra cost.`,`${credits} ${credits===1?"día":"días"} gratis con tu crédito de referidos: tu acceso continúa hasta el ${accessEndInZin} sin coste adicional.`)}</div>`:""}${geenBtwRegel}<p style="color:#888;font-size:11px;text-align:center;margin-top:24px;">${txt(lang,"Bedankt dat je Vellu gebruikt!","Thank you for using Vellu!","¡Gracias por usar Vellu!")}</p><p style="color:#aaa;font-size:10px;text-align:center;margin-top:6px;">${billerName} - KVK ${billerKvk} - ${billerCity}</p></div>`);}
+// NIEUWE OPMAAK (08-12-2026, Faisal: "do them all"): Team Vellu-opmaak zoals de
+// andere abonnementsmails. Alle factuurgegevens blijven staan: nummer, van (met
+// KVK, plaats, land, e-mail) en aan, beschrijving, periode, subtotaal, btw, totaal,
+// de tegoedregel, de regel over btw buiten de EU en de bedrijfsregel onderaan.
+const intervalCap=intervalLabel.charAt(0).toUpperCase()+intervalLabel.slice(1);
+const bedragen=(btwBuitenBereik?"":`${tmKV(txt(lang,"Subtotaal","Subtotal","Subtotal"),fP(exclVat))}${tmKV(`${txt(lang,"BTW","VAT","IVA")} 21%`,fP(vatAmount))}`)+tmKV(txt(lang,"Totaal","Total","Total"),fP(total),true);
+const rows=[
+  [tmIcon("tag"),tmLab(txt(lang,"Beschrijving","Description","Descripción"))+tmVal(esc(planName))+tmSub(intervalCap)],
+  periodStart&&periodEnd?[tmIcon("calendar"),tmLab(txt(lang,"Periode","Period","Período"))+tmVal(`${periodStart} - ${periodEnd}`)]:null,
+  [tmIcon("receipt"),tmLab(txt(lang,"Bedrag","Amount","Importe"))+bedragen],
+  credits>0?[tmIcon("clock"),tmLab(txt(lang,"Referral-tegoed","Referral credit","Crédito de referidos"))+tmVal(txt(lang,`${credits} ${credits===1?"dag":"dagen"} gratis`,`${credits} free ${credits===1?"day":"days"}`,`${credits} ${credits===1?"día":"días"} gratis`))+tmSub(txt(lang,`Je toegang loopt door tot ${accessEndInZin}, zonder extra kosten.`,`Your access continues until ${accessEndInZin} at no extra cost.`,`Tu acceso continúa hasta el ${accessEndInZin} sin coste adicional.`))]:null,
+].filter(Boolean);
+// Van en aan: regels zonder icoon. Een lang adres mag afbreken.
+const partijen=[
+  ["",tmLab(txt(lang,"Van","From","De"))+tmVal(billerName)+tmSub(`KVK: ${billerKvk}`)+tmSub(`${billerCity}, ${txt(lang,"Nederland","Netherlands","Países Bajos")}`)+tmSub(billerEmail)],
+  ["",tmLab(txt(lang,"Aan","To","Para"))+`<div style="word-break:break-word;overflow-wrap:anywhere;">${tmVal(businessName)}${tmSub(esc(ownerEmail))}</div>`],
+];
+await send(ownerEmail,plainText(subj),tmMail(`${planName}, ${intervalLabel}: ${fP(total)}`,`${tmHead("hreceipt",txt(lang,"Factuur","Invoice","Factura"),`${txt(lang,"Factuurnummer","Invoice number","Número de factura")} ${invoiceNum}`)}${tmCard(rows)}${tmCard(partijen)}${geenBtwRegel}${tmFoot(txt(lang,"Bedankt dat je Vellu gebruikt!","Thank you for using Vellu!","¡Gracias por usar Vellu!"))}${tmNote(`${billerName} - KVK ${billerKvk} - ${billerCity}`)}`));}
 return new Response(JSON.stringify({success:true}),{headers:{...headers,"Content-Type":"application/json"}});
 }catch(error){console.error("send-emails error:",error);return new Response(JSON.stringify({error:"email_send_failed"}),{status:500,headers:{...headers,"Content-Type":"application/json"}});}});
