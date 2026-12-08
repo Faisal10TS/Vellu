@@ -43,7 +43,20 @@
 //    verlengingsmail per ongeluk nog een jaar terwijl ze al verlengd heeft.
 //    Actief zonder einddatum (gratis toegang, demosalon): niets.
 //  - Anders (past_due, cancelled, proef voorbij zonder plan): betalen voor het
-//    plan en interval uit de link (waar de mail over ging).
+//    plan van het profiel (anders dat uit de link) en het interval uit de link
+//    (waar de mail over ging).
+//
+// Nooit twee betalingen tegelijk: zolang de vorige checkout via deze link nog
+// kan lukken (open, pending, authorized) krijgt de salon die checkout terug of
+// "even wachten", nooit een nieuwe. Weet Mollie even niet hoe die ervoor staat,
+// dan ook geen nieuwe. Een slot op de rij voorkomt dat twee tikken tegelijk
+// allebei een checkout maken.
+//
+// Terug van Mollie: de redirectUrl is /pay/<id van de link>, niet het token
+// (Mollie bewaart die URL en hij komt via het betaalobject in
+// payment_events.raw_payload). Met dat id kan de pagina alleen vragen hoe de
+// betaling ging ("status"). Het token zelf staat alleen in de mail en, tijdens
+// het betalen, in sessionStorage van dat ene tabblad.
 //
 // Auth: geen; het token is de toegang. verify_jwt = false (zie config.toml).
 
@@ -77,6 +90,8 @@ const MAX_PAYMENTS_PER_LINK = 5;
 // Slot tijdens het aanmaken van een checkout (Mollie-aanroepen stoppen na 15 s).
 const LOCK_MS = 40_000;
 const MOLLIE_TIMEOUT_MS = 15_000;
+// pay_links.id (gen_random_uuid): het terugkeer-id in de redirectUrl.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // ── AUTOPAY-DATUMREGELS, letterlijk uit create-subscription ──────────────
 const AMS = "Europe/Amsterdam";
@@ -236,7 +251,10 @@ function dueFor(p: Profile, link: LinkRow, now: number): Due | null {
     const expMs = p.plan_expires_at ? new Date(String(p.plan_expires_at)).getTime() : NaN;
     if (!Number.isFinite(expMs) || expMs - now > PAY_AHEAD_MAX_MS) return null;
   }
-  const plan = PLAN_PRICES[link.plan] ? link.plan : "starter";
+  // Plan zoals het NU op het profiel staat (koos ze na de mail in de app een
+  // ander plan, dan dat; de pagina toont het); interval uit de link (waar de
+  // mail over ging: de verlengingsmail is jaarlijks).
+  const plan = PLAN_PRICES[String(p.plan || "")] ? String(p.plan) : PLAN_PRICES[link.plan] ? link.plan : "starter";
   const interval = link.billing_interval === "yearly" ? "yearly" : "monthly";
   return { mode: "pay", plan, interval, amount: PLAN_PRICES[plan][interval] };
 }
@@ -263,51 +281,76 @@ serve(async (req) => {
   const now = Date.now();
   if (!rateLimit(clientIp(req), now)) return json(429, { error: "rate_limited" }, origin);
 
-  let body: { token?: unknown; action?: unknown; method?: unknown; returned?: unknown; lang?: unknown };
+  let body: { token?: unknown; rid?: unknown; action?: unknown; method?: unknown; returned?: unknown; lang?: unknown };
   try { body = await req.json(); } catch { return json(400, { error: "invalid_json" }, origin); }
-  const action = body?.action === "pay" ? "pay" : "check";
+  const action = body?.action === "pay" ? "pay" : body?.action === "status" ? "status" : "check";
   const token = String(body?.token || "");
   const returned = body?.returned === true;
   const closed = () => json(200, { state: "closed" }, origin);
-  if (!/^[0-9a-f]{64}$/.test(token)) return closed();
+  const kindOf = (p: MolliePayment | null) => String(p?.metadata?.kind || "") === "trial_autopay_mandate" ? "autopay" : "pay";
+  // Open = Mollie kan hem nog afronden (ook pending/authorized: dan is er geen
+  // checkout meer, maar de betaling kan nog lukken).
+  const stateOf = (p: MolliePayment) => p.status === "paid" ? "paid"
+    : (p.status === "open" || p.status === "pending" || p.status === "authorized") ? "open" : "failed";
+  const markUsed = async (id: string) => {
+    await supabase.from("pay_links").update({ used_at: new Date(now).toISOString() }).eq("id", id).is("used_at", null);
+  };
 
   try {
+    // ── action "status": terug van Mollie ─────────────────────────────────
+    // De redirectUrl naar Mollie bevat NIET het token (Mollie bewaart en toont
+    // die URL, en mollie-webhook en deze functie zetten het betaalobject in
+    // payment_events.raw_payload), maar het id van de link: /pay/<uuid>. Dat
+    // id kan alleen zeggen hoe de laatste betaling via die link ging: betaald,
+    // bezig of niet gelukt. Betalen kan er niet mee.
+    if (action === "status") {
+      const rid = String(body?.rid || "").toLowerCase();
+      if (!UUID_RE.test(rid)) return closed();
+      const { data: rData, error: rErr } = await supabase.from("pay_links").select(LINK_COLS).eq("id", rid).maybeSingle();
+      if (rErr) { console.error("pay-link: link lezen mislukt:", rErr.message); return json(500, { error: "db_error" }, origin); }
+      const rLink = rData as LinkRow | null;
+      if (!rLink?.mollie_payment_id) return closed();
+      const p = await molliePayment(rLink.mollie_payment_id);
+      // Mollie even niet bereikbaar: niet "niet gelukt" zeggen.
+      if (!p) return json(200, { state: "processing", kind: "pay" }, origin);
+      const st = stateOf(p);
+      if (st === "paid") { if (!rLink.used_at) await markUsed(rLink.id); return json(200, { state: "paid", kind: kindOf(p) }, origin); }
+      return json(200, { state: st === "open" ? "processing" : "failed", kind: kindOf(p) }, origin);
+    }
+
+    if (!/^[0-9a-f]{64}$/.test(token)) return closed();
     const hash = await sha256Hex(token);
     const { data: linkData, error: linkErr } = await supabase.from("pay_links").select(LINK_COLS).eq("token_hash", hash).maybeSingle();
-    const link = linkData as LinkRow | null;
+    let link = linkData as LinkRow | null;
     if (linkErr) { console.error("pay-link: link lezen mislukt:", linkErr.message); return json(500, { error: "db_error" }, origin); }
     if (!link) return closed();
 
-    // De laatste checkout via deze link. Betaald = de link is gebruikt.
-    let last: MolliePayment | null = null;
-    if (link.mollie_payment_id) {
-      last = await molliePayment(link.mollie_payment_id);
-      if (last?.status === "paid" && !link.used_at) {
-        await supabase.from("pay_links").update({ used_at: new Date(now).toISOString() }).eq("id", link.id).is("used_at", null);
-        link.used_at = new Date(now).toISOString();
-      }
-    }
-    const lastKind = String(last?.metadata?.kind || "");
-    const lastState = !last ? null : last.status === "paid" ? "paid"
-      : (last.status === "open" || last.status === "pending" || last.status === "authorized") ? "open" : "failed";
-
-    // Net terug van Mollie: zeg hoe het ging (ook als de link intussen
-    // verlopen of gebruikt is). Verder nooit.
-    if (returned && action === "check") {
-      if (lastState === "paid") return json(200, { state: "paid", kind: lastKind === "trial_autopay_mandate" ? "autopay" : "pay" }, origin);
-      if (lastState === "open") return json(200, { state: "processing", kind: lastKind === "trial_autopay_mandate" ? "autopay" : "pay" }, origin);
-    }
-    if (link.used_at) return closed();
-    if (new Date(link.expires_at).getTime() <= now) return closed();
-
-    const { data: profileData, error: pErr } = await supabase.from("profiles").select(PROFILE_COLS).eq("id", link.owner_id).maybeSingle();
-    const profile = profileData as Profile | null;
-    if (pErr) { console.error("pay-link: profiel lezen mislukt:", pErr.message); return json(500, { error: "db_error" }, origin); }
-    if (!profile) return closed();
-    const due = dueFor(profile, link, now);
-    if (!due) return closed();
-
     if (action === "check") {
+      // De laatste checkout via deze link. Betaald = de link is gebruikt.
+      let last: MolliePayment | null = null;
+      if (link.mollie_payment_id) {
+        last = await molliePayment(link.mollie_payment_id);
+        if (last?.status === "paid" && !link.used_at) { await markUsed(link.id); link.used_at = new Date(now).toISOString(); }
+      }
+      // Er is een betaling, maar Mollie zegt even niets: niet doen alsof er
+      // nooit betaald is (de knop zou dan een tweede checkout maken).
+      const lookupFailed = !!link.mollie_payment_id && !last;
+      const lastState = last ? stateOf(last) : null;
+
+      // Net terug van Mollie: zeg hoe het ging (ook als de link intussen
+      // verlopen of gebruikt is). Verder nooit.
+      if (returned) {
+        if (lastState === "paid") return json(200, { state: "paid", kind: kindOf(last) }, origin);
+        if (lastState === "open" || lookupFailed) return json(200, { state: "processing", kind: kindOf(last) }, origin);
+      }
+      if (link.used_at) return closed();
+      if (new Date(link.expires_at).getTime() <= now) return closed();
+      const { data: profileData, error: pErr } = await supabase.from("profiles").select(PROFILE_COLS).eq("id", link.owner_id).maybeSingle();
+      const profile = profileData as Profile | null;
+      if (pErr) { console.error("pay-link: profiel lezen mislukt:", pErr.message); return json(500, { error: "db_error" }, origin); }
+      if (!profile) return closed();
+      const due = dueFor(profile, link, now);
+      if (!due) return closed();
       if (!link.opened_at) await supabase.from("pay_links").update({ opened_at: new Date(now).toISOString() }).eq("id", link.id).is("opened_at", null);
       return json(200, due.mode === "autopay"
         ? { state: "ready", mode: "autopay", plan: due.plan, interval: "monthly", amount: due.amount, first_charge_date: due.firstChargeDate, methods: due.methods, last: returned ? lastState : null }
@@ -316,33 +359,62 @@ serve(async (req) => {
     }
 
     // ── action "pay" ─────────────────────────────────────────────────────
-    let method = "";
-    if (due.mode === "autopay") {
-      method = String(body?.method || "");
-      if (!due.methods.includes(method)) return json(400, { error: "invalid_method" }, origin);
-    }
-    const kind = expectedKind(due);
-    const amount = expectedAmount(due, method);
+    if (link.used_at || new Date(link.expires_at).getTime() <= now) return closed();
 
-    // Kort slot op deze link: twee tikken tegelijk maken niet twee checkouts.
+    // Kort slot op deze link: twee tikken (of twee tabbladen) tegelijk maken
+    // niet twee checkouts. Het UPDATE ... RETURNING geeft de rij zoals hij NU
+    // is; alles hieronder beslist op die verse rij, niet op wat we vóór het
+    // slot lazen (een andere aanvraag kan net een betaling hebben gemaakt).
     const nowIso = new Date(now).toISOString();
+    const lockUntil = new Date(now + LOCK_MS).toISOString();
     const { data: locked, error: lockErr } = await supabase.from("pay_links")
-      .update({ locked_until: new Date(now + LOCK_MS).toISOString() })
+      .update({ locked_until: lockUntil })
       .eq("id", link.id)
       .or(`locked_until.is.null,locked_until.lt."${nowIso}"`)
-      .select("id");
+      .select(LINK_COLS);
     if (lockErr) { console.error("pay-link: slot mislukt:", lockErr.message); return json(500, { error: "db_error" }, origin); }
     if (!locked?.length) return json(200, { state: "busy" }, origin);
+    link = locked[0] as LinkRow;
 
     try {
-      // Staat de vorige checkout via deze link nog open voor precies dit
-      // bedrag (en deze methode), dan die gebruiken: geen tweede betaling.
-      const lastMethod = String(last?.metadata?.method || "");
-      const reuse = last && lastState === "open" && lastKind === kind
-        && String(last.amount?.value || "") === amount.toFixed(2)
-        && (due.mode !== "autopay" || lastMethod === method)
-        && last._links?.checkout?.href;
-      if (reuse) return json(200, { state: "checkout", checkout_url: last!._links!.checkout!.href }, origin);
+      if (link.used_at || new Date(link.expires_at).getTime() <= now) return closed();
+
+      let last: MolliePayment | null = null;
+      if (link.mollie_payment_id) {
+        last = await molliePayment(link.mollie_payment_id);
+        // Niet weten hoe de vorige betaling ervoor staat = geen nieuwe maken.
+        if (!last) return json(503, { error: "mollie_unavailable" }, origin);
+        if (last.status === "paid") { await markUsed(link.id); return closed(); }
+      }
+
+      const { data: profileData, error: pErr } = await supabase.from("profiles").select(PROFILE_COLS).eq("id", link.owner_id).maybeSingle();
+      const profile = profileData as Profile | null;
+      if (pErr) { console.error("pay-link: profiel lezen mislukt:", pErr.message); return json(500, { error: "db_error" }, origin); }
+      if (!profile) return closed();
+      const due = dueFor(profile, link, now);
+      if (!due) return closed();
+
+      let method = "";
+      if (due.mode === "autopay") {
+        method = String(body?.method || "");
+        if (!due.methods.includes(method)) return json(400, { error: "invalid_method" }, origin);
+      }
+      const kind = expectedKind(due);
+      const amount = expectedAmount(due, method);
+
+      // Kan de vorige betaling via deze link nog lukken, dan NOOIT een tweede:
+      //  - nog open met een checkout voor precies dit bedrag (en deze methode):
+      //    die checkout opnieuw openen;
+      //  - anders (pending/authorized, bijv. een kaart of overschrijving die nog
+      //    verwerkt wordt, of open voor een andere methode): wachten.
+      if (last && stateOf(last) === "open") {
+        const href = last.status === "open" ? last._links?.checkout?.href : "";
+        const same = String(last.metadata?.kind || "") === kind
+          && String(last.amount?.value || "") === amount.toFixed(2)
+          && (due.mode !== "autopay" || String(last.metadata?.method || "") === method);
+        if (href && same) return json(200, { state: "checkout", checkout_url: href, return_id: link.id }, origin);
+        return json(200, { state: "processing", kind: kindOf(last) }, origin);
+      }
 
       if ((link.payments_created || 0) >= MAX_PAYMENTS_PER_LINK) return json(200, { state: "limit" }, origin);
 
@@ -368,10 +440,11 @@ serve(async (req) => {
         if (again?.mollie_customer_id) customerId = String(again.mollie_customer_id);
       }
 
-      // Terug van Mollie naar dezelfde pagina (die laat zien hoe het ging).
+      // Terug van Mollie naar /pay/<link-id> (NIET het token, zie "status").
+      // De pagina zoekt het token dan in sessionStorage van hetzelfde tabblad.
       const lang = ["nl", "en", "es"].includes(String(body?.lang)) ? String(body?.lang) : "";
       const pageOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "https://www.vellu.cc";
-      const redirectUrl = `${pageOrigin}/pay/${token}?r=1${lang ? `&l=${lang}` : ""}`;
+      const redirectUrl = `${pageOrigin}/pay/${link.id}${lang ? `?l=${lang}` : ""}`;
       const webhookUrl = `${SUPABASE_URL}/functions/v1/mollie-webhook`;
       const planLabel = due.plan === "professional" ? "Professional" : "Starter";
 
@@ -431,9 +504,11 @@ serve(async (req) => {
         raw_payload: payment as unknown as Record<string, unknown>,
       });
       if (!checkoutUrl) return json(502, { error: "mollie_no_checkout" }, origin);
-      return json(200, { state: "checkout", checkout_url: checkoutUrl }, origin);
+      return json(200, { state: "checkout", checkout_url: checkoutUrl, return_id: link.id }, origin);
     } finally {
-      await supabase.from("pay_links").update({ locked_until: null }).eq("id", link.id);
+      // Alleen ons eigen slot vrijgeven (liep dit langer dan LOCK_MS, dan kan
+      // een andere aanvraag het intussen hebben).
+      await supabase.from("pay_links").update({ locked_until: null }).eq("id", link.id).eq("locked_until", lockUntil);
     }
   } catch (e) {
     console.error("pay-link: fout:", e instanceof Error ? e.message : String(e));

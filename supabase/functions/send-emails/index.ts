@@ -1162,7 +1162,11 @@ const openTot=!expOpen?""
 const bank=String(b.bank_reason_code||"").toUpperCase();
 const rc0=String(b.reason_code||"");
 const rc=bank==="AM04"?"insufficient_funds_bank":bank?"direct_debit":rc0==="card_expired"?"expired_card":rc0;
-const maandTip=jaar&&!expOpen&&!trialDate?txt(oLang," Of kies het maandabonnement, dat is een veel kleiner bedrag."," Or choose the monthly plan, which is a much smaller amount."," O elige el plan mensual, que es un importe mucho menor."):"";
+// Met betaallink betaalt de knop meteen het jaarbedrag; het maandplan kiest ze
+// dan zelf in haar dashboard.
+const maandTip=!(jaar&&!expOpen&&!trialDate)?""
+  :payUrl?txt(oLang," Liever het maandabonnement, een veel kleiner bedrag? Dat kies je in je dashboard."," Prefer the monthly plan, a much smaller amount? You can choose it in your dashboard."," ¿Prefieres el plan mensual, un importe mucho menor? Puedes elegirlo en tu panel.")
+  :txt(oLang," Of kies het maandabonnement, dat is een veel kleiner bedrag."," Or choose the monthly plan, which is a much smaller amount."," O elige el plan mensual, que es un importe mucho menor.");
 const geweigerd=[txt(oLang,"Je bank heeft de betaling geweigerd.","Your bank declined the payment.","Tu banco rechazó el pago."),
   txt(oLang,"Dat gebeurt vaak bij een limiet voor online of buitenlandse betalingen. Bel je bank, of betaal met een andere kaart.","This often happens with a limit on online or foreign payments. Call your bank, or pay with a different card.","Suele ocurrir por un límite en pagos en línea o extranjeros. Llama a tu banco o paga con otra tarjeta.")+maandTip];
 const nietBevestigd=[txt(oLang,"De betaling is niet bevestigd bij je bank.","The payment was not confirmed with your bank.","El pago no se confirmó con tu banco."),

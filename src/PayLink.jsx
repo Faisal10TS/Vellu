@@ -9,7 +9,13 @@
 // openen links in mails vooraf, en een checkout die niemand afmaakt verloopt en
 // geeft weer een mail "je betaling is niet gelukt".
 //
-// Mollie stuurt terug naar deze pagina met ?r=1: dan zeggen we hoe het ging.
+// Mollie stuurt terug naar /pay/<id van de link> (een uuid), NIET naar het
+// token: Mollie bewaart die URL. Vlak voor het doorsturen zetten we het token in
+// sessionStorage van dit tabblad; komt de salon in hetzelfde tabblad terug, dan
+// werkt alles zoals met het token (opnieuw proberen na een mislukte betaling).
+// Komt ze in een andere browser terug (bijv. vanuit de bank-app), dan kan de
+// pagina met het id alleen zeggen hoe het ging; opnieuw proberen gaat dan via
+// de knop in de mail.
 // Een ongeldige, verlopen of gebruikte link, of een account waar niets meer te
 // betalen is, gaat door naar /owner (de server zegt dan alleen "closed").
 // Geen login, geen salonnaam of e-mailadres op deze pagina.
@@ -55,6 +61,8 @@ const TXT = {
     errTitle: "Dat lukte niet",
     errText: "De betaalpagina kon niet starten. Probeer het zo nog eens.",
     retry: "Opnieuw proberen",
+    failedTitle: "De betaling is niet gelukt",
+    failedText: "Er is niets afgeschreven. Tik nog eens op de knop in de mail van Vellu om het opnieuw te proberen, of betaal in je dashboard.",
     help: "Vragen? Antwoord op de mail van Vellu of mail mirahventures@vellu.cc.",
   },
   en: {
@@ -91,6 +99,8 @@ const TXT = {
     errTitle: "That didn't work",
     errText: "The payment page could not start. Please try again in a moment.",
     retry: "Try again",
+    failedTitle: "The payment did not go through",
+    failedText: "Nothing was charged. Tap the button in the email from Vellu again to try once more, or pay in your dashboard.",
     help: "Questions? Reply to the email from Vellu or write to mirahventures@vellu.cc.",
   },
   es: {
@@ -127,6 +137,8 @@ const TXT = {
     errTitle: "No funcionó",
     errText: "No se pudo abrir la página de pago. Inténtalo de nuevo en un momento.",
     retry: "Intentar de nuevo",
+    failedTitle: "El pago no se completó",
+    failedText: "No se cobró nada. Vuelve a pulsar el botón del correo de Vellu para intentarlo de nuevo, o paga en tu panel.",
     help: "¿Preguntas? Responde al correo de Vellu o escribe a mirahventures@vellu.cc.",
   },
 };
@@ -139,6 +151,12 @@ const fmtDay = (ymd, lang) => {
   try { return new Date(`${ymd}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); }
   catch { return String(ymd || ""); }
 };
+// Terugkeer-id van Mollie (pay_links.id) en de plek van het token in dit tabblad.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const storeKey = (rid) => `vellu_pay_${rid}`;
+const readStored = (rid) => {
+  try { const t = sessionStorage.getItem(storeKey(rid)) || ""; return /^[0-9a-f]{64}$/.test(t) ? t : ""; } catch { return ""; }
+};
 function langFrom(param) {
   if (["nl", "en", "es"].includes(param)) return param;
   const nav = String((typeof navigator !== "undefined" && navigator.language) || "").toLowerCase();
@@ -146,14 +164,18 @@ function langFrom(param) {
 }
 
 export default function PayLinkPage() {
-  const { token } = useParams();
+  const { token: param } = useParams();
   const [params] = useSearchParams();
   const lang = langFrom(params.get("l"));
-  const returned = params.get("r") === "1";
+  const p = String(param || "").toLowerCase();
+  // /pay/<uuid> = terug van Mollie; anders is het pad het token uit de mail.
+  const rid = UUID_RE.test(p) ? p : "";
+  const returned = !!rid;
+  const [token] = useState(() => (rid ? readStored(rid) : p));
   const T = TXT[lang];
   const c = AT_COLORS;
   const R = AT_RADIUS;
-  // view: loading | ready | paid | processing | limit | error
+  // view: loading | ready | paid | processing | failed | limit | error
   const [view, setView] = useState("loading");
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -182,25 +204,42 @@ export default function PayLinkPage() {
   const check = useCallback(async (asReturn) => {
     setView("loading");
     try {
-      const d = await call({ action: "check", returned: !!asReturn });
-      if (d.state === "paid") { setInfo(d); setView("paid"); return; }
+      // Terug in een ander tabblad of andere browser: geen token, alleen de stand.
+      const d = rid && !token
+        ? await call({ action: "status", rid })
+        : await call({ action: "check", returned: !!asReturn });
+      if (d.state === "paid") { if (rid) { try { sessionStorage.removeItem(storeKey(rid)); } catch { /* niets */ } } setInfo(d); setView("paid"); return; }
       if (d.state === "processing") { setInfo(d); setView("processing"); return; }
+      if (d.state === "failed") { setInfo(d); setView("failed"); return; }
       if (d.state === "ready") { setInfo(d); setLastFailed(d.last === "failed"); setView("ready"); return; }
       toOwner();
     } catch {
       setView("error");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, lang]);
+  }, [token, rid, lang]);
 
   useEffect(() => { check(returned); }, [check, returned]);
+
+  // Terug van Mollie met de Terug-knop: de browser kan de pagina uit zijn
+  // geheugen (bfcache) halen, mét de bezig-stand. Knoppen weer vrijgeven.
+  useEffect(() => {
+    const onShow = (e) => { if (e.persisted) { setBusy(false); busyTries.current = 0; } };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   const pay = async (method) => {
     if (busy) return;
     setBusy(true);
     try {
       const d = await call({ action: "pay", ...(method ? { method } : {}) });
+      if (d.state !== "busy") busyTries.current = 0;
       if (d.state === "checkout" && d.checkout_url) {
+        // Mollie stuurt terug naar /pay/<return_id>; het token bewaren we in
+        // dit tabblad, niet in de URL.
+        const back = String(d.return_id || "").toLowerCase();
+        if (UUID_RE.test(back)) { try { sessionStorage.setItem(storeKey(back), token); } catch { /* privé-modus: dan alleen de stand */ } }
         // Bezig-stand laten staan: de pagina gaat naar Mollie.
         window.location.assign(d.checkout_url);
         return;
@@ -211,6 +250,8 @@ export default function PayLinkPage() {
         return;
       }
       if (d.state === "paid") { setInfo(d); setView("paid"); setBusy(false); return; }
+      // De vorige betaling kan nog lukken: geen tweede, eerst afwachten.
+      if (d.state === "processing") { setInfo(d); setView("processing"); setBusy(false); return; }
       if (d.state === "limit") { setView("limit"); setBusy(false); return; }
       if (d.state === "closed") { toOwner(); return; }
       setView("error"); setBusy(false);
@@ -291,8 +332,17 @@ export default function PayLinkPage() {
         <button type="button" data-pay-recheck className="btn-primary" onClick={() => check(true)} style={primary}>{T.checkAgain}</button>
         {/* Gewone betaling: pay-link geeft dezelfde open checkout terug. Bij
             automatisch betalen hoort er een methode bij, dus eerst de keuze. */}
-        <button type="button" data-pay-reopen className="btn-ghost" onClick={() => (info?.kind === "autopay" ? check(false) : pay())} disabled={busy} style={primary}>{busy ? T.busy : T.openCheckout}</button>
+        {token && <button type="button" data-pay-reopen className="btn-ghost" onClick={() => (info?.kind === "autopay" ? check(false) : pay())} disabled={busy} style={primary}>{busy ? T.busy : T.openCheckout}</button>}
         <a href={OWNER_URL} style={{ fontSize: 12.5, color: c.textSub }}>{T.toDashboard}</a>
+      </div>
+    );
+  } else if (view === "failed") {
+    // Alleen zonder token (terug in een andere browser): opnieuw via de mail.
+    content = (
+      <div data-pay-failed style={{ textAlign: "center", padding: "4px 0" }}>
+        <h1 style={h1}>{T.failedTitle}</h1>
+        <p style={pText}>{T.failedText}</p>
+        <a href={OWNER_URL} className="btn-primary" style={{ ...ghostLink, padding: "13px 24px" }}>{T.toDashboard}</a>
       </div>
     );
   } else if (view === "limit") {
