@@ -47,11 +47,13 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = ENV.SUPABASE_SERVICE_ROLE_KEY;
 process.env.CRON_SECRET = ENV.CRON_SECRET;
 
 // ── Nep-fetch ───────────────────────────────────────────────────────────
-let calls;          // per test: { mollie: [], resend: [], fns: [] }
+let calls;          // per test: { mollie: [], resend: [], fns: [], payLinks: [] }
 let mollie;         // per test: { payments: {}, subs: {}, override: null, seq }
+let payLinkFail;    // per test: send-emails kan de betaallink niet opslaan (terugval)
 function resetNet() {
-  calls = { mollie: [], resend: [], fns: [] };
+  calls = { mollie: [], resend: [], fns: [], payLinks: [] };
   mollie = { payments: {}, subs: {}, override: null, seq: 1 };
+  payLinkFail = false;
 }
 const json = (status, body) => new Response(body === undefined || status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -108,6 +110,12 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.startsWith(`${ENV.SUPABASE_URL}/functions/v1/`)) {
     calls.fns.push({ fn: u.split("/functions/v1/")[1], body });
     return json(200, { success: true });
+  }
+  // send-emails slaat de betaallink (08-12-2026) via REST op en ruimt oude op.
+  if (u.startsWith(`${ENV.SUPABASE_URL}/rest/v1/pay_links`)) {
+    calls.payLinks.push({ method, url: u, body });
+    if (method === "POST") return payLinkFail ? json(500, { message: "nep-fout" }) : new Response(null, { status: 201 });
+    if (method === "DELETE") return new Response(null, { status: 204 });
   }
   throw new Error("onverwachte fetch: " + method + " " + u);
 };
@@ -193,6 +201,20 @@ async function email(type, booking) {
   const res = await H.emails(new Request(`${ENV.SUPABASE_URL}/functions/v1/send-emails`, { method: "POST", headers: { "content-type": "application/json", "x-internal-secret": ENV.SUPABASE_SERVICE_ROLE_KEY }, body: JSON.stringify({ type, booking }) }));
   return { status: res.status, body: await res.json() };
 }
+// Vaste klok (Date-subklasse) voor tests met vaste datums: bookingBase gaat uit
+// van een proef tot 23-10-2026, dus "nu" moet daarvoor liggen. Zonder klok
+// faalden E1 en E3 vanzelf zodra die datum voorbij was.
+async function atTime(isoStr, fn) {
+  const RealDate = Date;
+  const fixed = RealDate.parse(isoStr);
+  class FakeDate extends RealDate {
+    constructor(...a) { if (a.length === 0) super(fixed); else super(...a); }
+    static now() { return fixed; }
+  }
+  globalThis.Date = FakeDate;
+  try { return await fn(); } finally { globalThis.Date = RealDate; }
+}
+const PAY_LINK_RE = /https:\/\/www\.vellu\.cc\/pay\/[0-9a-f]{64}\?l=(nl|en|es)/;
 const mcalls = (method, re) => calls.mollie.filter((c) => c.method === method && re.test(c.path));
 const fnMails = (type) => calls.fns.filter((c) => c.fn === "send-emails" && c.body?.type === type);
 const pushes = () => calls.fns.filter((c) => c.fn === "send-push-notification");
@@ -512,6 +534,41 @@ t("W11c regressie: mislukte verlenging van een actieve salon zet alleen past_due
   const pf = fnMails("payment_failed");
   assert.equal(pf.length, 1);
   assert.equal(pf[0].body.booking.after_trial, undefined);
+});
+
+t("W15 betaallink: afgebroken of verlopen checkout geeft geen salonmail, wel een seintje; weigering wel", async () => {
+  seedProfile({ subscription_status: "past_due", plan_expires_at: iso(Date.now() - 5 * DAY), trial_ends_at: iso(Date.now() - 5 * DAY) });
+  const viaLink = (over = {}) => ({ owner_id: OWNER(), plan: "starter", billing_interval: "monthly", kind: "subscription_first_payment", via: "pay_link", ...over });
+  const firstPay = (id, status, over = {}) => ({
+    id, status, amount: { value: "19.00", currency: "EUR" }, sequenceType: "first", customerId: "cst_1", method: "ideal",
+    description: "Vellu Starter (monthly) — first payment", createdAt: inDays(0), metadata: viaLink(), ...over,
+  });
+  for (const [id, status] of [["tr_pl1", "canceled"], ["tr_pl2", "expired"]]) {
+    mollie.payments[id] = firstPay(id, status);
+    const r = await hook(id);
+    assert.equal(r.status, 200, r.text);
+  }
+  assert.equal(fnMails("payment_failed").length, 0, "geen salonmail bij afbreken/verlopen via de betaallink");
+  const alerts = () => calls.resend.filter((m) => /^Betaling mislukt/.test(m.subject || ""));
+  assert.equal(alerts().length, 2, "wel twee seintjes");
+  assert.ok(alerts().every((m) => m.html.includes("betaallink") && m.html.includes("GEEN nieuwe mail")));
+  // Echte weigering: wel een mail, die zegt waarom.
+  mollie.payments.tr_pl3 = firstPay("tr_pl3", "failed", { method: "creditcard", details: { failureReason: "card_declined" } });
+  await hook("tr_pl3");
+  assert.equal(fnMails("payment_failed").length, 1);
+  assert.equal(fnMails("payment_failed")[0].body.booking.reason_code, "card_declined");
+  // Verlopen bankoverschrijving (jaarbetaling): wel een mail.
+  mollie.payments.tr_pl4 = firstPay("tr_pl4", "expired", { sequenceType: "oneoff", method: "banktransfer", amount: { value: "190.00", currency: "EUR" }, metadata: viaLink({ billing_interval: "yearly", kind: "yearly_oneoff" }) });
+  await hook("tr_pl4");
+  assert.equal(fnMails("payment_failed").length, 2);
+  // Afgebroken jaarbetaling via de link (oneoff-tak): geen mail.
+  mollie.payments.tr_pl5 = firstPay("tr_pl5", "canceled", { sequenceType: "oneoff", method: "creditcard", amount: { value: "190.00", currency: "EUR" }, metadata: viaLink({ billing_interval: "yearly", kind: "yearly_oneoff" }) });
+  await hook("tr_pl5");
+  assert.equal(fnMails("payment_failed").length, 2);
+  // Gewone checkout uit de app (zonder via) die verloopt: ongewijzigd een mail.
+  mollie.payments.tr_pl6 = firstPay("tr_pl6", "expired", { metadata: viaLink({ via: undefined }) });
+  await hook("tr_pl6");
+  assert.equal(fnMails("payment_failed").length, 3);
 });
 
 // create-subscription ────────────────────────────────────────────────────
@@ -834,7 +891,7 @@ function checkMail(m) {
   assert.ok(!/€\s?\d+\.\d{2}\b/.test(m.html), "bedrag met punt als decimaalteken");
 }
 
-t("E1 trial_autopay_on creditcard (NL) en iDEAL (EN)", async () => {
+t("E1 trial_autopay_on creditcard (NL) en iDEAL (EN)", () => atTime("2026-10-10T12:00:00Z", async () => {
   let r = await email("trial_autopay_on", { ...bookingBase(), amount_now: 0, credit_days: 14 });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   let m = calls.resend[0];
@@ -865,7 +922,9 @@ t("E1 trial_autopay_on creditcard (NL) en iDEAL (EN)", async () => {
   checkMail(m);
   assert.ok(m.html.includes("kan automatisch betalen niet meer uit"));
   assert.ok(!m.html.includes("Bedenk je je?"));
-});
+  // trial_autopay_on krijgt geen betaallink.
+  assert.equal(calls.payLinks.length, 0);
+}));
 
 t("E2 trial_autopay_ending (morgen en over 3 dagen, ES) en trial_autopay_today", async () => {
   await email("trial_autopay_ending", { ...bookingBase(), days_left: 1 });
@@ -890,34 +949,57 @@ t("E2 trial_autopay_ending (morgen en over 3 dagen, ES) en trial_autopay_today",
 });
 
 t("E5 trial_ending (zonder automatisch betalen): geen 'kies vóór die tijd een plan' meer", async () => {
+  // Met betaallink (08-12-2026): de knop zet automatisch betalen meteen aan.
   await email("trial_ending", { ...bookingBase(), days_left: 3 });
-  const m = calls.resend[0];
+  let m = calls.resend[0];
   checkMail(m);
   assert.ok(!m.html.includes("Kies vóór die tijd een plan"));
-  assert.ok(m.html.includes("Zet dan automatisch betalen aan"));
+  assert.ok(m.html.includes("Zet dan automatisch betalen aan met de knop hieronder"));
+  assert.ok(m.html.includes("Automatisch betalen aanzetten"));
+  assert.ok(PAY_LINK_RE.test(m.html), "betaallink in de mail");
+  assert.ok(m.html.includes("Deze knop werkt 7 dagen"));
+  const ins = calls.payLinks.find((c) => c.method === "POST");
+  assert.ok(ins && ins.body.purpose === "trial_ending" && ins.body.owner_id === OWNER() && /^[0-9a-f]{64}$/.test(ins.body.token_hash));
+  // Opslaan mislukt: de mail gaat gewoon, met de oude knop.
+  payLinkFail = true;
+  await email("trial_ending", { ...bookingBase(), days_left: 3 });
+  m = calls.resend[1];
+  checkMail(m);
+  assert.ok(m.html.includes("Zet dan automatisch betalen aan onder"));
   assert.ok(m.html.includes("Bekijk opties"));
   assert.ok(m.html.includes("https://vellu.cc/owner?tab=billing"));
+  assert.ok(!m.html.includes("/pay/"));
 });
 
-t("E3 payment_failed met after_trial, en zonder (ongewijzigd)", async () => {
+t("E3 payment_failed na de proef en gewoon, met en zonder betaallink", () => atTime("2026-10-10T12:00:00Z", async () => {
   const b = { ...bookingBase(), billing_interval: "monthly", amount: 19, reason_code: "insufficient_funds", reason_message: "" };
   await email("payment_failed", { ...b, after_trial: true });
   let m = calls.resend[0];
   checkMail(m);
   assert.ok(m.subject.startsWith("Je betaling is niet gelukt"));
-  assert.ok(m.html.includes("De eerste afschrijving na je proef is niet gelukt"));
-  assert.ok(m.html.includes("Automatisch betalen staat daarom uit."));
-  assert.ok(m.html.includes("Plan kiezen"));
-  assert.ok(m.html.includes("Er is niets van je rekening afgeschreven."));
+  assert.ok(m.html.includes("Je eerste betaling is niet gelukt"));
+  assert.ok(m.html.includes("Automatisch betalen staat uit"));
+  assert.ok(m.html.includes("Er is niets afgeschreven."));
+  // Met betaallink betaalt de knop meteen.
+  assert.ok(m.html.includes("Nu betalen"));
+  assert.ok(PAY_LINK_RE.test(m.html), "betaallink in de mail");
   // Proef (op papier) nog niet voorbij: geen tegenstrijdige "je kunt Vellu gewoon blijven gebruiken".
-  assert.ok(!m.html.includes("Je proefperiode loopt nog tot"));
+  assert.ok(!m.html.includes("Je proef loopt nog tot"));
   assert.ok(m.html.includes("Je dashboard blijft open tot het einde van je proef"));
   await email("payment_failed", b);
   m = calls.resend[1];
-  assert.ok(m.html.includes("De betaling is niet gelukt"));
+  assert.ok(m.html.includes("Je betaling is niet gelukt"));
   assert.ok(m.html.includes("Opnieuw proberen"));
-  assert.ok(!m.html.includes("Automatisch betalen staat daarom uit."));
-});
+  assert.ok(!m.html.includes("Automatisch betalen staat uit"));
+  assert.ok(PAY_LINK_RE.test(m.html));
+  // Betaallink niet op te slaan: oude knoppen, geen /pay/.
+  payLinkFail = true;
+  await email("payment_failed", { ...b, after_trial: true });
+  m = calls.resend[2];
+  assert.ok(m.html.includes("Plan kiezen"));
+  assert.ok(m.html.includes("https://www.vellu.cc/owner?tab=billing"));
+  assert.ok(!m.html.includes("/pay/"));
+}));
 
 t("E4 nieuwe types zijn niet vanuit de browser te versturen", async () => {
   // Met een gebruikerslogin (geen x-internal-secret) controleert send-emails het

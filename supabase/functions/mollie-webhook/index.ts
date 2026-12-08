@@ -305,8 +305,19 @@ async function notifyPaymentFailed(
   // (zie checkoutSuperseded): geen mail "niet gelukt" naar de salon, wel het
   // seintje hieronder.
   const superseded = extra?.superseded === true;
+  // Betaallink (vellu.cc/pay, 08-12-2026): een checkout die de salon afbrak of
+  // liet verlopen. Ze heeft de mail met de link al (die werkt tot hij verloopt)
+  // en ziet bij terugkomst op de pagina wat er gebeurde. Een nieuwe mail "niet
+  // gelukt" (met weer een link) zou bij elke afgebroken poging een extra mail
+  // geven, en via een doorgestuurde link door een ander te veroorzaken zijn.
+  // Wel een mail bij een echte weigering (failed: de mail zegt waarom) en bij
+  // een verlopen bankoverschrijving (de link is dan meestal ook verlopen).
+  const viaPayLink = String(payment.metadata?.via || "") === "pay_link";
+  const payMethod = String((payment as unknown as { method?: string }).method || "");
+  const payLinkAbandoned = viaPayLink
+    && (payment.status === "canceled" || (payment.status === "expired" && payMethod !== "banktransfer"));
 
-  if (!superseded) try {
+  if (!superseded && !payLinkAbandoned) try {
     await fetch(`${SUPABASE_URL}/functions/v1/send-emails`, {
       method: "POST",
       headers: { "x-internal-secret": SUPABASE_SERVICE_KEY, "Content-Type": "application/json" },
@@ -354,6 +365,8 @@ async function notifyPaymentFailed(
         det.cardIssuer ? `Kaart: ${det.cardLabel || "?"} van ${det.cardIssuer} (${det.cardIssuerCountry || "?"})` : "",
         `Mollie: ${payment.id}`,
         superseded ? "Oudere checkout: de salon had daarna al betaald, dus ze kreeg hier GEEN mail over." : "",
+        viaPayLink ? "Gestart via de betaallink in een mail (vellu.cc/pay)." : "",
+        !superseded && payLinkAbandoned ? "Afgebroken of verlopen: de salon kreeg hier GEEN nieuwe mail over; de link in haar eerdere mail werkt nog tot hij verloopt." : "",
       ].filter(Boolean).join("<br/>");
       await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -364,7 +377,7 @@ async function notifyPaymentFailed(
           subject: `Betaling mislukt: ${p.business_name || ownerId}`,
           html: `<div style="font-family:Arial,sans-serif;max-width:640px;">
             <h2 style="margin:0 0 12px;">Een salon kon niet betalen</h2>
-            <p style="color:#666;margin:0 0 16px;">${superseded ? "De salon heeft al betaald; dit was een oudere checkout. Geen actie nodig." : "De salon heeft hier zelf een mail over gekregen met wat te doen."}</p>
+            <p style="color:#666;margin:0 0 16px;">${superseded ? "De salon heeft al betaald; dit was een oudere checkout. Geen actie nodig." : payLinkAbandoned ? "De salon brak een checkout via de betaallink af (of liet hem verlopen). Ze kreeg geen nieuwe mail; haar betaallink werkt nog." : "De salon heeft hier zelf een mail over gekregen met wat te doen."}</p>
             <p style="font-size:13px;line-height:1.7;">${detail}</p></div>`,
         }),
       });
