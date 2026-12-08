@@ -186,6 +186,8 @@ const EMAIL_KIND_LABEL = {
   renewal: "Yearly plan: renew now",
 };
 const emailKindLabel = (k) => EMAIL_KIND_LABEL[k] || k;
+// Lijsten op de Revenue-tab (Payments, Pay links): eerst 15 regels, Show more geeft er 15 bij.
+const ROWS_STEP = 15;
 // Betaallinks (admin_pay_links): mail waar de link in stond → tekst.
 const PAY_LINK_LABEL = {
   payment_failed: "Payment failed",
@@ -337,11 +339,11 @@ export default function AdminDashboard({ onLogout }) {
   const [payEvents, setPayEvents] = useState([]);
   const [lifeEmails, setLifeEmails] = useState([]);
   const [payFilter, setPayFilter] = useState("all"); // all | problems
-  const [payShown, setPayShown] = useState(25);
+  const [payShown, setPayShown] = useState(ROWS_STEP);
   // Betaallinks uit de betaalmails (08-12-2026, admin_pay_links): per link de
   // salon, de mail, geopend / checkout gestart / betaald.
   const [payLinks, setPayLinks] = useState([]);
-  const [linkShown, setLinkShown] = useState(25);
+  const [linkShown, setLinkShown] = useState(ROWS_STEP);
   // Salons-tab sorteren en het detailpaneel (salon-id of null).
   const [salonSort, setSalonSort] = useState({ key: "created", dir: -1 });
   const [detailId, setDetailId] = useState(null);
@@ -1336,7 +1338,7 @@ export default function AdminDashboard({ onLogout }) {
                     <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>Payments — last 120 days</div>
                     <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
                       {[["all", `All (${payFeed.length})`], ["problems", `Not finished or failed (${problems.length})`]].map(([k, l]) => (
-                        <button key={k} type="button" data-pay-filter={k} onClick={() => { setPayFilter(k); setPayShown(25); }}
+                        <button key={k} type="button" data-pay-filter={k} onClick={() => { setPayFilter(k); setPayShown(ROWS_STEP); }}
                           style={{ fontSize: 11, padding: "5px 10px", borderRadius: 8, border: `1px solid ${payFilter === k ? accent : c.border}`, background: payFilter === k ? `${accent}1a` : "transparent", color: payFilter === k ? accent : c.textSub, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
                       ))}
                     </div>
@@ -1363,7 +1365,7 @@ export default function AdminDashboard({ onLogout }) {
                     );
                   })}
                   {list.length > payShown && (
-                    <button type="button" className="btn-ghost" data-pay-more onClick={() => setPayShown(n => n + 50)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({list.length - payShown})</button>
+                    <button type="button" className="btn-ghost" data-pay-more onClick={() => setPayShown(n => n + ROWS_STEP)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({list.length - payShown})</button>
                   )}
                 </div>
               );
@@ -1446,7 +1448,7 @@ export default function AdminDashboard({ onLogout }) {
                     </div>
                   ))}
                   {rows.length > linkShown && (
-                    <button type="button" className="btn-ghost" data-pay-links-more onClick={() => setLinkShown(n => n + 50)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({rows.length - linkShown})</button>
+                    <button type="button" className="btn-ghost" data-pay-links-more onClick={() => setLinkShown(n => n + ROWS_STEP)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({rows.length - linkShown})</button>
                   )}
                   <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
                     "Opened" can also be a mail scanner that opens links. Links disappear 30 days after they expire. Payment-failed mails are not logged on their own, so only the reminder mails are checked for a missing link.
