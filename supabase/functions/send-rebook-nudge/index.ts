@@ -14,6 +14,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { clientKit } from "../_shared/clientMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -102,7 +103,7 @@ serve(async (req) => {
     // Get all salons with rebook nudge enabled (days > 0)
     const { data: salons, error: salonError } = await supabase
       .from("profiles")
-      .select("id, business_name, slug, rebook_nudge_days, country_code, salon_lang")
+      .select("id, business_name, slug, accent_color, logo_url, rebook_nudge_days, country_code, salon_lang")
       .gt("rebook_nudge_days", 0)
       // Gedeactiveerde salon (23-10-2026): geen "tijd om te boeken"-mail. Op
       // salonniveau overgeslagen, dus rebook_nudge_sent wordt nooit gezet.
@@ -128,7 +129,7 @@ serve(async (req) => {
       // Find completed appointments from exactly nudgeDays ago for this salon
       const { data: appointments, error } = await supabase
         .from("appointments")
-        .select("client_email, client_name, lang, service_id, staff_id, service_breakdown, location_id, time")
+        .select("client_email, client_name, lang, service_id, service_name, staff_id, service_breakdown, location_id, time")
         .eq("owner_id", salon.id)
         .eq("status", "completed")
         .eq("date", targetDateStr)
@@ -206,29 +207,29 @@ serve(async (req) => {
               from: `${salonName.replace(/[<>\r\n"]/g, "")} via Vellu <noreply@vellu.cc>`,
               to: [appt.client_email],
               subject: txt(lang, `We missen je bij ${salonName}!`, `We miss you at ${salonName}!`, `¡Te echamos de menos en ${salonName}!`),
-              html: `
-                <div style="max-width:500px;margin:0 auto;font-family:'Helvetica Neue',Arial,sans-serif;color:#1a1a1a;">
-                  <div style="text-align:center;padding:32px 20px 24px;">
-                    <div style="font-size:28px;font-weight:300;color:#1a1a1a;margin-bottom:8px;">
-                      ${firstName ? txt(lang, `Hoi ${eFirst}!`, `Hi ${eFirst}!`, `¡Hola ${eFirst}!`) : txt(lang, "Hoi!", "Hi!", "¡Hola!")}
-                    </div>
-                    <div style="font-size:14px;color:#666;line-height:1.6;">
-                      ${txt(lang,
-                        `Het is alweer ${weeksTxt} geleden sinds je laatste bezoek bij <strong>${eSalon}</strong>. Tijd voor een nieuwe afspraak?`,
-                        `It has been ${weeksTxt} since your last visit to <strong>${eSalon}</strong>. Time for a new appointment?`,
-                        `Ya han pasado ${weeksTxt} desde tu última visita a <strong>${eSalon}</strong>. ¿Es hora de una nueva cita?`)}
-                    </div>
-                  </div>
-                  <div style="text-align:center;padding:20px;">
-                    <a href="${esc(rebookUrl)}" style="display:inline-block;background:#c9a96e;color:#0d0b0a;text-decoration:none;padding:14px 32px;border-radius:100px;font-size:14px;font-weight:600;letter-spacing:0.05em;">
-                      ${txt(lang, "OPNIEUW BOEKEN", "BOOK AGAIN", "RESERVAR DE NUEVO")}
-                    </a>
-                  </div>
-                  <div style="text-align:center;padding:16px 20px 32px;font-size:12px;color:#999;">
-                    <a href="${esc(rebookUrl)}" style="color:#c9a96e;text-decoration:none;">vellu.cc/${esc(slug)}</a>
-                  </div>
-                </div>
-              `,
+              // Opbouw sinds 08-12-2026 (_shared/clientMail.ts), zoals de andere
+              // klantmails: logo en accent van de salon (stond vast op Vellu-goud),
+              // agenda-icoon, titel, één zin, de vorige behandeling, één knop.
+              html: (() => {
+                const k = clientKit(salon.accent_color);
+                const svc = String(appt.service_name || "").trim();
+                return k.doc({
+                  pre: txt(lang, `Plan je volgende afspraak bij ${salonName}.`, `Book your next appointment at ${salonName}.`, `Reserva tu próxima cita en ${salonName}.`),
+                  logo: /^https?:\/\//i.test(String(salon.logo_url || "")) ? String(salon.logo_url) : null,
+                  name: salonName,
+                },
+                  k.head("hcalendar",
+                    txt(lang, "Tijd voor een nieuwe afspraak?", "Time for a new appointment?", "¿Es hora de una nueva cita?"),
+                    txt(lang,
+                      `${firstName ? `Hoi ${eFirst}, het` : "Het"} is alweer ${weeksTxt} geleden sinds je laatste bezoek bij <strong>${eSalon}</strong>.`,
+                      `${firstName ? `Hi ${eFirst}, it` : "It"} has been ${weeksTxt} since your last visit to <strong>${eSalon}</strong>.`,
+                      `${firstName ? `Hola ${eFirst}, ya` : "Ya"} han pasado ${weeksTxt} desde tu última visita a <strong>${eSalon}</strong>.`))
+                  // De knop zet dezelfde behandeling(en) en stylist klaar (?again=).
+                  + (svc ? k.card([["scissors", k.lab(txt(lang, "Vorige keer", "Last time", "La última vez")) + k.val(esc(svc))
+                    + (again ? k.sub(txt(lang, "De knop zet deze behandeling alvast voor je klaar.", "The button sets this treatment up for you.", "El botón deja este tratamiento preparado para ti.")) : "")]]) : "")
+                  + k.btn(rebookUrl, txt(lang, "Opnieuw boeken", "Book again", "Reservar de nuevo"))
+                  + k.note(k.link(rebookUrl, `vellu.cc/${esc(slug)}`)));
+              })(),
             }),
           });
 

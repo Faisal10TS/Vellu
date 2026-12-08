@@ -38,6 +38,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { clientKit } from "../_shared/clientMail.ts";
 
 // VS-opmaak (fase 2, 15-11-2026), gelijk aan src/regionFormat.js: alleen een
 // salon in de VS (country_code "US") schrijft $1,234.50, 2:30 PM, 11/19/2026
@@ -86,6 +87,18 @@ const usNumDate = (ymd: unknown, cc?: unknown) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   return m ? `${Number(m[2])}/${Number(m[3])}/${m[1]}` : s;
 };
+// Bezoek in de mail (08-12-2026): "Maandag 7 december om 10:30" in de taal van
+// de klant (VS: "Monday, December 7 at 2:30 PM"). Tot dan stond er de kale
+// databasevorm "2026-12-07 om 10:30:00".
+const visitDay = (ymd: unknown, lang: string, cc?: unknown) => {
+  const s = String(ymd ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return usNumDate(s, cc);
+  try {
+    const d = new Date(`${s}T12:00:00Z`).toLocaleDateString(usDateLoc(lang, cc), { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+    return d.charAt(0).toUpperCase() + d.slice(1);
+  } catch { return usNumDate(s, cc); }
+};
+const clock = (t: unknown, cc?: unknown) => usTime(String(t ?? "").replace(/^(\s*\d{1,2}:\d{2}):\d{2}\s*$/, "$1"), cc);
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -156,40 +169,55 @@ const T = {
   nl: {
     subject: (s: string) => `Hoe was je afspraak bij ${s}?`,
     subjectDay: (s: string) => `Hoe was je bezoek bij ${s}?`,
-    hi: (n: string) => n ? `Hoi ${n},` : "Hoi,",
-    intro: (s: string) => `Je was onlangs bij <strong>${s}</strong>:`,
-    ask: "We horen graag hoe het was — het kost je een halve minuut.",
+    // Opbouw van de mail sinds 08-12-2026 (_shared/clientMail.ts): titel, één
+    // zin, kaart met de afspraken, stempelkaart, knoppen. pre = de regel die de
+    // inbox onder het onderwerp toont.
+    title: "Hoe was je afspraak?",
+    titleDay: "Hoe was je bezoek?",
+    intro: (n: string, s: string) => `${n ? `Hoi ${n}, je` : "Je"} was onlangs bij <strong>${s}</strong>.`,
+    pre: "Laat in een halve minuut weten hoe het was.",
+    preThanks: (s: string) => `Bedankt voor je bezoek aan ${s}.`,
+    ask: "We horen graag hoe het was. Het kost je een halve minuut.",
     cta: "Beoordeel je afspraak",
     ctaDay: "Beoordeel je bezoek",
     ctaGoogle: "Ook op Google",
     googleHint: (s: string) => `Een review op Google helpt ${s} nog meer`,
-    rebook: "Opnieuw boeken →",
+    rebookQ: "Zin in een nieuwe afspraak?",
+    rebook: "Opnieuw boeken",
     at: "om",
   },
   en: {
     subject: (s: string) => `How was your visit to ${s}?`,
     subjectDay: (s: string) => `How was your visit to ${s}?`,
-    hi: (n: string) => n ? `Hi ${n},` : "Hi,",
-    intro: (s: string) => `You recently visited <strong>${s}</strong>:`,
-    ask: "We'd love to hear how it went — it takes half a minute.",
+    title: "How was your appointment?",
+    titleDay: "How was your visit?",
+    intro: (n: string, s: string) => `${n ? `Hi ${n}, you` : "You"} recently visited <strong>${s}</strong>.`,
+    pre: "Let us know how it went, in half a minute.",
+    preThanks: (s: string) => `Thank you for visiting ${s}.`,
+    ask: "We'd love to hear how it went. It takes half a minute.",
     cta: "Rate your appointment",
     ctaDay: "Rate your visit",
     ctaGoogle: "Also on Google",
     googleHint: (s: string) => `A Google review helps ${s} even more`,
-    rebook: "Book again →",
+    rebookQ: "Fancy another appointment?",
+    rebook: "Book again",
     at: "at",
   },
   es: {
     subject: (s: string) => `¿Cómo fue tu cita en ${s}?`,
     subjectDay: (s: string) => `¿Cómo fue tu visita a ${s}?`,
-    hi: (n: string) => n ? `Hola ${n},` : "Hola,",
-    intro: (s: string) => `Estuviste hace poco en <strong>${s}</strong>:`,
-    ask: "Nos encantaría saber cómo fue — te lleva medio minuto.",
+    title: "¿Qué tal tu cita?",
+    titleDay: "¿Qué tal tu visita?",
+    intro: (n: string, s: string) => `${n ? `Hola ${n}, estuviste` : "Estuviste"} hace poco en <strong>${s}</strong>.`,
+    pre: "Cuéntanos cómo fue, en medio minuto.",
+    preThanks: (s: string) => `Gracias por tu visita a ${s}.`,
+    ask: "Nos encantaría saber cómo fue. Te lleva medio minuto.",
     cta: "Valora tu cita",
     ctaDay: "Valora tu visita",
     ctaGoogle: "También en Google",
     googleHint: (s: string) => `Una reseña en Google ayuda aún más a ${s}`,
-    rebook: "Reservar de nuevo →",
+    rebookQ: "¿Te apetece otra cita?",
+    rebook: "Reservar de nuevo",
     at: "a las",
   },
 } as const;
@@ -242,7 +270,7 @@ serve(async (req) => {
 
     const { data: appointments, error } = await supabase
       .from("appointments")
-      .select("id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, profiles(business_name, slug, accent_color, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, deactivated_at)")
+      .select("id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, deactivated_at)")
       // IS NOT TRUE: de kolom mag NULL zijn (default false).
       .not("followup_sent", "is", true)
       .gte("date", fromStr)
@@ -412,19 +440,17 @@ serve(async (req) => {
         console.error("Review token aanmaken mislukt (mail gaat zonder reviewknop):", claimedIds.join(","), tokenErr);
       }
       const rebookUrl = `https://vellu.cc/${slug}`;
+      const k = clientKit(accent);
       // Zonder geldig token geen knop: een link die gegarandeerd op een foutmelding
       // uitkomt is slechter dan geen link. De uitnodigende zin gaat dan mee weg.
       const reviewBlock = reviewUrl
-        ? `<p style="font-size: 14px; color: #555; line-height: 1.6;">${t.ask}</p>
-                <div style="text-align: center; margin: 24px 0;">
-                  <a href="${esc(reviewUrl)}" style="display: inline-block; background: ${accent}; color: #0d0b0a; padding: 14px 32px; border-radius: 100px; text-decoration: none; font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">${multi ? t.ctaDay : t.cta}</a>
-                </div>`
+        ? k.para(t.ask) + k.btn(reviewUrl, multi ? t.ctaDay : t.cta)
         : "";
       // Heeft de salon een Google-vestiging gekoppeld, dan komt daar een TWEEDE
       // knop bij. Niet in plaats van de eigen review: die komt op de
       // boekingspagina te staan en werkt ook voor salons zonder Google-profiel.
       const googleBlock = p.google_place_id
-        ? `<div style="text-align:center;margin:12px 0 24px;"><a href="https://search.google.com/local/writereview?placeid=${encodeURIComponent(p.google_place_id)}" style="display:inline-block;border:1px solid #4285f4;color:#4285f4;padding:12px 28px;border-radius:100px;text-decoration:none;font-weight:500;font-size:12px;letter-spacing:0.06em;text-transform:uppercase;">${t.ctaGoogle}</a><div style="font-size:11px;color:#999;margin-top:8px;">${t.googleHint(eSalon)}</div></div>`
+        ? (reviewUrl ? k.space(4) : "") + k.btn2(`https://search.google.com/local/writereview?placeid=${encodeURIComponent(p.google_place_id)}`, t.ctaGoogle) + k.note(t.googleHint(eSalon))
         : "";
       // Stempelkaart: de klant ziet na elk bezoek waar ze staat. Zelfde telling
       // als de trigger appointments_loyalty_stamp (afgerond, geen kassaverkoop,
@@ -475,10 +501,9 @@ serve(async (req) => {
           const inCycle = visits % need; // 0 = zojuist vol
           const bij = name ? (lang === "nl" ? ` bij ${esc(name)}` : lang === "es" ? ` con ${esc(name)}` : ` with ${esc(name)}`) : "";
           const line = inCycle === 0
-            ? (lang === "nl" ? `Je stempelkaart${bij} is vol — je code voor ${pct}% korting staat in je mail.` : lang === "es" ? `Tu tarjeta de fidelidad${bij} está completa: tu código de ${pct}% de descuento está en tu correo.` : `Your loyalty card${bij} is full — your ${pct}% code is in your inbox.`)
-            : (lang === "nl" ? `Stempelkaart${bij}: ${inCycle} van ${need} bezoeken — nog ${need - inCycle} tot ${pct}% korting.` : lang === "es" ? `Tarjeta de fidelidad${bij}: ${inCycle} de ${need} visitas — faltan ${need - inCycle} para ${pct}% de descuento.` : `Loyalty card${bij}: ${inCycle} of ${need} visits — ${need - inCycle} more to ${pct}% off.`);
-          const stamps = Array.from({ length: need }, (_, i) => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;margin:0 3px;border:1.5px solid ${accent};background:${i < (inCycle === 0 ? need : inCycle) ? accent : "transparent"};"></span>`).join("");
-          return `<div style="background:#f8f7f5;border-radius:12px;padding:14px 16px;margin:16px 0;text-align:center;"><div style="margin-bottom:8px;line-height:1;">${stamps}</div><div style="font-size:13px;color:#555;">${line}</div></div>`;
+            ? (lang === "nl" ? `Je stempelkaart${bij} is vol. Je code voor ${pct}% korting staat in je mail.` : lang === "es" ? `Tu tarjeta de fidelidad${bij} está completa. Tu código de ${pct}% de descuento está en tu correo.` : `Your loyalty card${bij} is full. Your ${pct}% code is in your inbox.`)
+            : (lang === "nl" ? `Stempelkaart${bij}: ${inCycle} van ${need} bezoeken. Nog ${need - inCycle} tot ${pct}% korting.` : lang === "es" ? `Tarjeta de fidelidad${bij}: ${inCycle} de ${need} visitas. Faltan ${need - inCycle} para ${pct}% de descuento.` : `Loyalty card${bij}: ${inCycle} of ${need} visits. ${need - inCycle} more to ${pct}% off.`);
+          return k.stampCard(inCycle === 0 ? need : inCycle, need, line);
         });
         loyaltyBlock = blocks.join("");
       }
@@ -494,37 +519,21 @@ serve(async (req) => {
             from: "Vellu <noreply@vellu.cc>",
             to: [clientEmail],
             subject: multi ? t.subjectDay(salonName) : t.subject(salonName),
-            html: `
-              <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px 24px; color: #1a1714;">
-                <div style="text-align: center; margin-bottom: 32px;">
-                  <div style="font-size: 24px; font-weight: 300; letter-spacing: 0.18em; color: ${accent};">vellu</div>
-                </div>
-
-                <p style="font-size: 16px; margin-bottom: 8px;">${t.hi(esc((appts.find((a: any) => String(a.client_name || "").trim())?.client_name || "").trim().split(" ")[0] || ""))}</p>
-
-                <p style="font-size: 14px; color: #555; line-height: 1.6;">${t.intro(eSalon)}</p>
-
-                <div style="background: #f8f7f5; border-radius: 12px; padding: 16px; margin: 16px 0;">
-                  ${appts.map((a: any, i: number) => `<div style="font-weight: 500;${i > 0 ? " margin-top: 12px;" : ""}">${esc(a.service_name || "")}</div>
-                  <div style="font-size: 13px; color: #888; margin-top: 4px;">${esc(usNumDate(a.date, p.country_code))} ${t.at} ${esc(usTime(a.time || "", p.country_code))}</div>`).join("\n                  ")}
-                </div>
-
-                ${loyaltyBlock}
-                ${reviewBlock}
-                ${googleBlock}
-                <div style="text-align: center; margin: 16px 0;">
-                  <a href="${esc(rebookUrl)}" style="display: inline-block; border: 1px solid ${accent}; color: ${accent}; padding: 12px 28px; border-radius: 100px; text-decoration: none; font-weight: 500; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;">
-                    ${t.rebook}
-                  </a>
-                </div>
-
-                <hr style="border: none; border-top: 1px solid #eee; margin: 32px 0;" />
-
-                <p style="font-size: 11px; color: #bbb; text-align: center;">
-                  ${eSalon} via Vellu · <a href="https://vellu.cc" style="color: ${accent}; text-decoration: none;">vellu.cc</a>
-                </p>
-              </div>
-            `,
+            // Logo van de salon bovenaan (anders de naam), afspraken als kaart
+            // met een schaartje per regel, opnieuw boeken als link in de
+            // slotzin, onderaan "salon via Vellu".
+            html: k.doc({
+              pre: reviewUrl ? t.pre : t.preThanks(salonName),
+              logo: /^https?:\/\//i.test(String(p.logo_url || "")) ? String(p.logo_url) : null,
+              name: salonName,
+            },
+              k.head("hstar", multi ? t.titleDay : t.title, t.intro(esc((appts.find((a: any) => String(a.client_name || "").trim())?.client_name || "").trim().split(" ")[0] || ""), eSalon))
+              + k.card(appts.map((a: any) => ["scissors", k.val(esc(a.service_name || "")) + k.sub(`${esc(visitDay(a.date, lang, p.country_code))} ${t.at} ${esc(clock(a.time, p.country_code))}`)] as [string, string]))
+              + loyaltyBlock
+              + reviewBlock
+              + googleBlock
+              + k.foot(`${t.rebookQ} ${k.link(rebookUrl, t.rebook)}`,
+                `${eSalon} via Vellu · <a class="vl-ac" href="https://vellu.cc" style="color:${k.AC};text-decoration:none;">vellu.cc</a>`)),
           }),
         });
 

@@ -61,8 +61,9 @@ const row = (tile: string, body: string, last: boolean) => `<table role="present
 // total = eindbedrag: vet, in het accent. Zelfde als nKV in send-emails.
 export const kv = (l: string, r: string, total = false) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:4px;"><tr><td class="${total ? "vl-t" : "vl-m"}" valign="top" style="padding:0;font-family:${SANS};font-size:13px;line-height:1.45;color:${total ? "#1a1a1a" : "#6b655e"};${total ? "font-weight:600;" : ""}">${l}</td><td class="${total ? "vl-ac" : "vl-t"}" valign="top" align="right" style="padding:0 0 0 12px;white-space:nowrap;font-family:${SANS};font-size:13px;line-height:1.45;font-weight:${total ? 600 : 500};color:${total ? AC : "#1a1a1a"};">${r}</td></tr></table>`;
 const cardWrap = (inner: string, pad: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-card" style="border-collapse:separate;background:#f9f7f4;border:1px solid #ebe5dc;border-radius:16px;margin:0 0 20px;"><tr><td style="padding:${pad};">${inner}</td></tr></table>`;
-// Kaart met regels: [tegel, inhoud].
-export const card = (rows: [string, string][]) => cardWrap(rows.map((r, i) => row(r[0], r[1], i === rows.length - 1)).join(""), "2px 20px");
+// Kaart met regels: [tegel, inhoud]. string[] mag ook: een lijst die met
+// filter(Boolean) of push is opgebouwd, leest TypeScript niet als tupel.
+export const card = (rows: ([string, string] | string[])[]) => cardWrap(rows.map((r, i) => row(r[0], r[1], i === rows.length - 1)).join(""), "2px 20px");
 // Kaart met een tijd links per regel (dagoverzicht "je afspraken voor morgen",
 // send-reminders). Kolom breed genoeg voor "10:30 AM" (VS).
 export const timeCard = (rows: [string, string][]) => cardWrap(rows.map((r, i) => {

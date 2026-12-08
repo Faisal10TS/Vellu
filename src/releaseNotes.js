@@ -14,6 +14,35 @@
 
 export const RELEASES = [
   {
+    // 08-12-2026: laatste mails in de nieuwe opmaak. Klantmails buiten
+    // send-emails via _shared/clientMail.ts (verjaardag, stempelkaart,
+    // reviewvraag, reviewlink, "we missen je", nieuwsbrief); mails van Vellu
+    // aan de salon via _shared/teamMail.ts (abonnement, proef, factuur,
+    // dagoverzicht, beoordeling Vellu) en de teamuitnodiging. Gaat het op een
+    // latere dag live: id/date naar die dag (hoger dan live).
+    id: "2026-12-08c",
+    date: "2026-12-08",
+    title: { nl: "Alle mails in een nieuw jasje", en: "All emails, freshly designed", es: "Todos los correos con nuevo diseño" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De verjaardagsmail, de stempelkaart, de reviewvraag, de 'we missen je'-mail en je nieuwsbrief hebben nu dezelfde opmaak als je bevestigingsmails: met je logo en je eigen kleur, ook in donkere modus.",
+          en: "The birthday email, loyalty card, review request, 'we miss you' email and your newsletter now look like your confirmation emails: with your logo and your own colour, also in dark mode.",
+          es: "El correo de cumpleaños, la tarjeta de fidelidad, la petición de reseña, el correo 'te echamos de menos' y tu boletín ahora tienen el mismo diseño que tus confirmaciones: con tu logo y tu color, también en modo oscuro.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Mails van Vellu aan jou (abonnement, proefperiode, factuur, dagoverzicht) zijn korter en makkelijker te scannen.",
+          en: "Emails from Vellu to you (subscription, trial, invoice, daily overview) are shorter and easier to scan.",
+          es: "Los correos de Vellu para ti (suscripción, prueba, factura, resumen del día) son más cortos y fáciles de leer.",
+        },
+      },
+    ],
+  },
+  {
     // 08-12-2026 (idee E na Get Niq'd Up): de betaalmails (betaling niet
     // gelukt, jaarabonnement loopt af, proef eindigt/afgelopen) hebben een
     // persoonlijke betaallink www.vellu.cc/pay/<token>, 7 dagen geldig, zonder

@@ -31,6 +31,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { clientKit } from "../_shared/clientMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -163,6 +164,18 @@ const usNumDate = (ymd: unknown, cc?: unknown) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   return m ? `${Number(m[2])}/${Number(m[3])}/${m[1]}` : s;
 };
+// Bezoek in de mail (08-12-2026): "Maandag 7 december om 10:30" in de taal van
+// de klant (VS: "Monday, December 7 at 2:30 PM"), zoals send-followups. Tot dan
+// stond er de kale databasevorm "2026-12-07 om 10:30:00".
+const visitDay = (ymd: unknown, lang: string, cc?: unknown) => {
+  const s = String(ymd ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return usNumDate(s, cc);
+  try {
+    const d = new Date(`${s}T12:00:00Z`).toLocaleDateString(usDateLoc(lang, cc), { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+    return d.charAt(0).toUpperCase() + d.slice(1);
+  } catch { return usNumDate(s, cc); }
+};
+const clock = (t: unknown, cc?: unknown) => usTime(String(t ?? "").replace(/^(\s*\d{1,2}:\d{2}):\d{2}\s*$/, "$1"), cc);
 const salonToday = (country: string | null, tz?: string | null) => {
   try {
     return new Intl.DateTimeFormat("en-CA", { timeZone: tzFor(country, tz), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -203,8 +216,11 @@ const langFor = (reqLang: unknown, apptLang: string | null, salon: any) => {
 const T = {
   nl: {
     subject: (s: string) => `Je reviewlink voor ${s}`,
-    hi: (n: string) => n ? `Hoi ${n},` : "Hoi,",
-    intro: (s: string) => `Je vroeg op de pagina van <strong>${s}</strong> om je reviewlink. Dit is 'm — hij hoort bij je laatste bezoek:`,
+    // Opbouw sinds 08-12-2026 (_shared/clientMail.ts), zoals het reviewverzoek
+    // uit send-followups. pre = de regel die de inbox onder het onderwerp toont.
+    title: "Je reviewlink",
+    intro: (n: string, s: string) => `${n ? `Hoi ${n}, je` : "Je"} vroeg op de pagina van <strong>${s}</strong> om je reviewlink. Hij hoort bij je laatste bezoek.`,
+    pre: "Beoordeel je laatste bezoek in een halve minuut.",
     ask: "Beoordelen kost je een halve minuut. Je kunt je review ook anoniem plaatsen.",
     cta: "Beoordeel je afspraak",
     ctaDay: "Beoordeel je bezoek",
@@ -213,18 +229,20 @@ const T = {
   },
   en: {
     subject: (s: string) => `Your review link for ${s}`,
-    hi: (n: string) => n ? `Hi ${n},` : "Hi,",
-    intro: (s: string) => `You asked for your review link on the page of <strong>${s}</strong>. Here it is — it belongs to your most recent visit:`,
+    title: "Your review link",
+    intro: (n: string, s: string) => `${n ? `Hi ${n}, you` : "You"} asked for your review link on the page of <strong>${s}</strong>. It belongs to your most recent visit.`,
+    pre: "Rate your most recent visit in half a minute.",
     ask: "It takes half a minute. You can also post your review anonymously.",
     cta: "Rate your appointment",
     ctaDay: "Rate your visit",
-    note: "Didn't request this? Just ignore this email — nothing happens without the button.",
+    note: "Didn't request this? Just ignore this email. Nothing happens without the button.",
     at: "at",
   },
   es: {
     subject: (s: string) => `Tu enlace para dejar una reseña en ${s}`,
-    hi: (n: string) => n ? `Hola ${n},` : "Hola,",
-    intro: (s: string) => `Pediste tu enlace de reseña en la página de <strong>${s}</strong>. Aquí lo tienes — corresponde a tu última visita:`,
+    title: "Tu enlace de reseña",
+    intro: (n: string, s: string) => `${n ? `Hola ${n}, pediste` : "Pediste"} tu enlace de reseña en la página de <strong>${s}</strong>. Corresponde a tu última visita.`,
+    pre: "Valora tu última visita en medio minuto.",
     ask: "Te lleva medio minuto. También puedes publicar tu reseña de forma anónima.",
     cta: "Valora tu cita",
     ctaDay: "Valora tu visita",
@@ -265,7 +283,7 @@ serve(async (req) => {
 async function verwerk(slug: string, email: string, reqLang: unknown) {
   const { data: salon } = await supabase
     .from("profiles")
-    .select("id, business_name, slug, accent_color, country_code, timezone, salon_lang, deactivated_at")
+    .select("id, business_name, slug, accent_color, logo_url, country_code, timezone, salon_lang, deactivated_at")
     .eq("slug", slug)
     .maybeSingle();
   if (!salon) return;
@@ -400,6 +418,7 @@ async function verwerk(slug: string, email: string, reqLang: unknown) {
   const t = T[lang];
   const reviewUrl = `https://vellu.cc/${encodeURIComponent(String(salon.slug || ""))}?review=${token}`;
   const firstName = esc(String(appt.client_name || "").split(/\s+/)[0] || "");
+  const k = clientKit(accent);
 
   try {
     const res = await fetch("https://api.resend.com/emails", {
@@ -409,27 +428,20 @@ async function verwerk(slug: string, email: string, reqLang: unknown) {
         from: "Vellu <noreply@vellu.cc>",
         to: [String(appt.client_email).trim()],
         subject: t.subject(salonName.replace(/[\r\n]+/g, " ")),
-        html: `
-          <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px 24px; color: #1a1714;">
-            <div style="text-align: center; margin-bottom: 32px;">
-              <div style="font-size: 24px; font-weight: 300; letter-spacing: 0.18em; color: ${accent};">vellu</div>
-            </div>
-            <p style="font-size: 16px; margin-bottom: 8px;">${t.hi(firstName)}</p>
-            <p style="font-size: 14px; color: #555; line-height: 1.6;">${t.intro(eSalon)}</p>
-            <div style="background: #f8f7f5; border-radius: 12px; padding: 16px; margin: 16px 0;">
-              ${dayAppts.map((a, i) => `<div style="font-weight: 500;${i > 0 ? " margin-top: 12px;" : ""}">${esc(a.service_name || "")}</div>
-              <div style="font-size: 13px; color: #888; margin-top: 4px;">${esc(usNumDate(a.date, salon.country_code))} ${t.at} ${esc(usTime(a.time || "", salon.country_code))}</div>`).join("\n              ")}
-            </div>
-            <p style="font-size: 14px; color: #555; line-height: 1.6;">${t.ask}</p>
-            <div style="text-align: center; margin: 24px 0;">
-              <a href="${esc(reviewUrl)}" style="display: inline-block; background: ${accent}; color: #0d0b0a; padding: 14px 32px; border-radius: 100px; text-decoration: none; font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">${dayAppts.length > 1 ? t.ctaDay : t.cta}</a>
-            </div>
-            <p style="font-size: 12px; color: #999; line-height: 1.6;">${t.note}</p>
-            <hr style="border: none; border-top: 1px solid #eee; margin: 32px 0;" />
-            <p style="font-size: 11px; color: #bbb; text-align: center;">
-              ${eSalon} via Vellu · <a href="https://vellu.cc" style="color: ${accent}; text-decoration: none;">vellu.cc</a>
-            </p>
-          </div>`,
+        // Zelfde opbouw als het reviewverzoek (send-followups): logo van de
+        // salon, ster, titel, kaart met de afspraken, knop, onderaan
+        // "salon via Vellu".
+        html: k.doc({
+          pre: t.pre,
+          logo: /^https?:\/\//i.test(String(salon.logo_url || "")) ? String(salon.logo_url) : null,
+          name: salonName,
+        },
+          k.head("hstar", t.title, t.intro(firstName, eSalon))
+          + k.card(dayAppts.map((a) => ["scissors", k.val(esc(a.service_name || "")) + k.sub(`${esc(visitDay(a.date, lang, salon.country_code))} ${t.at} ${esc(clock(a.time, salon.country_code))}`)] as [string, string]))
+          + k.para(t.ask)
+          + k.btn(reviewUrl, dayAppts.length > 1 ? t.ctaDay : t.cta)
+          + k.note(t.note)
+          + k.foot("", `${eSalon} via Vellu · <a class="vl-ac" href="https://vellu.cc" style="color:${k.AC};text-decoration:none;">vellu.cc</a>`)),
       }),
     });
     if (!res.ok) console.error("Resend error:", res.status, await res.text().catch(() => ""));

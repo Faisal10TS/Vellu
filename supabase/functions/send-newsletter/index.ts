@@ -16,6 +16,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { clientKit } from "../_shared/clientMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -135,7 +136,7 @@ serve(async (req) => {
   // Owner profile (for branding + reply-to)
   const { data: profile } = await supabase
     .from("profiles")
-    .select("business_name, email, salon_email, logo_url, slug, deactivated_at")
+    .select("business_name, email, salon_email, logo_url, accent_color, slug, deactivated_at")
     .eq("id", ownerId)
     .maybeSingle();
   if (!profile) return json(404, { error: "no_profile" }, origin);
@@ -288,29 +289,24 @@ serve(async (req) => {
   const noToken = total - recipients.length;
   if (noToken > 0) console.error(`newsletter: ${noToken} ontvanger(s) zonder afmeldtoken overgeslagen`);
 
-  // Build the branded HTML body.
+  // Opbouw sinds 08-12-2026 (_shared/clientMail.ts), zoals de andere
+  // klantmails: logo van de salon op een wit kaartje (anders de naam), lijntje
+  // in het accent van de salon (stond vast op Vellu-goud), het onderwerp als
+  // titel, de tekst van de salon in een kaart, onderaan de afmeldregels.
   const logo = safeImg(profile.logo_url);
-  const header = logo
-    // Alleen de breedte begrenzen (max-width én max-height samen plet het logo)
-    // en een wit kaartje eronder voor de donkere modus. Zie send-emails.
-    ? `<div style="text-align:center;margin-bottom:28px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:separate;"><tr><td style="background:#ffffff;border-radius:14px;padding:14px 18px;text-align:center;"><img src="${esc(logo)}" alt="${esc(salonName)}" style="width:auto;height:auto;max-width:180px;display:block;border:0;" /></td></tr></table></div>`
-    : `<div style="text-align:center;margin-bottom:28px;"><div style="font-size:26px;font-weight:600;color:#1a1a1a;">${esc(salonName)}</div></div>`;
+  const k = clientKit(profile.accent_color);
   const bodyHtml = esc(message).replace(/\r?\n/g, "<br>");
   // Per ontvanger een eigen afmeldlink in de voettekst (nl/en/es).
   const htmlFor = (token: string) => {
     const u = esc(UNSUB_URL(token));
-    return `<div style="font-family:Georgia,'Times New Roman',serif;max-width:560px;margin:0 auto;padding:40px 24px;color:#1a1a1a;background:#ffffff;">
-    ${header}
-    <div style="width:40px;height:1px;background:#c9a96e;margin:0 auto 28px;"></div>
-    <h1 style="font-size:22px;font-weight:600;margin:0 0 18px;color:#1a1a1a;">${esc(subject)}</h1>
-    <div style="font-size:15px;line-height:1.7;color:#333;">${bodyHtml}</div>
-    <div style="margin-top:36px;padding-top:18px;border-top:1px solid #eee;font-size:11px;color:#999;line-height:1.6;">
-      ${esc(salonName)}${profile.slug ? ` &middot; <a href="https://vellu.cc/${esc(profile.slug)}" style="color:#c9a96e;text-decoration:none;">vellu.cc/${esc(profile.slug)}</a>` : ""}<br>
-      Je ontvangt deze e-mail omdat je klant bent bij ${esc(salonName)}. <a href="${u}" style="color:#999;">Afmelden voor deze nieuwsbrief</a><br>
-      <span style="color:#bbb;">You're receiving this because you're a client of ${esc(salonName)}. <a href="${u}" style="color:#bbb;">Unsubscribe</a></span><br>
-      <span style="color:#bbb;">Recibes este correo porque eres cliente de ${esc(salonName)}. <a href="${u}" style="color:#bbb;">Darse de baja</a></span>
-    </div>
-  </div>`;
+    const off = (label: string) => `<a class="vl-m" href="${u}" style="color:#8a837a;text-decoration:underline;">${label}</a>`;
+    return k.doc({ pre: "", logo, name: salonName },
+      k.head("", esc(subject), "")
+      + k.textCard(bodyHtml)
+      + k.foot("", `${esc(salonName)}${profile.slug ? ` &middot; <a class="vl-ac" href="https://vellu.cc/${esc(profile.slug)}" style="color:${k.AC};text-decoration:none;">vellu.cc/${esc(profile.slug)}</a>` : ""}<br>
+      Je ontvangt deze e-mail omdat je klant bent bij ${esc(salonName)}. ${off("Afmelden voor deze nieuwsbrief")}<br>
+      You're receiving this because you're a client of ${esc(salonName)}. ${off("Unsubscribe")}<br>
+      Recibes este correo porque eres cliente de ${esc(salonName)}. ${off("Darse de baja")}`));
   };
   // List-Unsubscribe met een https-link + One-Click (RFC 8058): Gmail en Yahoo
   // eisen dat sinds 2024 voor bulkmail, en hun "Afmelden"-knop roept dan

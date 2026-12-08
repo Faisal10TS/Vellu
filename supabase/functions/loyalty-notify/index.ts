@@ -12,6 +12,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { clientKit } from "../_shared/clientMail.ts";
 
 // VS-opmaak (fase 2, 15-11-2026), gelijk aan src/regionFormat.js: alleen een
 // salon in de VS (country_code "US") schrijft $1,234.50, 2:30 PM, 11/19/2026
@@ -113,35 +114,35 @@ function renderHtml(o: { salonName: string; logo: string | null; accent: string;
   const { salonName, logo, accent, firstName, code, pct, visits, expires, slug, lang, staffName } = o;
   // Per teamlid: de kaart én de korting horen bij één stylist.
   const bij = staffName ? txt(lang, ` bij ${esc(staffName)}`, ` with ${esc(staffName)}`, ` con ${esc(staffName)}`) : "";
-  const header = logo
-    ? `<div style="text-align:center;margin-bottom:28px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:separate;"><tr><td style="background:#ffffff;border-radius:14px;padding:14px 18px;text-align:center;"><img src="${esc(logo)}" alt="${esc(salonName)}" style="width:auto;height:auto;max-width:180px;display:block;border:0;" /></td></tr></table></div>`
-    : `<div style="text-align:center;margin-bottom:28px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;color:#1a1a1a;">${esc(salonName)}</h1></div>`;
-  const link = slug ? `https://vellu.cc/${esc(slug)}` : "";
+  // Opbouw (08-12-2026) via _shared/clientMail.ts, zoals de klantmails uit
+  // send-emails: logo, cadeau-icoon, titel, één zin, en de code in een eigen
+  // kaart met de volle stempelkaart erboven (tot 12 stempels, anders te breed).
+  const k = clientKit(accent);
+  const eS = esc(salonName);
+  const link = slug ? `https://vellu.cc/${slug}` : "";
   const heading = txt(lang,
-    `Je ${ordinal(lang, visits)} bezoek${firstName ? `, ${firstName}` : ""}!`,
-    `Your ${ordinal(lang, visits)} visit${firstName ? `, ${firstName}` : ""}!`,
-    `¡Tu ${ordinal(lang, visits)} visita${firstName ? `, ${firstName}` : ""}!`);
-  return `<div style="font-family:Georgia,'Times New Roman',serif;max-width:520px;margin:0 auto;padding:40px 24px;color:#1a1a1a;background:#ffffff;">
-    ${header}
-    <div style="width:40px;height:1px;background:${esc(accent)};margin:0 auto 28px;"></div>
-    <h1 style="font-size:26px;font-weight:600;margin:0 0 14px;text-align:center;color:#1a1a1a;">${esc(heading)}</h1>
-    <p style="font-size:15px;line-height:1.7;color:#333;margin:0 0 24px;text-align:center;">
-      ${txt(lang,
-        `Je stempelkaart${bij} bij <strong>${esc(salonName)}</strong> is vol. Als dank: ${pct}% korting op je volgende afspraak${bij}.`,
-        `Your loyalty card${bij} at <strong>${esc(salonName)}</strong> is full. As a thank-you: ${pct}% off your next appointment${bij}.`,
-        `Tu tarjeta de fidelidad${bij} en <strong>${esc(salonName)}</strong> está completa. Como agradecimiento: ${pct}% de descuento en tu próxima cita${bij}.`)}
-    </p>
-    <div style="background:#f9f7f4;border-radius:14px;padding:22px;text-align:center;margin-bottom:24px;">
-      <div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:6px;">${txt(lang, "Jouw code", "Your code", "Tu código")}</div>
-      <div style="font-family:'Courier New',monospace;font-size:22px;font-weight:700;letter-spacing:0.12em;color:${esc(accent)};">${esc(code)}</div>
-      <div style="font-size:12px;color:#666;margin-top:8px;">${txt(lang, `${pct}% korting · geldig tot ${expires}`, `${pct}% off · valid until ${expires}`, `${pct}% de descuento · válido hasta ${expires}`)}</div>
-    </div>
-    <p style="font-size:13px;color:#666;text-align:center;line-height:1.6;margin:0 0 24px;">
-      ${txt(lang, "Vul de code in bij het boeken (bij 'Heb je een kortingscode?') of noem hem in de salon.", "Enter the code when booking (under 'Have a discount code?') or mention it in the salon.", "Introduce el código al reservar (en '¿Tienes un código de descuento?') o dilo en el salón.")}
-    </p>
-    ${link ? `<div style="text-align:center;margin-bottom:24px;"><a href="${link}" style="display:inline-block;background:${esc(accent)};color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:100px;font-size:13px;font-weight:600;letter-spacing:0.06em;">${txt(lang, "Boek nu", "Book now", "Reservar ahora")}</a></div>` : ""}
-    <p style="font-size:12px;color:#999;text-align:center;line-height:1.5;margin:0;">${txt(lang, "Bedankt dat je steeds terugkomt — tot snel!", "Thank you for coming back — see you soon!", "Gracias por volver siempre — ¡hasta pronto!")}</p>
-  </div>`;
+    `Je ${ordinal(lang, visits)} bezoek${firstName ? `, ${esc(firstName)}` : ""}!`,
+    `Your ${ordinal(lang, visits)} visit${firstName ? `, ${esc(firstName)}` : ""}!`,
+    `¡Tu ${ordinal(lang, visits)} visita${firstName ? `, ${esc(firstName)}` : ""}!`);
+  const plainBij = staffName ? txt(lang, ` bij ${staffName}`, ` with ${staffName}`, ` con ${staffName}`) : "";
+  const pre = txt(lang,
+    `${pct}% korting op je volgende afspraak${plainBij}. Je code staat erin.`,
+    `${pct}% off your next appointment${plainBij}. Your code is inside.`,
+    `${pct}% de descuento en tu próxima cita${plainBij}. Dentro tienes tu código.`);
+  return k.doc({ pre, logo, name: salonName },
+    k.head("hgift", heading, txt(lang,
+      `Je stempelkaart${bij} bij <strong>${eS}</strong> is vol. Als dank: ${pct}% korting op je volgende afspraak${bij}.`,
+      `Your loyalty card${bij} at <strong>${eS}</strong> is full. As a thank-you: ${pct}% off your next appointment${bij}.`,
+      `Tu tarjeta de fidelidad${bij} en <strong>${eS}</strong> está completa. Como agradecimiento: ${pct}% de descuento en tu próxima cita${bij}.`))
+    + k.codeBox(txt(lang, "Jouw code", "Your code", "Tu código"), code,
+      txt(lang, `${pct}% korting · geldig tot ${expires}`, `${pct}% off · valid until ${expires}`, `${pct}% de descuento · válido hasta ${expires}`),
+      visits > 0 && visits <= 12 ? k.stamps(visits, visits) : "")
+    + k.para(txt(lang,
+      "Vul de code in bij het boeken (bij 'Heb je een kortingscode?') of noem hem in de salon.",
+      "Enter the code when booking (under 'Have a discount code?') or mention it in the salon.",
+      "Introduce el código al reservar (en '¿Tienes un código de descuento?') o dilo en el salón."))
+    + (link ? k.btn(link, txt(lang, "Boek nu", "Book now", "Reservar ahora")) : "")
+    + k.foot(txt(lang, "Bedankt dat je steeds terugkomt. Tot snel!", "Thank you for coming back. See you soon!", "Gracias por volver siempre. ¡Hasta pronto!")));
 }
 
 serve(async (req) => {

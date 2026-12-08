@@ -47,6 +47,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { clientKit } from "../_shared/clientMail.ts";
 
 // VS-opmaak (fase 2, 15-11-2026), gelijk aan src/regionFormat.js: alleen een
 // salon in de VS (country_code "US") schrijft $1,234.50, 2:30 PM, 11/19/2026
@@ -192,8 +193,10 @@ function makeCode(prefix: string, pct: number): string {
   return `${p}-${pct}-${randomSuffix(5)}`;
 }
 
-// De opbouw (logo, accentkleur, code-blok) is vast; alleen de teksten wisselen
-// per taal, in dezelfde nl/en/es-drieslag als de mails in send-emails.
+// Opbouw (08-12-2026) zoals de klantmails uit send-emails, via
+// _shared/clientMail.ts: logo, rond cadeau-icoon, titel, één zin, de code groot
+// in een eigen kaart, knop naar de boekingspagina. Geen emoji meer (die toonde
+// elk toestel anders); alleen de teksten wisselen per taal (nl/en/es).
 function renderHtml({ salonName, logo, accent, firstName, code, pct, slug, lang, validUntil }: {
   salonName: string;
   logo: string | null;
@@ -205,35 +208,30 @@ function renderHtml({ salonName, logo, accent, firstName, code, pct, slug, lang,
   lang: string;
   validUntil: string; // "31 oktober" / "31 October" / "31 de octubre" (uitDatum)
 }) {
-  const header = logo
-    // Alleen de breedte begrenzen (max-width én max-height samen plet het logo)
-    // en een wit kaartje eronder voor de donkere modus. Zie send-emails.
-    ? `<div style="text-align:center;margin-bottom:28px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:separate;"><tr><td style="background:#ffffff;border-radius:14px;padding:14px 18px;text-align:center;"><img src="${esc(logo)}" alt="${esc(salonName)}" style="width:auto;height:auto;max-width:180px;display:block;border:0;" /></td></tr></table></div>`
-    : `<div style="text-align:center;margin-bottom:28px;"><h1 style="font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;color:#1a1a1a;">${esc(salonName)}</h1></div>`;
-  const link = slug ? `https://vellu.cc/${esc(slug)}` : "";
+  const k = clientKit(accent);
+  const eS = esc(salonName);
+  const eF = esc(firstName);
+  const link = slug ? `https://vellu.cc/${slug}` : "";
   const heading = firstName
-    ? txt(lang, `Gefeliciteerd, ${firstName}!`, `Happy birthday, ${firstName}!`, `¡Feliz cumpleaños, ${firstName}!`)
+    ? txt(lang, `Gefeliciteerd, ${eF}!`, `Happy birthday, ${eF}!`, `¡Feliz cumpleaños, ${eF}!`)
     : txt(lang, "Gefeliciteerd!", "Happy birthday!", "¡Feliz cumpleaños!");
-  return `<div style="font-family:Georgia,'Times New Roman',serif;max-width:520px;margin:0 auto;padding:40px 24px;color:#1a1a1a;background:#ffffff;">
-    ${header}
-    <div style="width:40px;height:1px;background:${esc(accent)};margin:0 auto 28px;"></div>
-    <h1 style="font-size:26px;font-weight:600;margin:0 0 14px;text-align:center;color:#1a1a1a;">🎉 ${esc(heading)}</h1>
-    <p style="font-size:15px;line-height:1.7;color:#333;margin:0 0 24px;text-align:center;">
-      ${txt(lang,
-        `Van iedereen bij <strong>${esc(salonName)}</strong> — een fijne verjaardag toegewenst. Als kadootje ${pct}% korting op je volgende afspraak.`,
-        `From everyone at <strong>${esc(salonName)}</strong> — wishing you a wonderful birthday. As a little gift, enjoy ${pct}% off your next appointment.`,
-        `De parte de todos en <strong>${esc(salonName)}</strong> — te deseamos un feliz cumpleaños. Como regalo, ${pct}% de descuento en tu próxima cita.`)}
-    </p>
-    <div style="background:#f9f7f4;border-radius:14px;padding:22px;text-align:center;margin-bottom:24px;">
-      <div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:6px;">${txt(lang, "Jouw code", "Your code", "Tu código")}</div>
-      <div style="font-family:'Courier New',monospace;font-size:22px;font-weight:700;letter-spacing:0.12em;color:${esc(accent)};">${esc(code)}</div>
-      <div style="font-size:12px;color:#666;margin-top:8px;">${txt(lang, `${pct}% korting · geldig t/m ${esc(validUntil)}`, `${pct}% off · valid until ${esc(validUntil)}`, `${pct}% de descuento · válido hasta el ${esc(validUntil)}`)}</div>
-    </div>
-    ${link ? `<div style="text-align:center;margin-bottom:24px;"><a href="${link}" style="display:inline-block;background:${esc(accent)};color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:100px;font-size:13px;font-weight:600;letter-spacing:0.06em;">${txt(lang, "Boek nu", "Book now", "Reservar ahora")}</a></div>` : ""}
-    <p style="font-size:12px;color:#999;text-align:center;line-height:1.5;margin:0;">
-      🎂 ${txt(lang, "Nog een fijne dag, van ons allemaal!", "Have a lovely day, from all of us!", "¡Que tengas un día precioso, de parte de todos!")}
-    </p>
-  </div>`;
+  const pre = txt(lang,
+    `Een kadootje van ${salonName}: ${pct}% korting op je volgende afspraak.`,
+    `A little gift from ${salonName}: ${pct}% off your next appointment.`,
+    `Un regalo de ${salonName}: ${pct}% de descuento en tu próxima cita.`);
+  return k.doc({ pre, logo, name: salonName },
+    k.head("hgift", heading, txt(lang,
+      `Van iedereen bij <strong>${eS}</strong> een fijne verjaardag toegewenst. Als kadootje krijg je ${pct}% korting op je volgende afspraak.`,
+      `Wishing you a wonderful birthday from everyone at <strong>${eS}</strong>. As a little gift, enjoy ${pct}% off your next appointment.`,
+      `De parte de todos en <strong>${eS}</strong>, te deseamos un feliz cumpleaños. Como regalo, ${pct}% de descuento en tu próxima cita.`))
+    + k.codeBox(txt(lang, "Jouw code", "Your code", "Tu código"), code,
+      txt(lang, `${pct}% korting · geldig t/m ${esc(validUntil)}`, `${pct}% off · valid until ${esc(validUntil)}`, `${pct}% de descuento · válido hasta el ${esc(validUntil)}`))
+    + k.para(txt(lang,
+      "Vul de code in bij het boeken (bij 'Heb je een kortingscode?') of noem hem in de salon.",
+      "Enter the code when booking (under 'Have a discount code?') or mention it in the salon.",
+      "Introduce el código al reservar (en '¿Tienes un código de descuento?') o dilo en el salón."))
+    + (link ? k.btn(link, txt(lang, "Boek nu", "Book now", "Reservar ahora")) : "")
+    + k.foot(txt(lang, "Nog een fijne dag, van ons allemaal!", "Have a lovely day, from all of us!", "¡Que tengas un día precioso, de parte de todos!")));
 }
 
 // Laatste dag van de maand waarin de mail de deur uit ging: de standaard
