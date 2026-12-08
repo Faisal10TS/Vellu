@@ -199,6 +199,14 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/admin-salon/index.ts"
 
+[functions.admin-password-reset]
+enabled = true
+# Supporthulp in vellu.cc/admin (08-12-2026): de gewone herstelmail naar het
+# exacte login-adres van een salon sturen. Controleert zelf of de aanroeper in
+# app_admins staat, zoals admin-salon; verify_jwt=false volgens het huispatroon.
+verify_jwt = false
+entrypoint = "./functions/admin-password-reset/index.ts"
+
 [functions.parse-price-list]
 enabled = true
 # Prijslijst inlezen met Claude (24-10-2026). Alleen voor ingelogde eigenaren:

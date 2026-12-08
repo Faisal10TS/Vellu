@@ -213,6 +213,35 @@ function collapsePayments(events) {
   const settled = new Set(events.filter(e => e.event_type !== "first_payment.created" && e.mollie_payment_id).map(e => e.mollie_payment_id));
   return events.filter(e => !(e.event_type === "first_payment.created" && e.mollie_payment_id && settled.has(e.mollie_payment_id)));
 }
+// Supporthulp bij inloggen (08-12-2026, na Get Niq'd Up: login get.niqdup@gmail.com,
+// ze typte getniqdup@gmail.com). Spiegel van public.gmail_canon (migratie
+// 20261208133314): Gmail negeert puntjes en +label en googlemail.com = gmail.com,
+// Supabase Auth niet. Alleen strikte ASCII gmail-adressen, anders null.
+const gmailCanon = (e) => {
+  const m = String(e || "").trim().toLowerCase().match(/^([a-z0-9.]+)(\+[a-z0-9._-]*)?@(gmail|googlemail)\.com$/);
+  const local = m ? m[1].replace(/\./g, "") : "";
+  return local ? `${local}@gmail.com` : null;
+};
+// Hoe staat een ander adres tegenover het login-adres? none (leeg), same,
+// gmail_variant (zelfde inbox, andere schrijfwijze) of different.
+function addrRelation(login, other) {
+  const a = String(login || "").trim().toLowerCase(), b = String(other || "").trim().toLowerCase();
+  if (!b) return "none";
+  if (a === b) return "same";
+  const ca = gmailCanon(a);
+  return ca && ca === gmailCanon(b) ? "gmail_variant" : "different";
+}
+const RESET_ERROR_TEXT = {
+  too_soon: "Supabase refused for now: too many emails (one per minute per account, and a limit for all of Vellu). Nothing new was sent; try again in a minute.",
+  deactivated: "This salon is deactivated, so its login is blocked. Nothing was sent; reactivate the salon first.",
+  banned: "This login is blocked, so a reset link would not work. Nothing was sent.",
+  demo: "The demo salon cannot receive emails. Nothing was sent.",
+  no_login: "This salon has no login address. Nothing was sent.",
+  not_found: "This salon no longer exists. Nothing was sent.",
+  unauthorized: "You are not signed in as admin (refresh the page). Nothing was sent.",
+  not_sent: "Supabase accepted the request but did not record a sent email. Check the Auth logs in Supabase before trying again.",
+};
+
 function StatusPill({ badge }) {
   return <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: badge.color, background: `${badge.color}1a`, borderRadius: 6, padding: "3px 10px", whiteSpace: "nowrap" }}>{badge.label}</span>;
 }
@@ -300,6 +329,19 @@ export default function AdminDashboard({ onLogout }) {
   // Salons-tab sorteren en het detailpaneel (salon-id of null).
   const [salonSort, setSalonSort] = useState({ key: "created", dir: -1 });
   const [detailId, setDetailId] = useState(null);
+  // Supporthulp bij inloggen (08-12-2026): per salon het exacte login-adres
+  // uit auth.users (admin_salon_logins) en de knop voor een herstellink
+  // (edge function admin-password-reset). resetFor = { id, name, login } zolang
+  // het bevestigvenster open is; resetMsg = uitkomst, per salon.
+  const [logins, setLogins] = useState([]);
+  const [resetFor, setResetFor] = useState(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMsg, setResetMsg] = useState(null); // { id, ok, text }
+  const [copied, setCopied] = useState("");
+  const resetOpen = useRef(false);
+  resetOpen.current = !!resetFor;
+  const resetBusyRef = useRef(false);
+  resetBusyRef.current = resetBusy;
   const [fileBusy, setFileBusy] = useState("");
   const [search, setSearch] = useState("");
   // Het peilmoment waar de trial-window tegen afgerekend wordt. Staat bewust in
@@ -340,10 +382,11 @@ export default function AdminDashboard({ onLogout }) {
         ["admin_price_list_imports"],
         ["admin_payment_events", { p_days: 120 }],
         ["admin_lifecycle_emails"],
+        ["admin_salon_logins"],
       ];
       const results = await Promise.all(calls.map(([fn, args]) => supabase.rpc(fn, args).then(r => r, e => ({ data: null, error: { message: String(e?.message || e) } }))));
       if (seq !== loadSeq.current) return;
-      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le] = results;
+      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg] = results;
       // Een kapotte RPC gaf vroeger alleen een lege tab (augustus 2026: drie
       // tabs wekenlang leeg zonder melding). Nu staat bovenaan wat niet laadde.
       setLoadErrors(results.map((r, i) => r.error ? { fn: calls[i][0], message: r.error.message || String(r.error.code || "error") } : null).filter(Boolean));
@@ -365,6 +408,7 @@ export default function AdminDashboard({ onLogout }) {
       put(pi, setPriceImports);
       put(pe, setPayEvents);
       put(le, setLifeEmails);
+      put(lg, setLogins);
       setLoaded(true);
       setLoadedAt(Date.now());
       setNow(Date.now());
@@ -403,7 +447,7 @@ export default function AdminDashboard({ onLogout }) {
   // elk uur draaiden. Alleen als de pagina zichtbaar is (een tabblad op de
   // achtergrond vraagt niets op) en de laatste lading minstens 10 minuten oud
   // is (geen dubbele lading vlak na Refresh of na een ander venster).
-  // Zestien RPC's per uur per open dashboard: verwaarloosbaar.
+  // Zeventien RPC's per uur per open dashboard: verwaarloosbaar.
   useEffect(() => {
     if (!isAdmin) return;
     const STALE_MS = 10 * 60_000;
@@ -424,10 +468,15 @@ export default function AdminDashboard({ onLogout }) {
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setMe(data?.user?.email || null)).catch(() => {});
   }, []);
-  // Detailpaneel sluit met Escape.
+  // Detailpaneel sluit met Escape. Staat het bevestigvenster voor de
+  // herstellink open, dan sluit Escape eerst alleen dat venster.
   useEffect(() => {
     if (!detailId) return;
-    const onKey = (e) => { if (e.key === "Escape") setDetailId(null); };
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      if (resetOpen.current) { setResetFor(f => (resetBusyRef.current ? f : null)); return; }
+      setDetailId(null);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [detailId]);
@@ -488,6 +537,44 @@ export default function AdminDashboard({ onLogout }) {
       // Alles opnieuw: de salon verdwijnt ook uit onboarding, aandacht e.d.
       await loadAll();
     } finally { setSalonActionBusy(false); }
+  };
+
+  // Alleen de login-gegevens opnieuw (na een herstellink: recovery_sent_at).
+  const reloadLogins = async () => {
+    const { data, error } = await supabase.rpc("admin_salon_logins");
+    if (!error) setLogins(data || []);
+  };
+  // Herstellink naar het exacte login-adres (edge function admin-password-reset).
+  // Gaat pas na het bevestigvenster, en de functie stuurt alleen als het
+  // login-adres nog gelijk is aan wat daar stond (expect_email).
+  const runReset = async () => {
+    if (!resetFor || resetBusy) return;
+    const { id, login } = resetFor;
+    setResetBusy(true);
+    try {
+      let res = null, error = null;
+      try {
+        const r = await supabase.functions.invoke("admin-password-reset", { body: { owner_id: id, expect_email: login } });
+        res = r.data; error = r.error;
+      } catch (e) { error = e; }
+      if (error) { try { res = await error.context?.json?.(); } catch { res = null; } }
+      if (error || !res?.ok) {
+        const code = res?.error || error?.message || "unknown";
+        const text = code === "login_changed"
+          ? `The login address changed since this page loaded${res?.login_email ? ` (now ${res.login_email})` : ""}. Nothing was sent; check the address and try again.`
+          : code === "send_failed"
+          ? `Supabase could not send it (${[res?.status, res?.code].filter(Boolean).join(" ") || "unknown error"}). Nothing was sent.`
+          : RESET_ERROR_TEXT[code] || `Failed: ${code}. Nothing was sent.`;
+        setResetMsg({ id, ok: false, text });
+      } else {
+        setResetMsg({ id, ok: true, text: `Reset link sent to ${res.sent_to} at ${new Date(res.recovery_sent_at || Date.now()).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}. Ask them to check spam too; the email comes from Vellu.` });
+      }
+      setResetFor(null);
+      await reloadLogins();
+    } finally { setResetBusy(false); }
+  };
+  const copyText = async (key, text) => {
+    try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(k => (k === key ? "" : k)), 1500); } catch { /* geen klembord */ }
   };
 
   const sendInvites = async (mode, only, testLang = "en") => {
@@ -559,10 +646,20 @@ export default function AdminDashboard({ onLogout }) {
     );
   }
 
-  // Filtered salons (client-side search so small dataset is fine)
+  // Login-gegevens per salon (admin_salon_logins).
+  const loginById = new Map(logins.map(l => [l.owner_id, l]));
+  // Filtered salons (client-side search so small dataset is fine). Zoekt ook
+  // op het login-adres, en een Gmail-adres vindt ook zijn schrijfwijzen met of
+  // zonder puntjes (08-12-2026: wat de salon intypt is niet altijd haar login).
   const q = search.trim().toLowerCase();
+  const qCanon = gmailCanon(q);
   const visibleSalons = q
-    ? salons.filter(s => (s.business_name || "").toLowerCase().includes(q) || (s.email || "").toLowerCase().includes(q) || (s.slug || "").toLowerCase().includes(q) || (s.city || "").toLowerCase().includes(q))
+    ? salons.filter(s => {
+      const lg = loginById.get(s.id);
+      return (s.business_name || "").toLowerCase().includes(q) || (s.email || "").toLowerCase().includes(q) || (s.slug || "").toLowerCase().includes(q) || (s.city || "").toLowerCase().includes(q)
+        || (lg?.login_email || "").toLowerCase().includes(q)
+        || (!!qCanon && [s.email, lg?.login_email, lg?.salon_email].some(e => gmailCanon(e) === qCanon));
+    })
     : salons;
 
   // Onboarding: wie loopt vast? Geen zichtbare diensten (boekingspagina leeg),
@@ -1315,7 +1412,8 @@ export default function AdminDashboard({ onLogout }) {
             <div style={{ marginBottom: 12 }}>
               <input
                 className="input-field"
-                placeholder="Search by name, email, slug, or city…"
+                placeholder="Search by name, email or login, slug, or city…"
+                title="A Gmail address also finds the same inbox spelled with or without dots."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 style={{ fontSize: 13, padding: "10px 14px", width: "100%", maxWidth: 400 }}
@@ -1366,6 +1464,15 @@ export default function AdminDashboard({ onLogout }) {
                         <td style={{ padding: "12px 14px" }}>
                           {salonBtn(s.id, s.business_name || "(no name)", { fontWeight: 500 })}
                           <div style={{ fontSize: 10, color: c.textMuted }}>{s.email} · {s.city || "—"}</div>
+                          {/* Login-adres wijkt af van het profieladres: dan weet
+                              de salon vaak niet waarmee ze inlogt. */}
+                          {(() => {
+                            const lg = loginById.get(s.id);
+                            const rel = lg?.login_email ? addrRelation(lg.login_email, s.email) : "same";
+                            return rel === "different" || rel === "gmail_variant" ? (
+                              <div data-salon-login-differs style={{ fontSize: 10, color: c.warning, marginTop: 2 }}>Login: {lg.login_email}</div>
+                            ) : null;
+                          })()}
                           {s.deactivated_at && (
                             <div data-salon-deactivated style={{ fontSize: 10, color: c.danger, marginTop: 3 }}>
                               Deactivated {fmtDate(s.deactivated_at)}{s.deactivated_reason ? ` · ${s.deactivated_reason}` : ""}
@@ -1827,6 +1934,28 @@ export default function AdminDashboard({ onLogout }) {
           ["Referral code", s.referral_code || "—"],
         ];
         const toneCol = { ok: c.success, warn: c.warning, bad: c.danger, muted: c.textMuted };
+        // Login (08-12-2026): exact adres uit auth.users en hoe het zich
+        // verhoudt tot het profieladres (owner-mails) en het salonadres
+        // (boekingspagina). Wijkt een van beide af, dan valt dat op.
+        const lg = loginById.get(detailId);
+        const loginsFailed = loadErrors.some(e => e.fn === "admin_salon_logins");
+        const relProfile = lg?.login_email ? addrRelation(lg.login_email, lg.profile_email) : "none";
+        const relSalon = lg?.login_email ? addrRelation(lg.login_email, lg.salon_email) : "none";
+        const loginDiffers = [relProfile, relSalon].some(r => r === "different" || r === "gmail_variant");
+        const blocked = !!s.deactivated_at || (!!lg?.banned_until && new Date(lg.banned_until).getTime() > Date.now());
+        const addrNote = (key, what, addr, rel) => (rel === "different" || rel === "gmail_variant") && (
+          <div key={key} data-login-note={key} data-login-rel={rel} style={{ marginTop: 8, fontSize: 12, lineHeight: 1.5, color: c.text, background: `${c.warning}14`, border: `1px solid ${c.warning}55`, borderRadius: 8, padding: "8px 10px" }}>
+            <span style={{ color: c.warning, fontWeight: 600 }}>{what}: </span>
+            <span style={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>{addr}</span>
+            <div style={{ color: c.textSub, fontSize: 11, marginTop: 3 }}>
+              {rel === "gmail_variant"
+                ? "Same Gmail inbox, different spelling. Gmail ignores dots, the Vellu login does not: they must sign in with the exact login address above."
+                : key === "profile"
+                ? "Not the login address. Vellu's emails to the owner go here, but they sign in with the login address above."
+                : "Not the login address. This is the contact address on the booking page; they sign in with the login address above."}
+            </div>
+          </div>
+        );
         return (
           <div onClick={() => setDetailId(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 400, display: "flex", justifyContent: "flex-end" }}>
             <aside data-salon-detail={s.slug} role="dialog" aria-modal="true" aria-label={`${nameOf(s)} details`} onClick={e => e.stopPropagation()}
@@ -1878,6 +2007,60 @@ export default function AdminDashboard({ onLogout }) {
                 </div>
               )}
 
+              <Section title="Login">
+                {!lg ? (
+                  <div style={{ fontSize: 12, color: loginsFailed ? c.danger : c.textMuted }}>
+                    {loginsFailed ? "Login details did not load (see the error at the top)." : loaded ? "No login account found for this salon." : "Loading…"}
+                  </div>
+                ) : (
+                  <div data-salon-login>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "9px 12px", borderRadius: 8, border: `1px solid ${loginDiffers ? `${c.warning}88` : c.border}`, background: loginDiffers ? `${c.warning}0d` : c.bgCard }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={label}>Login address (exact)</div>
+                        <div data-login-email style={{ fontFamily: "monospace", fontSize: 13, marginTop: 3, overflowWrap: "anywhere" }}>{lg.login_email || "—"}</div>
+                      </div>
+                      {lg.login_email && (
+                        <button type="button" className="btn-ghost" data-login-copy onClick={() => copyText(`login-${detailId}`, lg.login_email)} style={{ fontSize: 10, padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                          {copied === `login-${detailId}` ? "Copied" : "Copy"}
+                        </button>
+                      )}
+                    </div>
+                    {addrNote("profile", "Profile email", lg.profile_email, relProfile)}
+                    {addrNote("salon", "Salon email", lg.salon_email, relSalon)}
+                    <div style={{ marginTop: 6 }}>
+                      {row("signin", "Last sign-in", lg.last_sign_in_at ? <span title={fmtDateTime(lg.last_sign_in_at)}>{relTime(lg.last_sign_in_at)}</span> : "never")}
+                      {row("session", "Still signed in", lg.sessions_30d > 0
+                        ? <span title={lg.session_last_at ? `Last active ${fmtDateTime(lg.session_last_at)}` : undefined}>{`${lg.sessions_30d} session${lg.sessions_30d === 1 ? "" : "s"}, last active ${relTime(lg.session_last_at)}`}</span>
+                        : "no session in 30 days",
+                        lg.sessions_30d > 0 ? "If they cannot sign in on a new device, they may still be signed in on another one." : null)}
+                      {row("recovery", "Reset link last sent", <span data-login-recovery>{!lg.recovery_sent_at ? "never"
+                        : Date.now() - new Date(lg.recovery_sent_at).getTime() < 60_000 ? `${fmtDateTime(lg.recovery_sent_at)} (just now)`
+                        : Date.now() - new Date(lg.recovery_sent_at).getTime() < 30 * 864e5 ? `${fmtDateTime(lg.recovery_sent_at)} (${relTime(lg.recovery_sent_at)})`
+                        : fmtDate(lg.recovery_sent_at)}</span>)}
+                      {!lg.email_confirmed_at && row("confirmed", <span style={{ color: c.warning }}>Email address not confirmed</span>, "")}
+                      {blocked && row("blocked", <span style={{ color: c.danger }}>{s.deactivated_at ? "Login blocked (salon deactivated)" : "Login blocked"}</span>, lg.banned_until ? `until ${fmtDate(lg.banned_until)}` : "")}
+                    </div>
+                    {resetMsg?.id === detailId && (
+                      <div data-reset-msg={resetMsg.ok ? "ok" : "error"} role="status" style={{ marginTop: 10, fontSize: 12, lineHeight: 1.5, color: resetMsg.ok ? c.success : c.danger, background: `${resetMsg.ok ? c.success : c.danger}14`, border: `1px solid ${resetMsg.ok ? c.success : c.danger}44`, borderRadius: 8, padding: "8px 10px" }}>
+                        {resetMsg.text}
+                      </div>
+                    )}
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 12 }}>
+                      <button type="button" className="btn-ghost" data-reset-open disabled={!lg.login_email || blocked}
+                        onClick={() => setResetFor({ id: detailId, name: nameOf(s), login: lg.login_email, openedAt: Date.now() })}
+                        style={{ fontSize: 11, padding: "8px 14px", display: "inline-flex", alignItems: "center", gap: 7, opacity: !lg.login_email || blocked ? 0.45 : 1 }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                        Send reset link
+                      </button>
+                      <span style={{ fontSize: 11, color: c.textMuted, lineHeight: 1.5, flex: "1 1 220px" }}>
+                        Emails the normal Vellu "reset your password" link to the login address. Asks to confirm first.
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </Section>
+
               {cancel && (
                 <Section title="Cancellation">
                   <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.6 }}>
@@ -1918,6 +2101,36 @@ export default function AdminDashboard({ onLogout }) {
           </div>
         );
       })()}
+
+      {/* Bevestigen vóór de herstellink: het is een mail aan een klant. Toont
+          het exacte adres; de functie stuurt alleen als dat nog klopt. Boven
+          het salonpaneel; Escape of ernaast klikken sluit alleen dit venster. */}
+      {resetFor && (
+        <div onClick={() => !resetBusy && setResetFor(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 450 }}>
+          <div onClick={e => e.stopPropagation()} data-reset-modal role="dialog" aria-modal="true" aria-label="Send reset link"
+            style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 480, width: "100%", color: c.text, maxHeight: "calc(100vh - 48px)", overflowY: "auto", boxSizing: "border-box", fontFamily: "'Jost',sans-serif" }}>
+            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, marginBottom: 10 }}>Send a reset link to {resetFor.name}?</div>
+            <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.6 }}>The normal Vellu password reset email goes to this exact login address:</div>
+            <div data-reset-to style={{ fontFamily: "monospace", fontSize: 14, margin: "10px 0 12px", padding: "10px 12px", borderRadius: 8, border: `1px solid ${c.border}`, background: c.bgCard, overflowWrap: "anywhere" }}>{resetFor.login}</div>
+            <ul style={{ margin: "0 0 16px", paddingLeft: 18, fontSize: 12, color: c.textSub, lineHeight: 1.6 }}>
+              <li>This emails the salon. Only send it when they asked for help.</li>
+              <li>The link opens vellu.cc/owner, where they choose a new password. Their current password keeps working until then.</li>
+              <li>Supabase allows one email per minute per account.</li>
+            </ul>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn-ghost" data-reset-cancel disabled={resetBusy} onClick={() => setResetFor(null)} style={{ flex: 1 }}>Cancel</button>
+              {/* Op laptopschermen ligt deze knop soms precies onder "Send reset
+                  link" in het paneel: de tweede klik van een dubbelklik telt
+                  dan niet als bevestiging (review 08-12). */}
+              <button type="button" className="btn-primary" data-reset-go disabled={resetBusy}
+                onClick={(e) => { if (e.detail > 1 || Date.now() - (resetFor.openedAt || 0) < 600) return; runReset(); }}
+                style={{ flex: 1, opacity: resetBusy ? 0.5 : 1 }}>
+                {resetBusy ? "Sending…" : "Send email"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 }
