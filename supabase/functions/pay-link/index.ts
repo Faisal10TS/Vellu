@@ -352,9 +352,16 @@ serve(async (req) => {
       const due = dueFor(profile, link, now);
       if (!due) return closed();
       if (!link.opened_at) await supabase.from("pay_links").update({ opened_at: new Date(now).toISOString() }).eq("id", link.id).is("opened_at", null);
+      // De salonnaam (08-12-2026, Faisal: "hoe weet ze voor welk account ze
+      // betaalt?"): alleen bij "ready", dus alleen met een geldig token en als
+      // er echt iets te betalen is. De naam staat toch al op de boekingspagina.
+      // Bewust NIET in de Mollie-omschrijving: die wordt de naam van het
+      // abonnement en staat dan op elke maandelijkse afschrijving, anders dan
+      // bij salons die in de app betalen.
+      const salon = String(profile.business_name || "").trim().slice(0, 80) || null;
       return json(200, due.mode === "autopay"
-        ? { state: "ready", mode: "autopay", plan: due.plan, interval: "monthly", amount: due.amount, first_charge_date: due.firstChargeDate, methods: due.methods, last: returned ? lastState : null }
-        : { state: "ready", mode: "pay", plan: due.plan, interval: due.interval, amount: due.amount, last: returned ? lastState : null },
+        ? { state: "ready", mode: "autopay", salon, plan: due.plan, interval: "monthly", amount: due.amount, first_charge_date: due.firstChargeDate, methods: due.methods, last: returned ? lastState : null }
+        : { state: "ready", mode: "pay", salon, plan: due.plan, interval: due.interval, amount: due.amount, last: returned ? lastState : null },
       origin);
     }
 

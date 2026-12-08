@@ -32,7 +32,7 @@ const TXT = {
     kicker: "Je Vellu-abonnement",
     payTitle: "Betaal je abonnement",
     autoTitle: "Automatisch betalen aanzetten",
-    plan: "Plan", interval: "Betaling", amount: "Bedrag", firstCharge: "Eerste afschrijving",
+    salon: "Salon", plan: "Plan", interval: "Betaling", amount: "Bedrag", firstCharge: "Eerste afschrijving",
     monthly: "Maandelijks", yearly: "Jaarlijks",
     perMonth: "per maand", perYear: "per jaar",
     payMonthly: (a, p) => `Je betaalt nu ${a} voor een maand ${p}. Daarna schrijven we elke maand automatisch af. Opzeggen kan altijd in je dashboard.`,
@@ -70,7 +70,7 @@ const TXT = {
     kicker: "Your Vellu subscription",
     payTitle: "Pay your subscription",
     autoTitle: "Turn on automatic payment",
-    plan: "Plan", interval: "Billing", amount: "Amount", firstCharge: "First charge",
+    salon: "Salon", plan: "Plan", interval: "Billing", amount: "Amount", firstCharge: "First charge",
     monthly: "Monthly", yearly: "Yearly",
     perMonth: "per month", perYear: "per year",
     payMonthly: (a, p) => `You pay ${a} now for one month of ${p}. After that we charge automatically every month. You can cancel any time in your dashboard.`,
@@ -108,7 +108,7 @@ const TXT = {
     kicker: "Tu suscripción de Vellu",
     payTitle: "Paga tu suscripción",
     autoTitle: "Activar el pago automático",
-    plan: "Plan", interval: "Pago", amount: "Importe", firstCharge: "Primer cobro",
+    salon: "Salón", plan: "Plan", interval: "Pago", amount: "Importe", firstCharge: "Primer cobro",
     monthly: "Mensual", yearly: "Anual",
     perMonth: "al mes", perYear: "al año",
     payMonthly: (a, p) => `Pagas ahora ${a} por un mes de ${p}. Después cobramos automáticamente cada mes. Puedes cancelar cuando quieras en tu panel.`,
@@ -286,6 +286,7 @@ export default function PayLinkPage() {
         <div style={kicker}>{T.kicker}</div>
         <h1 style={h1}>{auto ? T.autoTitle : T.payTitle}</h1>
         <div style={{ border: `1px solid ${AT.PUTTY}`, borderRadius: R + 4, padding: "2px 16px", margin: "4px 0 18px", background: c.bg }}>
+          {info.salon && <div data-pay-salon>{row(T.salon, info.salon)}</div>}
           {row(T.plan, pl)}
           {auto
             ? <>{row(T.amount, `${eur(info.amount)} ${T.perMonth}`)}{row(T.firstCharge, fmtDay(info.first_charge_date, lang), true)}</>
