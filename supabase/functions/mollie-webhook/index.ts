@@ -301,8 +301,12 @@ async function notifyPaymentFailed(
   const reasonCode = String(det.failureReason || payment.status || "");
   const reasonMessage = String(det.failureMessage || "");
   const p = profile;
+  // Oude checkout die pas mislukt of verloopt nadat de salon al betaald heeft
+  // (zie checkoutSuperseded): geen mail "niet gelukt" naar de salon, wel het
+  // seintje hieronder.
+  const superseded = extra?.superseded === true;
 
-  try {
+  if (!superseded) try {
     await fetch(`${SUPABASE_URL}/functions/v1/send-emails`, {
       method: "POST",
       headers: { "x-internal-secret": SUPABASE_SERVICE_KEY, "Content-Type": "application/json" },
@@ -322,8 +326,14 @@ async function notifyPaymentFailed(
           billing_interval: meta?.billing_interval || p.billing_interval || "monthly",
           amount: parseFloat(payment.amount.value),
           trial_ends_at: p.trial_ends_at || null,
+          // Einde van de toegang (08-12-2026): de mail zegt daarmee of het
+          // dashboard nog open is of gepauzeerd. past_due krijgt geen coulance.
+          plan_expires_at: p.plan_expires_at || null,
           reason_code: reasonCode,
           reason_message: reasonMessage,
+          // Een SEPA-incasso (verlenging na een iDEAL-machtiging) heeft geen
+          // failureReason, wel een bankcode, bijv. AM04 = onvoldoende saldo.
+          bank_reason_code: String(det.bankReasonCode || ""),
           ...(extra || {}),
         },
       }),
@@ -343,6 +353,7 @@ async function notifyPaymentFailed(
         `Reden: ${reasonCode}${reasonMessage ? ` — ${reasonMessage}` : ""}`,
         det.cardIssuer ? `Kaart: ${det.cardLabel || "?"} van ${det.cardIssuer} (${det.cardIssuerCountry || "?"})` : "",
         `Mollie: ${payment.id}`,
+        superseded ? "Oudere checkout: de salon had daarna al betaald, dus ze kreeg hier GEEN mail over." : "",
       ].filter(Boolean).join("<br/>");
       await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -353,12 +364,32 @@ async function notifyPaymentFailed(
           subject: `Betaling mislukt: ${p.business_name || ownerId}`,
           html: `<div style="font-family:Arial,sans-serif;max-width:640px;">
             <h2 style="margin:0 0 12px;">Een salon kon niet betalen</h2>
-            <p style="color:#666;margin:0 0 16px;">De salon heeft hier zelf een mail over gekregen met wat te doen.</p>
+            <p style="color:#666;margin:0 0 16px;">${superseded ? "De salon heeft al betaald; dit was een oudere checkout. Geen actie nodig." : "De salon heeft hier zelf een mail over gekregen met wat te doen."}</p>
             <p style="font-size:13px;line-height:1.7;">${detail}</p></div>`,
         }),
       });
     }
   } catch (e) { console.error("admin alert error:", e); }
+}
+
+// Een checkout (eerste maandbetaling of jaarbetaling vanaf het plan-scherm) die
+// pas mislukt of verloopt nadat de salon al met een TWEEDE checkout betaalde:
+// tabblad dicht, opnieuw begonnen, en de eerste iDEAL-betaling verloopt na een
+// kwartier. "Je betaling is niet gelukt" klopt dan niet meer (08-12-2026).
+// Herkenbaar aan: ze staat al op active met een abonnement (create-subscription
+// weigert dan elke nieuwe checkout, dus deze betaling is van daarvoor), of er
+// begon een betaalde periode NA het aanmaken van deze betaling. Alleen voor de
+// checkout-takken: bij een verlenging stond het profiel juist nog op active.
+// De tweede regel alleen bij een lopend, niet opgezegd abonnement:
+// current_period_start kan in de toekomst liggen (betaald vóór het einde van
+// de toegang), en na een storno staat ze op past_due zonder dat die datum
+// verschuift. Dan is een mislukte nieuwe checkout wél haar probleem.
+function checkoutSuperseded(payment: MolliePayment, profile: Record<string, unknown>): boolean {
+  if (profile.subscription_status === "active" && profile.mollie_subscription_id) return true;
+  if (profile.subscription_status !== "active" || profile.cancel_at_period_end === true) return false;
+  const created = payment.createdAt ? new Date(payment.createdAt).getTime() : NaN;
+  const cps = profile.current_period_start ? new Date(String(profile.current_period_start)).getTime() : NaN;
+  return Number.isFinite(created) && Number.isFinite(cps) && cps > created;
 }
 
 // ── Verwerkt pas als alles gelukt is ──────────────────────────────────────
@@ -798,7 +829,7 @@ async function processEvent(
   const meta = payment.metadata as { plan?: string; billing_interval?: string; kind?: string } | null;
   const { data: profile, error: profErr } = await supabase
     .from("profiles")
-    .select("id, plan, billing_interval, mollie_customer_id, mollie_mandate_id, mollie_subscription_id, plan_expires_at, subscription_status, cancel_at_period_end, cancelled_at, referral_credit_days, referral_credit_days_redeemed, email, business_name, country_code, timezone, salon_lang, btw_id, trial_ends_at, deactivated_at")
+    .select("id, plan, billing_interval, mollie_customer_id, mollie_mandate_id, mollie_subscription_id, plan_expires_at, subscription_status, cancel_at_period_end, cancelled_at, referral_credit_days, referral_credit_days_redeemed, email, business_name, country_code, timezone, salon_lang, btw_id, trial_ends_at, deactivated_at, current_period_start")
     .eq("id", ownerId)
     .maybeSingle();
   if (profErr) {
@@ -969,8 +1000,9 @@ async function processEvent(
     } else if (["failed", "expired", "canceled"].includes(payment.status)) {
       // Zelfde mislukte-betaling-afhandeling als bij het maandpad: een mail
       // naar de salon en een seintje naar de beheerder. Uitgefactoreerd zodat
-      // beide takken exact hetzelfde doen.
-      await notifyPaymentFailed(payment, profile, meta, ownerId);
+      // beide takken exact hetzelfde doen. Een oude checkout na een gelukte
+      // tweede betaling krijgt geen salonmail (checkoutSuperseded).
+      await notifyPaymentFailed(payment, profile, meta, ownerId, checkoutSuperseded(payment, profile) ? { superseded: true } : undefined);
       return handled();
     }
     return handled(terminal);
@@ -1426,7 +1458,8 @@ async function processEvent(
       } catch (e) { console.error("subscription_invoice email error:", e); }
       return handled();
     } else if (["failed", "expired", "canceled"].includes(payment.status)) {
-      await notifyPaymentFailed(payment, profile, meta, ownerId);
+      // Oude checkout na een gelukte tweede betaling: geen salonmail.
+      await notifyPaymentFailed(payment, profile, meta, ownerId, checkoutSuperseded(payment, profile) ? { superseded: true } : undefined);
       return handled();
     }
     return handled(terminal);
@@ -1756,7 +1789,9 @@ async function processEvent(
       // Een mislukte verlenging: zelfde mail aan de salon en seintje aan de
       // beheerder als bij een mislukte eerste betaling. Hier ging tot
       // 05-10-2026 niets uit; de salon stond zonder uitleg voor de plan-muur.
-      await notifyPaymentFailed(payment, profile, meta, ownerId);
+      // renewal: true (08-12-2026): de mail zegt dan "je maand-/jaarbetaling"
+      // en wat er met het dashboard gebeurt, in plaats van "opnieuw proberen".
+      await notifyPaymentFailed(payment, profile, meta, ownerId, { renewal: true });
       return handled();
     }
     return handled(terminal);

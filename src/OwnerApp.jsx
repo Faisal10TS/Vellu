@@ -26149,7 +26149,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         {(isActive || isPastDue) && expires && (
                           <div>
                             <div style={{ fontSize: 10, color: c.textLabel, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 4 }}>
-                              {(willCancel || isYearlyOneOff) ? (lang === "nl" ? "Toegang tot" : lang === "es" ? "Acceso hasta" : "Access until") : (lang === "nl" ? "Volgende afschrijving" : lang === "es" ? "Próximo cobro" : "Next charge")}
+                              {/* past_due: de afschrijving is mislukt; zonder coulance (planIsActive) is deze datum het einde van de toegang, geen volgende afschrijving (08-12-2026). */}
+                              {(willCancel || isYearlyOneOff || isPastDue) ? (lang === "nl" ? "Toegang tot" : lang === "es" ? "Acceso hasta" : "Access until") : (lang === "nl" ? "Volgende afschrijving" : lang === "es" ? "Próximo cobro" : "Next charge")}
                             </div>
                             <div style={{ fontSize: 14, color: c.text }}>{fmtDate(expires)}</div>
                             {daysLeft !== null && (

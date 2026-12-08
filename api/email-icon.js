@@ -10,10 +10,11 @@
 //
 // GEBRUIK   /api/email-icon?n=<icoon>&c=<rrggbb>&m=light|dark
 //   n: calendar | scissors | mappin | tag | clock | user | chat | check | calbtn
-//      | image | hclock | hx | hrefresh | hreceipt | hbell | hlink
+//      | image | card | hclock | hx | hrefresh | hreceipt | hbell | hlink | hcard
 //      (user en chat sinds 06-12-2026, voor de meldingen aan de salon)
 //      (hlink sinds 07-12-2026, kop van de mail "deel je boekingslink";
-//      image sinds 07-12-2026, kaart "Make it yours" in de welkomstmail)
+//      image sinds 07-12-2026, kaart "Make it yours" in de welkomstmail;
+//      card en hcard sinds 08-12-2026, mail "betaling niet gelukt")
 //      (calbtn = klein kalendericoon zonder tegel, voor de agendaknoppen;
 //       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
@@ -86,6 +87,8 @@ const ICONS = {
   ],
   // feather "image": kader, zonnetje, berg (logo/cover van de boekingspagina).
   image: [rrect(3, 3, 18, 18, 2), circle(8.5, 8.5, 1.5), [[21, 15], [16, 10], [5, 21]]],
+  // feather "credit-card": kaart met magneetstrook (mail "betaling niet gelukt").
+  card: [rrect(1, 4, 22, 16, 2), [[1, 10], [23, 10]]],
 };
 const SEGS = {};
 for (const [k, lines] of Object.entries(ICONS)) {
@@ -146,6 +149,7 @@ const SPEC = {
   user: { size: 120, icon: "user", iconPx: 56, tile: "rrect" },
   chat: { size: 120, icon: "chat", iconPx: 56, tile: "rrect" },
   image: { size: 120, icon: "image", iconPx: 56, tile: "rrect" },
+  card: { size: 120, icon: "card", iconPx: 56, tile: "rrect" },
   // Grote ronde iconen bovenaan een mail (zoals het vinkje van de bevestiging).
   hclock: { size: 224, icon: "clock", iconPx: 96, tile: "circle" },
   hx: { size: 224, icon: "x", iconPx: 96, tile: "circle" },
@@ -153,6 +157,7 @@ const SPEC = {
   hreceipt: { size: 224, icon: "receipt", iconPx: 96, tile: "circle" },
   hbell: { size: 224, icon: "bell", iconPx: 96, tile: "circle" },
   hlink: { size: 224, icon: "link", iconPx: 96, tile: "circle" },
+  hcard: { size: 224, icon: "card", iconPx: 96, tile: "circle" },
 };
 export function render(name, accentHex, mode) {
   const sp = SPEC[name];

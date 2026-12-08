@@ -1,5 +1,7 @@
 import{serve}from"https://deno.land/std@0.168.0/http/server.ts";
 import { staffInvoiceMoney, needsCatalog } from "./staffShare.ts";
+// Team Vellu-opmaak (woordmerk, voorvertoningsregel) voor de mail "betaling niet gelukt" (08-12-2026).
+import { teamMail as tmMail, head as tmHead, card as tmCard, tileIcon as tmIcon, lab as tmLab, val as tmVal, sub as tmSub, btn as tmBtn, foot as tmFoot } from "../_shared/teamMail.ts";
 const R=Deno.env.get("RESEND_API_KEY"),F="noreply@vellu.cc";
 const SU=Deno.env.get("SUPABASE_URL"),SK=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const AO=["https://vellu.cc","https://www.vellu.cc","https://vellu.io","https://www.vellu.io","http://localhost:5173","http://localhost:5174","http://localhost:5175","http://localhost:5176"];
@@ -15,7 +17,7 @@ async function staffMayInvoice(uid){if(!uid||!SU||!SK)return true;try{const h={"
 // Naive HTML→text for a multipart/alternative plain-text part. HTML-only
 // emails score higher on spam filters (SpamAssassin MIME_HTML_ONLY), so
 // always ship a text version too — it helps inbox placement.
-function htmlToText(html){return String(html||"").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<br\s*\/?>(?=)/gi,"\n").replace(/<\/(p|div|tr|h1|h2|h3|li)>/gi,"\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();}
+function htmlToText(html){return String(html||"").replace(/<div style="display:none;font-size:1px;line-height:1px;max-height:0;[^"]*">[\s\S]*?<\/div>/i,"").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<a\b[^>]*\bhref="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi,(m,h,t)=>{const u=h.replace(/&amp;/g,"&");const l=t.replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();const bare=(x)=>x.replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/$/,"").toLowerCase();return !l||bare(l)===bare(u)?` ${u} `:`${l}: ${u}`;}).replace(/<br\s*\/?>(?=)/gi,"\n").replace(/<\/(p|div|tr|h1|h2|h3|li)>/gi,"\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();}
 // `from` overrides the default sender (used to add the salon's display name),
 // `replyTo` routes replies to the salon so the mail looks legitimate.
 async function sendEmail(to,subject,html,from,replyTo){if(!R)throw new Error("RESEND_API_KEY not configured");const payload={from:from||F,to,subject,html,text:htmlToText(html)};if(replyTo)payload.reply_to=replyTo;const res=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${R}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await res.json();if(!res.ok){console.error("Resend API error:",data);throw new Error(data?.message||`Email send failed (${res.status})`);}return data;}
@@ -59,7 +61,7 @@ let US=false;
 const isUsCc=(cc)=>String(cc||"").toUpperCase()==="US";
 // "14:30" -> "2:30 PM"; alles wat geen kale kloktijd is gaat ongewijzigd door.
 const usTime=(hm)=>{const s=hm==null?"":String(hm);if(!US)return s;const m=/^\s*(\d{1,2})[:.](\d{2})(?::\d{2})?\s*$/.exec(s);if(!m)return s;const h=Number(m[1]);if(h>24||Number(m[2])>59)return s;return `${h%12||12}:${m[2]} ${h>=12&&h<24?"PM":"AM"}`;};
-const fmtD=(ds,l="nl")=>{try{const d=new Date(ds+"T12:00:00");if(l==="es"){const dy=["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];const mo=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];return`${dy[d.getDay()]} ${d.getDate()} ${mo[d.getMonth()]} ${d.getFullYear()}`;}if(l==="en"){const dy=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];const mo=["January","February","March","April","May","June","July","August","September","October","November","December"];if(US)return`${dy[d.getDay()]}, ${mo[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;return`${dy[d.getDay()]} ${d.getDate()} ${mo[d.getMonth()]} ${d.getFullYear()}`;}const dy=["Zondag","Maandag","Dinsdag","Woensdag","Donderdag","Vrijdag","Zaterdag"];const mo=["januari","februari","maart","april","mei","juni","juli","augustus","september","oktober","november","december"];return`${dy[d.getDay()]} ${d.getDate()} ${mo[d.getMonth()]} ${d.getFullYear()}`;}catch{return esc(ds);}};
+const fmtD=(ds,l="nl")=>{try{const d=new Date(ds+"T12:00:00");if(l==="es"){const dy=["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];const mo=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];return`${dy[d.getDay()]} ${d.getDate()} de ${mo[d.getMonth()]} de ${d.getFullYear()}`;}if(l==="en"){const dy=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];const mo=["January","February","March","April","May","June","July","August","September","October","November","December"];if(US)return`${dy[d.getDay()]}, ${mo[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;return`${dy[d.getDay()]} ${d.getDate()} ${mo[d.getMonth()]} ${d.getFullYear()}`;}const dy=["Zondag","Maandag","Dinsdag","Woensdag","Donderdag","Vrijdag","Zaterdag"];const mo=["januari","februari","maart","april","mei","juni","juli","augustus","september","oktober","november","december"];return`${dy[d.getDay()]} ${d.getDate()} ${mo[d.getMonth()]} ${d.getFullYear()}`;}catch{return esc(ds);}};
 // Mails renderen op witte/creme kaarten. Een (bijna) wit salon-accent
 // (Honeysets koos #ffffff, 27-08-2026) maakt koppen en knoppen onzichtbaar —
 // zak zulke accenten naar neutrale donkere inkt, net als readableAccent in
@@ -1057,60 +1059,137 @@ const p1=txt(oLang,`Je proefperiode van <strong>${esc(planName)}</strong> is afg
 const p2=txt(oLang,"Betaal je via je bankrekening, dan kan het een paar werkdagen duren voor de afschrijving zichtbaar is. Je dashboard blijft gewoon open. Je factuur krijg je per mail zodra de betaling binnen is.","If you pay from your bank account, it can take a few working days before the charge shows. Your dashboard stays open. You will get your invoice by email once the payment is in.","Si pagas desde tu cuenta bancaria, el cargo puede tardar unos días hábiles en aparecer. Tu panel sigue abierto. Recibirás tu factura por correo cuando llegue el pago.");
 await send(plainText(b.owner_email),plainText(subj),`${W}${lH(b)}${h2(txt(oLang,"Je abonnement gaat vandaag in","Your subscription starts today","Tu suscripción empieza hoy"))}<p ${pS}>${p1}</p><p ${pL}>${p2}</p>${knopBeheer}${voet}`);}}
 if(type==="payment_failed"){
+// NIEUWE OPMAAK (08-12-2026, Faisal: "Yes, redo it"). Team Vellu-opmaak uit
+// _shared/teamMail.ts (woordmerk, voorvertoningsregel, donkere modus), net als
+// de welkomst- en activatiemails: dit is Vellu die schrijft, niet de salon.
+// Drie situaties, elk met een eigen kop, intro en knop, en een regel "Je
+// Vellu-account" die zegt wat er NU met het dashboard is:
+//  - renewal (mollie-webhook, mislukte verlenging): de automatische maand- of
+//    jaarbetaling is niet gelukt. De salon staat op past_due en krijgt geen
+//    verlengingscoulance meer (planIsActive), dus het dashboard gaat dicht op
+//    het TIJDSTIP plan_expires_at. Een kaart wordt vaak op de dag zelf
+//    geweigerd, dus "open tot vandaag 16:00" i.p.v. "betaal vóór <vandaag>".
+//  - after_trial: eerste afschrijving na de proef. Automatisch betalen staat
+//    uit (abonnement gestopt), dashboard dicht tot ze een plan kiest en betaalt.
+//  - anders: een betaling vanaf het plan-scherm (checkout) is niet gelukt of
+//    afgebroken. Een oude checkout na een gelukte tweede betaling komt hier
+//    niet (mollie-webhook checkoutSuperseded). Tijdens een lopende proef kan
+//    zo'n betaling sinds 10-10-2026 niet (create-subscription weigert), maar
+//    de proefzin blijft als vangnet.
+// "Het maandabonnement is een kleiner bedrag" alleen bij een JAARbetaling en
+// alleen als ze op het plan-scherm uitkomt (daar staat het maandplan; in een
+// open dashboard kan ze alleen het jaarbedrag opnieuw betalen). Datums midden
+// in een zin met een kleine letter: fmtD geeft NL/ES een hoofdletter. Een
+// oudere aanroeper zonder plan_expires_at/renewal krijgt de checkout-versie
+// zonder accountregel; er wordt dan niets beweerd over het dashboard.
 const planName=b.plan==="professional"?"Vellu Professional":"Vellu Starter";
-const intervalLabel=b.billing_interval==="yearly"?txt(oLang,"jaarlijks","yearly","anual"):txt(oLang,"maandelijks","monthly","mensual");
-const bedrag=b.amount?`€ ${fN(b.amount)}`:"";
-const rc=String(b.reason_code||"");
-// Eerste afschrijving na de proef (automatisch betalen, sinds 10-10-2026)
-// mislukt: mollie-webhook heeft automatisch betalen uitgezet en de salon op
-// past_due gezet. Andere kop, uitleg dat het uit staat, en de knop naar het
-// plan-scherm. Onderwerp en "niets afgeschreven" blijven gelijk.
+const jaar=b.billing_interval==="yearly";
+const intervalLabel=jaar?txt(oLang,"jaarlijks","yearly","anual"):txt(oLang,"maandelijks","monthly","mensual");
+const bedrag=b.amount?`€${fN(b.amount)}`:"";
 const naProef=b.after_trial===true;
-// Per code: wat er aan de hand is, en wat de salon eraan kan doen. Na de proef
-// is het al een maandbedrag, dus daar geen "probeer het maandabonnement".
+const verlenging=!naProef&&b.renewal===true;
+// Datum (alleen als die nog komt) in de tijdzone van de salon, met kleine
+// letter voor gebruik midden in een zin.
+const lc=(s)=>oLang==="en"?s:s.charAt(0).toLowerCase()+s.slice(1);
+const msOf=(ts)=>{const s=String(ts||"");return s?new Date(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+"T23:59:59":s).getTime():NaN;};
+const datum=(ts)=>esc(lc(fmtD(localYmd(ts,b.country_code,b.timezone),oLang)));
+const nu=Date.now();
+const tEnd=msOf(b.trial_ends_at);
+const trialDate=Number.isFinite(tEnd)&&tEnd>nu?datum(b.trial_ends_at):"";
+// Einde van de toegang: tijdstip, niet alleen de dag. Minder dan een uur over
+// telt als dicht (de mail kan dan al te laat zijn).
+const expMs=msOf(b.plan_expires_at);
+const expBekend=Number.isFinite(expMs);
+const expOpen=expBekend&&expMs-nu>36e5;
+const tijd=expOpen?esc(usTime(new Intl.DateTimeFormat("en-GB",{timeZone:tzFor(b.country_code,b.timezone),hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(expMs)))):"";
+// Spaans: "a la 1:30", maar "a las 4:30".
+const laLas=/^0?1[:.]/.test(tijd)?"la":"las";
+const dagVan=(ms)=>localYmd(new Date(ms).toISOString(),b.country_code,b.timezone);
+const expDag=expOpen?dagVan(expMs):"";
+const openTot=!expOpen?""
+  :expDag===dagVan(nu)?txt(oLang,`Je dashboard blijft vandaag open tot ${tijd}`,`Your dashboard stays open until ${tijd} today`,`Tu panel sigue abierto hoy hasta ${laLas} ${tijd}`)
+  :expDag===dagVan(nu+864e5)?txt(oLang,`Je dashboard blijft open tot morgen ${tijd}`,`Your dashboard stays open until ${tijd} tomorrow`,`Tu panel sigue abierto hasta mañana a ${laLas} ${tijd}`)
+  :txt(oLang,`Je dashboard blijft open tot ${datum(b.plan_expires_at)} om ${tijd}`,`Your dashboard stays open until ${datum(b.plan_expires_at)} at ${tijd}`,`Tu panel sigue abierto hasta el ${datum(b.plan_expires_at)} a ${laLas} ${tijd}`);
+// Mollie: failureReason bij kaarten (card_expired; de oude sleutel
+// expired_card blijft werken), bij een SEPA-incasso alleen een bankcode
+// (AM04 = onvoldoende saldo). Zonder reden is de status zelf de code.
+const bank=String(b.bank_reason_code||"").toUpperCase();
+const rc0=String(b.reason_code||"");
+const rc=bank==="AM04"?"insufficient_funds_bank":bank?"direct_debit":rc0==="card_expired"?"expired_card":rc0;
+const maandTip=jaar&&!expOpen&&!trialDate?txt(oLang," Of kies het maandabonnement, dat is een veel kleiner bedrag."," Or choose the monthly plan, which is a much smaller amount."," O elige el plan mensual, que es un importe mucho menor."):"";
+const geweigerd=[txt(oLang,"Je bank heeft de betaling geweigerd.","Your bank declined the payment.","Tu banco rechazó el pago."),
+  txt(oLang,"Dat gebeurt vaak bij een limiet voor online of buitenlandse betalingen. Bel je bank, of betaal met een andere kaart.","This often happens with a limit on online or foreign payments. Call your bank, or pay with a different card.","Suele ocurrir por un límite en pagos en línea o extranjeros. Llama a tu banco o paga con otra tarjeta.")+maandTip];
+const nietBevestigd=[txt(oLang,"De betaling is niet bevestigd bij je bank.","The payment was not confirmed with your bank.","El pago no se confirmó con tu banco."),
+  txt(oLang,"Probeer het opnieuw en bevestig de betaling in je bank-app of met de code van je bank.","Try again and confirm the payment in your bank app or with the code from your bank.","Inténtalo de nuevo y confirma el pago en la app de tu banco o con el código de tu banco.")];
+const kaartGegevens=[txt(oLang,"De kaartgegevens werden niet geaccepteerd.","The card details were not accepted.","No se aceptaron los datos de la tarjeta."),
+  txt(oLang,"Probeer het opnieuw en controleer het kaartnummer en de naam, of betaal met een andere kaart.","Try again and check the card number and name, or pay with a different card.","Inténtalo de nuevo y revisa el número y el nombre de la tarjeta, o paga con otra tarjeta.")];
 const redenen={
-  card_declined:[txt(oLang,"Je bank heeft de betaling geweigerd.","Your bank declined the payment.","Tu banco rechazó el pago."),
-                 naProef
-                 ?txt(oLang,"Dat gebeurt vaak bij een limiet voor online of buitenlandse betalingen. Bel je bank, of betaal met een andere kaart.","This often happens with a limit on online or foreign payments. Call your bank, or pay with a different card.","Suele ocurrir por un límite en pagos en línea o extranjeros. Llama a tu banco o paga con otra tarjeta.")
-                 :txt(oLang,"Dat gebeurt vaak bij een limiet voor online of buitenlandse betalingen. Bel je bank, of probeer het maandabonnement — dat is een veel kleiner bedrag.","This often happens with a limit on online or foreign payments. Call your bank, or try the monthly plan — that is a much smaller amount.","Suele ocurrir por un límite en pagos en línea o extranjeros. Llama a tu banco o prueba el plan mensual, que es un importe mucho menor.")],
-  insufficient_funds:[txt(oLang,"Er stond niet genoeg saldo op de rekening.","There were insufficient funds.","No había saldo suficiente."),
-                 naProef
-                 ?txt(oLang,"Zorg voor voldoende saldo of gebruik een andere kaart, en kies daarna opnieuw je plan.","Make sure there are sufficient funds or use a different card, then choose your plan again.","Asegúrate de tener saldo suficiente o usa otra tarjeta, y luego elige tu plan de nuevo.")
-                 :txt(oLang,"Probeer het opnieuw zodra het saldo toereikend is, of kies het maandabonnement.","Try again once there are sufficient funds, or choose the monthly plan.","Inténtalo de nuevo cuando haya saldo, o elige el plan mensual.")],
+  card_declined:geweigerd,refused_by_issuer:geweigerd,possible_fraud:geweigerd,inactive_card:geweigerd,
+  insufficient_funds:[txt(oLang,"Er was niet genoeg saldo beschikbaar.","There were not enough funds available.","No había saldo suficiente."),
+    txt(oLang,"Zorg voor genoeg saldo, of betaal met een andere kaart.","Make sure there are enough funds, or pay with a different card.","Asegúrate de tener saldo suficiente o paga con otra tarjeta.")+maandTip],
+  insufficient_funds_bank:[txt(oLang,"Er stond niet genoeg saldo op je rekening.","There were not enough funds in your bank account.","No había saldo suficiente en tu cuenta bancaria."),
+    txt(oLang,"Zorg voor genoeg saldo, of betaal met een kaart.","Make sure there are enough funds, or pay with a card.","Asegúrate de tener saldo suficiente o paga con tarjeta.")+maandTip],
   expired_card:[txt(oLang,"De kaart is verlopen.","The card has expired.","La tarjeta ha caducado."),
-                 txt(oLang,"Probeer het opnieuw met een geldige kaart.","Try again with a valid card.","Inténtalo de nuevo con una tarjeta válida.")],
+    txt(oLang,"Betaal met een kaart die nog geldig is.","Pay with a card that is still valid.","Paga con una tarjeta que siga vigente.")],
   invalid_cvv:[txt(oLang,"De beveiligingscode klopte niet.","The security code was incorrect.","El código de seguridad no era correcto."),
-                 txt(oLang,"Probeer het opnieuw en let op de drie cijfers achterop de kaart.","Try again and check the three digits on the back of the card.","Inténtalo de nuevo y revisa los tres dígitos del reverso.")],
+    txt(oLang,"Probeer het opnieuw en let op de drie cijfers achterop de kaart.","Try again and check the three digits on the back of the card.","Inténtalo de nuevo y revisa los tres dígitos del reverso de la tarjeta.")],
+  authentication_failed:nietBevestigd,authentication_abandoned:nietBevestigd,authentication_required:nietBevestigd,authentication_unavailable_acs:nietBevestigd,
+  invalid_card_number:kaartGegevens,invalid_card_holder_name:kaartGegevens,
+  invalid_card_type:[txt(oLang,"Deze kaartsoort wordt niet geaccepteerd.","This type of card is not accepted.","Este tipo de tarjeta no se acepta."),
+    txt(oLang,"Betaal met een andere kaart.","Pay with a different card.","Paga con otra tarjeta.")],
   expired:[txt(oLang,"De betaling is niet op tijd afgerond.","The payment was not completed in time.","El pago no se completó a tiempo."),
-                 txt(oLang,"Je kunt het gewoon opnieuw proberen.","You can simply try again.","Puedes intentarlo de nuevo.")],
+    txt(oLang,"Je kunt het gewoon opnieuw proberen.","You can simply try again.","Puedes intentarlo de nuevo.")],
+  canceled:[txt(oLang,"De betaling is afgebroken voordat hij klaar was.","The payment was cancelled before it was completed.","El pago se canceló antes de completarse."),
+    txt(oLang,"Je kunt het opnieuw proberen wanneer het je uitkomt.","You can try again whenever you are ready.","Puedes intentarlo de nuevo cuando quieras.")],
+  direct_debit:[txt(oLang,"Je bank heeft de incasso niet uitgevoerd.","Your bank did not accept the direct debit.","Tu banco no aceptó el adeudo directo."),
+    txt(oLang,"Controleer of je bankrekening nog open is en genoeg saldo heeft, of betaal met een kaart.","Check that your bank account is still open and has enough funds, or pay with a card.","Comprueba que tu cuenta bancaria sigue abierta y tiene saldo suficiente, o paga con tarjeta.")],
 };
-const paar=redenen[rc]||[txt(oLang,"De betaling is niet gelukt.","The payment did not go through.","El pago no se completó."),
-                 txt(oLang,"Je kunt het opnieuw proberen. Lukt het weer niet, laat het ons weten — dan kijken we mee.","You can try again. If it fails again, let us know and we will look into it.","Puedes intentarlo de nuevo. Si vuelve a fallar, avísanos y lo revisamos.")];
-const [watErIs,watTeDoen]=paar;
+// Zonder bekende reden: niet nog eens "niet gelukt" (staat al in kop en
+// intro) en geen hulpaanbod (staat al onderaan).
+const [watErIs,watTeDoen]=redenen[rc]||[txt(oLang,"De bank of betaalprovider gaf geen reden door.","The bank or payment provider did not give a reason.","El banco o el proveedor de pago no indicó el motivo."),
+  txt(oLang,"Probeer het opnieuw, of betaal met een andere kaart of betaalmethode.","Try again, or pay with a different card or payment method.","Inténtalo de nuevo o paga con otra tarjeta u otro método de pago.")];
 const eB=esc(b.business_name||"");
-// Proefzin alleen zolang de proef ECHT nog loopt. trial_ends_at is een volledig
-// tijdstempel; fmtD kreeg dat zonder .slice en schreef "undefined NaN undefined
-// NaN", en de zin stond er ook bij proeven die al lang voorbij waren ("je kunt
-// Vellu gewoon blijven gebruiken" terwijl het dashboard al op slot zat).
-const tEnd=b.trial_ends_at?new Date(String(b.trial_ends_at)).getTime():NaN;
-const trialDate=Number.isFinite(tEnd)&&tEnd>Date.now()?esc(fmtD(localYmd(b.trial_ends_at,b.country_code,b.timezone),oLang)):"";
+const boekingBlijft=txt(oLang,"Je boekingspagina blijft gewoon werken en je gegevens blijven bewaard.","Your booking page keeps working and your data is kept.","Tu página de reservas sigue funcionando y tus datos se conservan.");
+const dicht=[txt(oLang,"Je dashboard is gepauzeerd","Your dashboard is paused","Tu panel está en pausa"),
+  txt(oLang,"Het gaat weer open zodra je betaalt.","It opens again as soon as you pay.","Se vuelve a abrir en cuanto pagues.")+" "+boekingBlijft];
+const open=openTot?[openTot,txt(oLang,"Betaal vóór dat moment om het te blijven gebruiken.","Pay before then to keep using it.","Paga antes de ese momento para seguir usándolo.")]:null;
+const account=naProef
+  ?[txt(oLang,"Automatisch betalen staat uit","Automatic payment is off","El pago automático está desactivado"),
+    (trialDate
+      ?txt(oLang,`Je dashboard blijft open tot het einde van je proef op ${trialDate}. Kies daarna een plan en betaal om verder te gaan.`,`Your dashboard stays open until your trial ends on ${trialDate}. After that, choose a plan and pay to keep going.`,`Tu panel sigue abierto hasta que termine tu prueba el ${trialDate}. Después, elige un plan y paga para continuar.`)
+      :txt(oLang,"Kies een plan en betaal om je dashboard weer te openen.","Choose a plan and pay to reopen your dashboard.","Elige un plan y paga para volver a abrir tu panel."))+" "+boekingBlijft]
+  :verlenging?(open||dicht)
+  :trialDate?[txt(oLang,`Je proef loopt nog tot ${trialDate}`,`Your trial runs until ${trialDate}`,`Tu prueba dura hasta el ${trialDate}`),
+    txt(oLang,"Je kunt Vellu gewoon blijven gebruiken terwijl je dit regelt.","You can keep using Vellu while you sort this out.","Puedes seguir usando Vellu mientras lo resuelves.")]
+  :open?open
+  :expBekend?[dicht[0],txt(oLang,"Het gaat open zodra een betaling gelukt is.","It opens as soon as a payment goes through.","Se abre en cuanto un pago se complete.")+" "+boekingBlijft]
+  :null;
+const voor=bedrag?txt(oLang,`${bedrag} voor ${esc(planName)}`,`${bedrag} for ${esc(planName)}`,`${bedrag} por ${esc(planName)}`):esc(planName);
+const niets=txt(oLang,"Er is niets afgeschreven.","Nothing was charged.","No se cobró nada.");
+const kop=naProef?txt(oLang,"Je eerste betaling is niet gelukt","Your first payment didn't go through","Tu primer pago no se completó")
+  :verlenging?(jaar?txt(oLang,"Je jaarbetaling is niet gelukt","Your yearly payment didn't go through","Tu pago anual no se completó"):txt(oLang,"Je maandbetaling is niet gelukt","Your monthly payment didn't go through","Tu pago mensual no se completó"))
+  :txt(oLang,"Je betaling is niet gelukt","Your payment didn't go through","Tu pago no se completó");
+const intro=naProef?txt(oLang,`Je proef is afgelopen en we probeerden ${voor} af te schrijven, maar dat is niet gelukt. ${niets}`,`Your trial has ended and we tried to charge ${voor}, but the payment didn't go through. ${niets}`,`Tu prueba ha terminado e intentamos cobrar ${voor}, pero el pago no se completó. ${niets}`)
+  :verlenging?txt(oLang,`We probeerden ${voor} af te schrijven, maar dat is niet gelukt. ${niets}`,`We tried to collect ${voor}, but the payment didn't go through. ${niets}`,`Intentamos cobrar ${voor}, pero el pago no se completó. ${niets}`)
+  :txt(oLang,`Je betaling van ${voor} is niet gelukt. ${niets}`,`Your payment of ${voor} didn't go through. ${niets}`,`Tu pago de ${voor} no se completó. ${niets}`);
+// Knoplabels gelijk aan de knoppen op de pagina waar ze uitkomt
+// (Instellingen > Abonnement, of het plan-scherm als het dashboard dicht is).
+const knop=naProef?txt(oLang,"Plan kiezen","Choose a plan","Elegir un plan")
+  :verlenging?(open?txt(oLang,"Betaalmethode bijwerken","Update payment method","Actualizar método de pago"):txt(oLang,"Nu betalen","Pay now","Pagar ahora"))
+  :txt(oLang,"Opnieuw proberen","Try again","Intentar de nuevo");
+const rows=[
+  [tmIcon("tag"),tmLab(txt(oLang,"Betaling","Payment","Pago"))+tmVal(bedrag||esc(planName))+tmSub(`${esc(planName)}, ${esc(intervalLabel)}`)+(eB?tmSub(eB):"")],
+  [tmIcon("card"),tmLab(txt(oLang,"Wat er is gebeurd","What happened","Qué pasó"))+tmVal(esc(watErIs))+tmSub(esc(watTeDoen))],
+  account?[tmIcon("clock"),tmLab(txt(oLang,"Je Vellu-account","Your Vellu account","Tu cuenta de Vellu"))+tmVal(account[0])+tmSub(account[1])]:null,
+].filter(Boolean);
+// Voorvertoning: wat de inbox naast het onderwerp toont. Niet nog eens "er is
+// niets afgeschreven" (staat al in het onderwerp); wel wat er met het
+// dashboard is, als we dat weten. teamMail escapet zelf, dus zonder entiteiten.
+const verder=txt(oLang,"Dit is er gebeurd en zo los je het op.","Here is what happened and how to sort it out.","Esto es lo que pasó y cómo solucionarlo.");
+const pre=account?`${account[0].replace(/&amp;/g,"&").replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,"<").replace(/&gt;/g,">")}. ${verder}`:verder;
 await send(plainText(b.owner_email),
 plainText(txt(oLang,"Je betaling is niet gelukt — er is niets afgeschreven","Your payment did not go through — nothing was charged","Tu pago no se completó — no se cobró nada")),
-`${W}${lH(b)}<h2 style="font-weight:400;font-size:22px;margin-bottom:8px;">${naProef?txt(oLang,"De eerste afschrijving na je proef is niet gelukt","The first charge after your trial did not go through","El primer cobro después de tu prueba no se completó"):txt(oLang,"De betaling is niet gelukt","The payment did not go through","El pago no se completó")}</h2>
-<p style="color:#666;margin-bottom:8px;"><strong>${txt(oLang,"Er is niets van je rekening afgeschreven.","Nothing was charged to your account.","No se cobró nada de tu cuenta.")}</strong></p>
-<p style="color:#666;margin-bottom:28px;">${esc(watErIs)} ${esc(watTeDoen)}</p>
-${naProef?`<p style="color:#666;margin-bottom:28px;">${trialDate
-?txt(oLang,`Automatisch betalen staat daarom uit. Je dashboard blijft open tot het einde van je proef op <strong>${trialDate}</strong>; kies daarna een plan en betaal om verder te gaan. Je boekingspagina blijft gewoon werken en je gegevens blijven bewaard.`,`Automatic payment has therefore been turned off. Your dashboard stays open until your trial ends on <strong>${trialDate}</strong>; after that, choose a plan and pay to continue. Your booking page keeps working and your data is kept.`,`Por eso el pago automático está desactivado. Tu panel sigue abierto hasta que termine tu prueba el <strong>${trialDate}</strong>; después elige un plan y paga para continuar. Tu página de reservas sigue funcionando y tus datos se conservan.`)
-:txt(oLang,"Automatisch betalen staat daarom uit. Kies een plan en betaal om je dashboard weer te openen; je boekingspagina blijft gewoon werken en je gegevens blijven bewaard.","Automatic payment has therefore been turned off. Choose a plan and pay to reopen your dashboard; your booking page keeps working and your data is kept.","Por eso el pago automático está desactivado. Elige un plan y paga para reabrir tu panel; tu página de reservas sigue funcionando y tus datos se conservan.")}</p>`:""}
-<div style="background:#faf8f5;border-radius:8px;padding:16px 20px;margin-bottom:28px;">
-<table style="width:100%;border-collapse:collapse;font-size:14px;">
-<tr><td style="padding:6px 0;color:#888;">${txt(oLang,"Abonnement","Plan","Plan")}</td><td style="padding:6px 0;text-align:right;">${esc(planName)} (${esc(intervalLabel)})</td></tr>
-${bedrag?`<tr><td style="padding:6px 0;color:#888;">${txt(oLang,"Bedrag","Amount","Importe")}</td><td style="padding:6px 0;text-align:right;">${esc(bedrag)}</td></tr>`:""}
-${eB?`<tr><td style="padding:6px 0;color:#888;">${txt(oLang,"Salon","Salon","Salón")}</td><td style="padding:6px 0;text-align:right;">${eB}</td></tr>`:""}
-</table></div>
-${trialDate&&!naProef?`<p style="color:#666;margin-bottom:28px;">${txt(oLang,`Je proefperiode loopt nog tot <strong>${trialDate}</strong>, dus je kunt Vellu gewoon blijven gebruiken terwijl je dit regelt.`,`Your trial still runs until <strong>${trialDate}</strong>, so you can keep using Vellu while you sort this out.`,`Tu periodo de prueba dura hasta el <strong>${trialDate}</strong>, así que puedes seguir usando Vellu mientras lo resuelves.`)}</p>`:""}
-<p style="text-align:center;margin-bottom:28px;"><a href="https://vellu.cc/owner?tab=settings" style="display:inline-block;background:#1a1a1a;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:14px;">${naProef?txt(oLang,"Plan kiezen","Choose a plan","Elegir un plan"):txt(oLang,"Opnieuw proberen","Try again","Intentar de nuevo")}</a></p>
-<p style="color:#888;font-size:13px;">${txt(oLang,"Kom je er niet uit? Antwoord gewoon op deze mail, dan kijken we mee.","Stuck? Just reply to this email and we will help.","¿No lo consigues? Responde a este correo y te ayudamos.")}</p></div>`);}
+tmMail(pre,`${tmHead("hcard",kop,intro)}${tmCard(rows)}${tmBtn("https://www.vellu.cc/owner?tab=billing",knop)}${tmFoot(txt(oLang,"Kom je er niet uit? Antwoord gewoon op deze mail, dan kijken we mee.","Stuck? Just reply to this email and we will help.","¿No lo consigues? Responde a este correo y te ayudamos."))}`));}
 if(type==="subscription_invoice"){
 const billerName="Mirah Ventures";const billerKvk="42045867";const billerCity="Amersfoort";const billerEmail="info@vellu.cc";
 const planName=b.plan==="professional"?"Vellu Professional":"Vellu Starter";
