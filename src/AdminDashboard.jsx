@@ -186,8 +186,10 @@ const EMAIL_KIND_LABEL = {
   renewal: "Yearly plan: renew now",
 };
 const emailKindLabel = (k) => EMAIL_KIND_LABEL[k] || k;
-// Lijsten op de Revenue-tab (Payments, Pay links): eerst 15 regels, Show more geeft er 15 bij.
-const ROWS_STEP = 15;
+// Lange lijsten (Revenue: abonnementen, Payments, Pay links; tab Salons):
+// eerst 10 regels, Show more geeft er 10 bij. Zoeken en sorteren werken op
+// de hele lijst, het afknippen komt pas daarna.
+const ROWS_STEP = 10;
 // Betaallinks (admin_pay_links): mail waar de link in stond → tekst.
 const PAY_LINK_LABEL = {
   payment_failed: "Payment failed",
@@ -344,6 +346,8 @@ export default function AdminDashboard({ onLogout }) {
   // salon, de mail, geopend / checkout gestart / betaald.
   const [payLinks, setPayLinks] = useState([]);
   const [linkShown, setLinkShown] = useState(ROWS_STEP);
+  const [subsShown, setSubsShown] = useState(ROWS_STEP); // Revenue: abonnementen per salon
+  const [salonShown, setSalonShown] = useState(ROWS_STEP); // tab Salons
   // Salons-tab sorteren en het detailpaneel (salon-id of null).
   const [salonSort, setSalonSort] = useState({ key: "created", dir: -1 });
   const [detailId, setDetailId] = useState(null);
@@ -1277,7 +1281,7 @@ export default function AdminDashboard({ onLogout }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {subs.map(s => {
+                    {subs.slice(0, subsShown).map(s => {
                       const everPaid = paidOwners.has(s.id);
                       const badge = statusBadge(s.classification, s.churning, c, accent, everPaid);
                       // Opgezegd (loopt af of al gestopt): de laatste opzegging
@@ -1323,6 +1327,11 @@ export default function AdminDashboard({ onLogout }) {
                   </tbody>
                 </table>
               </div>
+              {subs.length > subsShown && (
+                <div style={{ padding: "10px 14px" }}>
+                  <button type="button" className="btn-ghost" data-subs-more onClick={() => setSubsShown(n => n + ROWS_STEP)} style={{ fontSize: 11, padding: "7px 12px" }}>Show more ({subs.length - subsShown})</button>
+                </div>
+              )}
             </div>
 
             {/* Betalingen (ronde 3, 12-11-2026): alles wat Mollie meldde, ook
@@ -1565,7 +1574,7 @@ export default function AdminDashboard({ onLogout }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedSalons.map(s => (
+                    {sortedSalons.slice(0, salonShown).map(s => (
                       <tr key={s.id} data-salon-row={s.slug} style={{ borderBottom: `1px solid ${c.border}`, opacity: s.deactivated_at ? 0.7 : 1 }}>
                         <td style={{ padding: "12px 14px" }}>
                           {salonBtn(s.id, s.business_name || "(no name)", { fontWeight: 500 })}
@@ -1627,6 +1636,11 @@ export default function AdminDashboard({ onLogout }) {
                   </tbody>
                 </table>
               </div>
+              {sortedSalons.length > salonShown && (
+                <div style={{ padding: "10px 14px" }}>
+                  <button type="button" className="btn-ghost" data-salons-more onClick={() => setSalonShown(n => n + ROWS_STEP)} style={{ fontSize: 11, padding: "7px 12px" }}>Show more ({sortedSalons.length - salonShown})</button>
+                </div>
+              )}
             </div>
 
             {/* Bevestigen: deactiveren (reden optioneel), heractiveren, of
