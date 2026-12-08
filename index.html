@@ -2,6 +2,27 @@
 <html lang="nl">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Herstellink op de verkeerde pagina (08-12-2026): valt Supabase terug op
+      // de Site URL, dan landt #access_token=...&type=recovery (of
+      // #error_code=otp_expired) op "/" i.p.v. /owner. Daar las niemand de hash
+      // en maakte supabase-js stil een sessie aan, zonder ooit om een nieuw
+      // wachtwoord te vragen. Vóór de app start doorsturen naar /owner met
+      // dezelfde hash; daar toont SetPasswordScreen (App.jsx) het formulier of
+      // de verlopen-uitleg. De CSP (vercel.json) staat inline scripts toe.
+      (function () {
+        try {
+          var p = location.pathname;
+          var h = location.hash;
+          if (p !== "/owner" && p !== "/owner/" && /(^|[#&])(type=recovery|error_code=)/.test(h)) {
+            // Eerst de hash uit de adresbalk halen, zodat supabase-js op deze
+            // pagina het token nooit ziet, ook niet als de app al start.
+            history.replaceState(null, "", p + location.search);
+            location.replace("/owner" + h);
+          }
+        } catch (e) { /* dan gewoon de gevraagde pagina */ }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     
     <!-- SEO -->

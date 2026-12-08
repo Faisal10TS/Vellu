@@ -241,6 +241,14 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/request-review-link/index.ts"
 
+[functions.request-password-reset]
+enabled = true
+# "Wachtwoord vergeten?": bezoeker zonder sessie, dus verify_jwt=false (net als
+# request-review-link). Vindt ook een Gmail-variant van het login-adres en
+# antwoordt altijd hetzelfde, zodat niet te raden valt welke adressen een account hebben.
+verify_jwt = false
+entrypoint = "./functions/request-password-reset/index.ts"
+
 [functions.loyalty-notify]
 enabled = true
 # Stempelkaart-mail + eigenaarsmelding. Aangeroepen door de app (user-JWT,

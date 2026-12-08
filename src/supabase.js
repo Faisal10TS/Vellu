@@ -74,3 +74,31 @@ export function claimStaffInvite(token) {
   inviteClaim = { token, promise }
   return promise
 }
+
+// ─── HERSTELLINK (WACHTWOORD VERGETEN) ───────────────────────
+// Loopt via de edge function request-password-reset: die vindt ook een
+// Gmail-variant van het login-adres (puntjes, +label, googlemail.com) en
+// stuurt de herstelmail dan naar het opgeslagen adres. Antwoordt altijd
+// hetzelfde, of er nu een account is of niet. Werkt de functie niet (netwerk,
+// 5xx), dan valt dit terug op de gewone Supabase-aanvraag met het exacte adres.
+// Geeft { ok: true } of { ok: false, rateLimited?: true, error? }.
+export async function requestPasswordReset(email) {
+  const clean = String(email || '').trim().toLowerCase()
+  if (!clean) return { ok: false, error: 'missing_email' }
+  try {
+    const { data, error } = await supabase.functions.invoke('request-password-reset', { body: { email: clean } })
+    if (!error && data?.ok) return { ok: true }
+    let code = ''
+    try { code = (await error?.context?.json?.())?.error || '' } catch { /* geen json */ }
+    if (code === 'rate_limited') return { ok: false, rateLimited: true }
+    if (code === 'invalid_email') return { ok: false, error: 'invalid_email' }
+  } catch { /* val terug op de gewone aanvraag */ }
+  const redirectTo = `${window.location.origin}/owner`
+  const { error } = await supabase.auth.resetPasswordForEmail(clean, { redirectTo })
+  if (!error) return { ok: true }
+  // Een 429 van Supabase zelf komt alleen bij adressen MET account (limiet per
+  // gebruiker). Melden we die apart, dan verraadt dat het account; er is dan
+  // net al een link verstuurd, dus de neutrale "als er een account is"-tekst klopt.
+  if (error.status === 429 || /rate limit|security purposes/i.test(error.message || '')) return { ok: true }
+  return { ok: false, error: error.message || 'failed' }
+}

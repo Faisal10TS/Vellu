@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, Component, lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate, useLocation, useNavigationType } from "react-router-dom";
-import { supabase, rememberStaffInviteFromUrl, readStaffInvite, claimStaffInvite } from "./supabase.js";
+import { supabase, rememberStaffInviteFromUrl, readStaffInvite, claimStaffInvite, requestPasswordReset } from "./supabase.js";
 import {
   ThemeProvider, useTheme, useSEO, ACCENT, T, NavIcon, DEFAULT_HOURS, fmt, parseDate, Layout, curSym, fmtAmt,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin, salonNow, ToastContainer,
@@ -418,6 +418,7 @@ function OwnerEntryPage({ lang, setLang }) {
       <SetPasswordScreen
         lang={lang} c={AT_COLORS}
         expired={!!recoveryError}
+        email={owner?.email || staffUser?.email || ""}
         onDone={() => {
           try { window.history.replaceState(null, "", window.location.pathname); } catch { /* hash blijft dan staan */ }
           setRecovery(false); setRecoveryError("");
@@ -452,18 +453,52 @@ function OwnerEntryPage({ lang, setLang }) {
 // Twee gezichten: het formulier (geldig herstel-token, sessie staat al klaar)
 // en de verlopen-uitleg mét een veld om direct een verse link aan te vragen —
 // want "log maar opnieuw in" is precies wat iemand zonder wachtwoord niet kan.
-function SetPasswordScreen({ lang, c, expired, onDone }) {
+// Login-adres (08-12-2026): een salon meldde zich aan met een Gmail-adres mét
+// puntje en typte bij "Wachtwoord vergeten?" dat adres zonder puntje. Supabase
+// antwoordt dan gewoon 200 en er komt niets. Daarom toont het formulier het
+// echte login-adres (en geeft het aan wachtwoordbeheerders mee), en vraagt de
+// verlopen-tak een link aan via requestPasswordReset (src/supabase.js), die ook
+// een Gmail-variant vindt. De teksten verraden nooit of een adres een account
+// heeft.
+function SetPasswordScreen({ lang, c, expired, email, onDone }) {
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [klaar, setKlaar] = useState(false);
   const [toonExpired, setToonExpired] = useState(expired);
-  const [mail, setMail] = useState("");
-  const [mailVerstuurd, setMailVerstuurd] = useState(false);
+  const [mail, setMail] = useState(() => {
+    try { return localStorage.getItem("vellu_remember_email") || email || ""; } catch { return email || ""; }
+  });
+  // Adres waarvoor net een link is aangevraagd ("" = nog niets verstuurd).
+  const [mailVerstuurd, setMailVerstuurd] = useState("");
+  // 60 s wachttijd per genormaliseerd adres; een ander adres kan meteen.
+  const [wachtTot, setWachtTot] = useState({});
+  const [nu, setNu] = useState(() => Date.now());
+  // Login-adres uit de sessie, als de ouder het niet meegaf.
+  const [sessieMail, setSessieMail] = useState("");
   const T3 = (nl, es, en) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const loginMail = email || sessieMail;
+
+  useEffect(() => {
+    if (email) return;
+    let alive = true;
+    supabase.auth.getUser()
+      .then(({ data }) => { if (alive && data?.user?.email) setSessieMail(data.user.email); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [email]);
+
+  // Aftellen zolang er voor een adres nog een wachttijd loopt.
+  useEffect(() => {
+    const actief = () => Object.values(wachtTot).some(t => t > Date.now());
+    if (!actief()) return;
+    const id = setInterval(() => { setNu(Date.now()); if (!actief()) clearInterval(id); }, 1000);
+    return () => clearInterval(id);
+  }, [wachtTot]);
 
   const opslaan = async () => {
+    if (busy) return;
     setErr("");
     if (pw.length < 6) { setErr(T3("Minimaal 6 tekens.", "Mínimo 6 caracteres.", "At least 6 characters.")); return; }
     if (pw !== pw2) { setErr(T3("De wachtwoorden komen niet overeen.", "Las contraseñas no coinciden.", "The passwords don't match.")); return; }
@@ -479,19 +514,44 @@ function SetPasswordScreen({ lang, c, expired, onDone }) {
       return;
     }
     setKlaar(true);
-    setTimeout(onDone, 1600);
+    // Iets langer in beeld als er een adres te lezen staat.
+    setTimeout(onDone, loginMail ? 2600 : 1600);
   };
+
+  const normMail = mail.trim().toLowerCase();
+  const wachtSec = Math.max(0, Math.ceil(((wachtTot[normMail] || 0) - nu) / 1000));
 
   const nieuweLink = async () => {
+    if (busy) return;
     setErr("");
-    if (!/.+@.+\..+/.test(mail)) { setErr(T3("Vul je e-mailadres in.", "Introduce tu correo.", "Enter your email address.")); return; }
+    const adres = normMail;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adres)) { setErr(T3("Vul je e-mailadres in.", "Introduce tu correo.", "Enter your email address.")); return; }
+    if ((wachtTot[adres] || 0) > Date.now()) return;
     setBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(mail.trim(), { redirectTo: `${window.location.origin}/owner` });
+    let res;
+    try { res = await requestPasswordReset(adres); } catch { res = { ok: false }; }
     setBusy(false);
-    if (error) { setErr(error.message); return; }
-    setMailVerstuurd(true);
+    if (res?.ok || res?.rateLimited) {
+      setWachtTot(p => ({ ...p, [adres]: Date.now() + 60000 }));
+      setNu(Date.now());
+    }
+    if (res?.ok) { setMailVerstuurd(adres); return; }
+    // Nooit de kale foutmelding: die kan verraden of een adres bestaat.
+    if (res?.rateLimited) {
+      setErr(T3("Er is net al een link aangevraagd. Wacht een minuut en probeer het opnieuw.",
+                "Ya se ha pedido un enlace hace un momento. Espera un minuto y vuelve a intentarlo.",
+                "A link was requested a moment ago. Wait a minute and try again."));
+      return;
+    }
+    if (res?.error === "invalid_email") { setErr(T3("Vul een geldig e-mailadres in.", "Introduce un correo válido.", "Enter a valid email address.")); return; }
+    setErr(T3("Versturen lukte niet. Probeer het zo nog eens.", "No se pudo enviar. Inténtalo de nuevo en un momento.", "Sending didn't work. Please try again in a moment."));
   };
 
+  // Zin met {email}: het adres als eigen stuk, zodat het mag afbreken.
+  const metAdres = (zin, adres, stijl) => {
+    const [voor, na = ""] = zin.split("{email}");
+    return <>{voor}<span style={stijl}>{adres}</span>{na}</>;
+  };
   const veld = { width: "100%", marginBottom: 12 };
   return (
     <Layout accent={AT.EARTH}>
@@ -509,11 +569,18 @@ function SetPasswordScreen({ lang, c, expired, onDone }) {
           <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 24, padding: 28 }}>
             {toonExpired ? (
               mailVerstuurd ? (
-                <div style={{ fontSize: 14, lineHeight: 1.6, textAlign: "center", color: c.textSub }}>
-                  {T3("Check je mail — er staat een verse herstellink voor je klaar. Open hem het liefst direct op dit apparaat.",
-                      "Revisa tu correo: te espera un enlace nuevo. Ábrelo directamente en este dispositivo.",
-                      "Check your inbox — a fresh reset link is waiting. Open it on this device if you can.")}
-                </div>
+                <>
+                  <div style={{ fontSize: 13.5, lineHeight: 1.6, color: c.textSub, marginBottom: 16 }}>
+                    {metAdres(T3(
+                      "Als er een Vellu-account is voor {email}, staat er binnen een paar minuten een nieuwe herstellink in die inbox. Open hem het liefst op dit apparaat. Niets ontvangen? Kijk in je spam en controleer of dit precies het adres is waarmee je je aanmeldde.",
+                      "Si hay una cuenta de Vellu para {email}, en unos minutos tendrás un nuevo enlace de restablecimiento en esa bandeja de entrada. Ábrelo preferiblemente en este dispositivo. ¿No te ha llegado nada? Revisa tu carpeta de spam y comprueba que sea exactamente la dirección con la que te registraste.",
+                      "If there is a Vellu account for {email}, a new reset link will arrive in that inbox within a few minutes. Open it on this device if you can. Nothing arrived? Check your spam folder and make sure this is exactly the address you signed up with."
+                    ), mailVerstuurd, { color: c.text, fontWeight: 500, wordBreak: "break-all" })}
+                  </div>
+                  <button type="button" className="btn-ghost" style={{ width: "100%" }} onClick={() => { setMailVerstuurd(""); setErr(""); }}>
+                    {T3("Ander adres proberen", "Probar otra dirección", "Try another address")}
+                  </button>
+                </>
               ) : (
                 <>
                   <div style={{ fontSize: 13.5, lineHeight: 1.6, color: c.textSub, marginBottom: 16 }}>
@@ -521,31 +588,54 @@ function SetPasswordScreen({ lang, c, expired, onDone }) {
                         "Este enlace ha caducado o ya se ha usado. Puede pasar sin que hagas nada: algunos correos abren los enlaces por seguridad, y el enlace solo funciona una vez. Pide uno nuevo aquí.",
                         "This reset link has expired or was already used. That can happen without you doing anything: some mail apps pre-open links as a safety check, and the link only works once. Request a fresh one below.")}
                   </div>
-                  <input className="input-field" type="email" style={veld} placeholder={T3("Je e-mailadres", "Tu correo", "Your email address")}
+                  <input className="input-field" type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false}
+                    style={veld} placeholder={T3("Je e-mailadres", "Tu correo", "Your email address")}
                     value={mail} onChange={e => setMail(e.target.value)} onKeyDown={e => e.key === "Enter" && nieuweLink()} />
                   {err && <div style={{ color: "#a8564a", fontSize: 12.5, marginBottom: 10 }}>{err}</div>}
-                  <button className="btn-primary" style={{ width: "100%" }} disabled={busy} onClick={nieuweLink}>
-                    {busy ? "…" : T3("Stuur nieuwe herstellink", "Enviar enlace nuevo", "Send new reset link")}
+                  <button type="button" className="btn-primary" style={{ width: "100%" }} disabled={busy || wachtSec > 0} onClick={nieuweLink}>
+                    {busy ? "…" : wachtSec > 0
+                      ? T3(`Nieuwe link over ${wachtSec} s`, `Nuevo enlace en ${wachtSec} s`, `New link in ${wachtSec} s`)
+                      : T3("Stuur nieuwe herstellink", "Enviar enlace nuevo", "Send new reset link")}
                   </button>
                 </>
               )
             ) : klaar ? (
-              <div style={{ fontSize: 14, textAlign: "center", color: c.textSub, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                <NavIcon name="check" size={16} color={AT.EARTH} /> {T3("Wachtwoord opgeslagen — je wordt ingelogd…", "Contraseña guardada — iniciando sesión…", "Password saved — signing you in…")}
+              <div style={{ fontSize: 14, lineHeight: 1.5, textAlign: "center", color: c.textSub, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                <NavIcon name="check" size={16} color={AT.EARTH} />
+                <span>
+                  {T3("Wachtwoord opgeslagen.", "Contraseña guardada.", "Password saved.")}
+                  {loginMail && <> {metAdres(T3("Je logt voortaan in met {email}.", "A partir de ahora inicias sesión con {email}.", "From now on you sign in with {email}."),
+                    loginMail, { color: c.text, wordBreak: "break-all" })}</>}
+                </span>
               </div>
             ) : (
               <>
-                <div style={{ fontSize: 13.5, lineHeight: 1.6, color: c.textSub, marginBottom: 16 }}>
+                <div style={{ fontSize: 13.5, lineHeight: 1.6, color: c.textSub, marginBottom: loginMail ? 12 : 16 }}>
                   {T3("Kies een nieuw wachtwoord voor je Vellu-account.", "Elige una nueva contraseña para tu cuenta de Vellu.", "Choose a new password for your Vellu account.")}
                 </div>
-                <input className="input-field" type="password" autoComplete="new-password" style={veld} placeholder={T3("Nieuw wachtwoord", "Nueva contraseña", "New password")}
-                  value={pw} onChange={e => setPw(e.target.value)} />
-                <input className="input-field" type="password" autoComplete="new-password" style={veld} placeholder={T3("Herhaal wachtwoord", "Repite la contraseña", "Repeat password")}
-                  value={pw2} onChange={e => setPw2(e.target.value)} onKeyDown={e => e.key === "Enter" && opslaan()} />
-                {err && <div style={{ color: "#a8564a", fontSize: 12.5, marginBottom: 10 }}>{err}</div>}
-                <button className="btn-primary" style={{ width: "100%" }} disabled={busy} onClick={opslaan}>
-                  {busy ? "…" : T3("Opslaan en inloggen", "Guardar e iniciar sesión", "Save and sign in")}
-                </button>
+                {loginMail && (
+                  <div style={{ fontSize: 12, lineHeight: 1.5, color: c.textLabel, marginBottom: 16 }}>
+                    <div style={{ fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase" }}>{T3("Je Vellu-login", "Tu acceso a Vellu", "Your Vellu login")}</div>
+                    <div style={{ fontSize: 12, color: c.textLabel, wordBreak: "break-all", fontWeight: 500 }}>{loginMail}</div>
+                    <div>{T3("Hiermee log je voortaan in.", "Con esta dirección inicias sesión a partir de ahora.", "This is the address you sign in with from now on.")}</div>
+                  </div>
+                )}
+                {/* Een echt formulier met het login-adres erin: zo bewaart een
+                    wachtwoordbeheerder het nieuwe wachtwoord onder het juiste adres. */}
+                <form noValidate onSubmit={e => { e.preventDefault(); opslaan(); }}>
+                  {loginMail && (
+                    <input type="email" name="email" autoComplete="username" value={loginMail} readOnly tabIndex={-1} aria-hidden="true"
+                      style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }} />
+                  )}
+                  <input className="input-field" type="password" name="new-password" autoComplete="new-password" style={veld} placeholder={T3("Nieuw wachtwoord", "Nueva contraseña", "New password")}
+                    value={pw} onChange={e => setPw(e.target.value)} />
+                  <input className="input-field" type="password" name="new-password-repeat" autoComplete="new-password" style={veld} placeholder={T3("Herhaal wachtwoord", "Repite la contraseña", "Repeat password")}
+                    value={pw2} onChange={e => setPw2(e.target.value)} />
+                  {err && <div style={{ color: "#a8564a", fontSize: 12.5, marginBottom: 10 }}>{err}</div>}
+                  <button type="submit" className="btn-primary" style={{ width: "100%" }} disabled={busy}>
+                    {busy ? "…" : T3("Opslaan en inloggen", "Guardar e iniciar sesión", "Save and sign in")}
+                  </button>
+                </form>
               </>
             )}
           </div>

@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase, readStaffInvite, claimStaffInvite } from "./supabase.js";
+import { supabase, readStaffInvite, claimStaffInvite, requestPasswordReset } from "./supabase.js";
 import SupportChat from "./SupportChat.jsx";
 import {
   useTheme, useSEO, ACCENT, T, COUNTRIES, currencyForCountry, taxForCountry, Layout, NavIcon, LangToggle, ThemeToggle, Header, PlanCompareTable,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin, readableAccent, accentEdge, storedRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays,
   fetchAllRows, fmtAmt, RESERVED_SLUGS, US_TIMEZONES, guessUsTimezone,
-  setFormatRegion,
+  setFormatRegion, EmailTypoHint,
 } from "./shared.jsx";
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
@@ -1607,9 +1607,52 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
   const [rememberMe, setRememberMe] = useState(!!rememberedEmail);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
   const [referrerName, setReferrerName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  // Herstellink (08-12-2026): een salon typte bij "Wachtwoord vergeten?" haar
+  // Gmail-adres zonder het puntje en zag "Reset link verstuurd", maar er kwam
+  // niets. Nu: eigen bezig-status (de inlogknop blijft vrij), een wachttijd van
+  // 60 s per adres, en een melding die het adres noemt en alleen blijft staan
+  // zolang dat adres in het veld staat. Nooit zeggen of er een account is.
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState(null); // { kind: "sent" | "wait", email }
+  const [resetCooldowns, setResetCooldowns] = useState({}); // { [adres]: tijdstip in ms }
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  // Mislukte inlogpogingen met dit adres; vanaf 2 een tip met herstelknop.
+  const [failCount, setFailCount] = useState(0);
+  // Aanmelden met een adres dat al een account heeft: knop "Naar inloggen".
+  const [signupExists, setSignupExists] = useState(false);
+  const submittingRef = useRef(false);
+
+  const normEmail = (s) => String(s || "").trim().toLowerCase();
+  const cooldownLeft = (email) => Math.max(0, Math.ceil(((resetCooldowns[email] || 0) - nowTick) / 1000));
+  const currentCooldown = cooldownLeft(normEmail(form.email));
+
+  // Aftellen zolang er een wachttijd loopt; daarna stopt de klok vanzelf.
+  useEffect(() => {
+    if (!Object.values(resetCooldowns).some(u => u > Date.now())) return;
+    const id = setInterval(() => {
+      const n = Date.now();
+      setNowTick(n);
+      if (!Object.values(resetCooldowns).some(u => u > n)) setResetCooldowns({});
+    }, 1000);
+    return () => clearInterval(id);
+  }, [resetCooldowns]);
+
+  // Ander adres in het veld: de herstelmelding hoort bij het oude adres, en de
+  // teller van mislukte pogingen begint opnieuw.
+  const setEmail = (value) => {
+    setForm(f => ({ ...f, email: value }));
+    setFailCount(0);
+    setResetNotice(n => (n && n.email !== normEmail(value) ? null : n));
+  };
+
+  const switchMode = (m) => {
+    setMode(m);
+    setError("");
+    setResetNotice(null);
+    setSignupExists(false);
+  };
 
   // Resolve the referrer's salon name for the invited-by banner. Only the
   // network lookup stays in the effect — the mode flip is already handled by
@@ -1625,18 +1668,32 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
   }, [effRef]);
 
   const handleReset = async () => {
-    if (!form.email) { setError(t.fillEmail); return; }
-    setLoading(true); setError("");
-    // Use the current origin so password-reset links work from localhost/staging too,
-    // not only from production.
-    const redirectTo = `${window.location.origin}/owner`;
-    const { error } = await supabase.auth.resetPasswordForEmail(form.email, { redirectTo });
-    if (error) { setError(error.message); } else { setResetSent(true); }
-    setLoading(false);
+    const email = normEmail(form.email);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError(t.fillEmail); return; }
+    if (resetBusy || cooldownLeft(email) > 0) return;
+    setResetBusy(true); setError(""); setResetNotice(null);
+    // requestPasswordReset (supabase.js) zoekt ook een Gmail-variant van het
+    // login-adres en valt bij een storing terug op de gewone aanvraag.
+    let res;
+    try { res = await requestPasswordReset(email); } catch { res = { ok: false }; }
+    if (res?.ok || res?.rateLimited) {
+      const n = Date.now();
+      setNowTick(n);
+      setResetCooldowns(m => ({ ...m, [email]: n + 60000 }));
+      setResetNotice({ kind: res.ok ? "sent" : "wait", email });
+    } else {
+      // Nooit de ruwe fouttekst: neutraal, en zonder iets over een account.
+      setError(res?.error === "invalid_email" ? t.fillEmail : t.resetFailed);
+    }
+    setResetBusy(false);
   };
 
   const handle = async () => {
-    if (!form.email || !form.password) { setError(t.fillAllFields); return; }
+    // Spaties voor/achter het adres (toetsenbord-aanvulling) weg (08-12-2026).
+    const email = form.email.trim();
+    // De knop "Naar inloggen" hoort alleen bij de melding "bestaat al".
+    setSignupExists(false);
+    if (!email || !form.password) { setError(t.fillAllFields); return; }
     if (mode === "signup" && !inviteSignup && !form.businessName.trim()) { setError(t.fillBusinessName); return; }
     // VS: meerdere tijdzones, dus de salon moet er een kiezen (15-11-2026).
     if (mode === "signup" && !inviteSignup && form.countryCode === "US" && !form.timezone) {
@@ -1688,7 +1745,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       // al gebruikt), dan wordt het gewoon een eigen salon zoals altijd.
       const inviteToken = readStaffInvite();
       const { data, error } = await supabase.auth.signUp({
-        email: form.email,
+        email,
         password: form.password,
         options: {
           data: {
@@ -1699,7 +1756,23 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
           }
         }
       });
-      if (error) { setError(error.message); setLoading(false); return; }
+      if (error) {
+        // Bestaand account (08-12-2026). email_variant_exists komt van de
+        // Before User Created-hook: hetzelfde Gmail-adres met/zonder puntjes.
+        // Daarna de gewone GoTrue-melding "User already registered" (422).
+        const msg = error.message || "";
+        if (/email_variant_exists/.test(msg) || error.code === "email_variant_exists") {
+          setError(t.accountExistsGmail); setSignupExists(true);
+        } else if (error.code === "user_already_exists" || /already registered/i.test(msg)) {
+          setError(t.accountExists); setSignupExists(true);
+        } else if (error.status === 429) {
+          setError(t.loginRateLimited);
+        } else {
+          setError(msg);
+        }
+        setLoading(false);
+        return;
+      }
       let inviteOutcome = null;
       if (inviteToken) {
         inviteOutcome = await claimStaffInvite(inviteToken);
@@ -1713,7 +1786,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       // Otherwise upsert an owner profile.
       const { error: profileError } = await supabase.from("profiles").upsert({
         id: data.user.id,
-        email: form.email,
+        email,
         business_name: businessName,
         slug: slug,
         city,
@@ -1752,25 +1825,51 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       }
 
       // deactivated_at: een nieuw profiel is nooit gedeactiveerd (23-10-2026).
-      onLogin({ name: businessName, email: form.email, slug, city, id: data.user.id, plan: null, plan_expires_at: null, account_type: form.accountType, deactivated_at: null, inviteOutcome });
+      onLogin({ name: businessName, email, slug, city, id: data.user.id, plan: null, plan_expires_at: null, account_type: form.accountType, deactivated_at: null, inviteOutcome });
     } else {
-      const { data, error } = await supabase.auth.signInWithPassword({ email: form.email, password: form.password });
+      // Login-adressen staan altijd in kleine letters in Supabase Auth.
+      let data = null, error = null;
+      try {
+        ({ data, error } = await supabase.auth.signInWithPassword({ email: email.toLowerCase(), password: form.password }));
+      } catch (e) {
+        error = { name: e?.name || "FetchError", message: e?.message || "", status: 0 };
+      }
       if (error) {
         // Gedeactiveerde salon (23-10-2026): een geblokkeerde login (auth-ban)
         // is geen verkeerd wachtwoord; zeg dan eerlijk wat er aan de hand is.
-        const banned = error.code === "user_banned" || /banned/i.test(error.message || "");
-        setError(banned
-          ? (lang === "nl" ? "Dit account is gedeactiveerd. Neem contact op met Vellu via mirahventures@vellu.cc."
+        const msg = error.message || "";
+        const banned = error.code === "user_banned" || /banned/i.test(msg);
+        // 08-12-2026: niet elke fout is een verkeerd wachtwoord. Te veel
+        // pogingen en geen verbinding krijgen een eigen melding; alleen een
+        // echte mislukte inlog telt mee voor de tip "Lukt het niet?".
+        const invalid = error.code === "invalid_credentials" || (error.status === 400 && /invalid login credentials/i.test(msg));
+        const rateLimited = error.status === 429 || error.code === "over_request_rate_limit";
+        const offline = !error.status || error.name === "AuthRetryableFetchError" || /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
+        if (banned) {
+          setError(lang === "nl" ? "Dit account is gedeactiveerd. Neem contact op met Vellu via mirahventures@vellu.cc."
             : lang === "es" ? "Esta cuenta ha sido desactivada. Ponte en contacto con Vellu en mirahventures@vellu.cc."
-            : "This account has been deactivated. Contact Vellu at mirahventures@vellu.cc.")
-          : t.wrongCredentials);
+            : "This account has been deactivated. Contact Vellu at mirahventures@vellu.cc.");
+        } else if (invalid) {
+          setError(t.wrongCredentials);
+          setFailCount(n => n + 1);
+        } else if (rateLimited) {
+          setError(t.loginRateLimited);
+        } else if (offline) {
+          setError(t.networkError);
+        } else {
+          setError(t.wrongCredentials);
+          setFailCount(n => n + 1);
+        }
         setLoading(false);
         return;
       }
+      setFailCount(0);
+      // Het echte login-adres (zoals Supabase het kent), niet wat er getypt is.
+      const loginEmail = data.user?.email || email;
       // Honour the "Onthoud mij" checkbox — save just the email locally so the
       // next visit pre-fills it. The password is never stored.
       try {
-        if (rememberMe) localStorage.setItem("vellu_remember_email", form.email);
+        if (rememberMe) localStorage.setItem("vellu_remember_email", loginEmail);
         else localStorage.removeItem("vellu_remember_email");
       } catch { /* private mode / no storage — silent fallback */ }
       // Load profile — maybeSingle because staff logins legitimately have no
@@ -1779,9 +1878,18 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       const { data: profile } = await supabase.from("profiles").select("*").eq("id", data.user.id).maybeSingle();
       const slug = profile?.slug || data.user.email.split("@")[0];
       // deactivated_at: gedeactiveerde salon (23-10-2026), zie AccountDeactivated in App.jsx.
-      onLogin({ name: profile?.business_name || "Mijn Studio", email: form.email, slug, city: profile?.city || "Nederland", id: data.user.id, accent: profile?.accent_color, plan: profile?.plan || null, plan_expires_at: profile?.plan_expires_at || null, subscription_status: profile?.subscription_status || null, mollie_subscription_id: profile?.mollie_subscription_id || null, account_type: profile?.account_type || "joint", deactivated_at: profile?.deactivated_at || null });
+      onLogin({ name: profile?.business_name || "Mijn Studio", email: loginEmail, slug, city: profile?.city || "Nederland", id: data.user.id, accent: profile?.accent_color, plan: profile?.plan || null, plan_expires_at: profile?.plan_expires_at || null, subscription_status: profile?.subscription_status || null, mollie_subscription_id: profile?.mollie_subscription_id || null, account_type: profile?.account_type || "joint", deactivated_at: profile?.deactivated_at || null });
     }
     setLoading(false);
+  };
+
+  // Echt <form> (08-12-2026): Enter verstuurt, en wachtwoordbeheerders
+  // herkennen het inlogformulier. Dubbel versturen kan niet.
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    if (loading || submittingRef.current) return;
+    submittingRef.current = true;
+    try { await handle(); } finally { submittingRef.current = false; }
   };
 
   return (
@@ -1855,7 +1963,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
           }}>
             <div style={{ display: "flex", marginBottom: 24, borderBottom: "1px solid " + c.border }}>
               {[["signin", t.signIn], ["signup", t.signUp]].map(([m, label]) => (
-                <button key={m} onClick={() => { setMode(m); setError(""); }} style={{
+                <button key={m} type="button" onClick={() => switchMode(m)} style={{
                   flex: 1, padding: "12px", border: "none", background: "transparent",
                   fontFamily: "'Jost',sans-serif", fontSize: 12, fontWeight: 600, cursor: "pointer",
                   letterSpacing: "0.1em", textTransform: "uppercase",
@@ -1901,6 +2009,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
               </div>
             )}
 
+            <form noValidate onSubmit={onSubmit} style={{ margin: 0 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 20 }}>
               {/* Salonvelden niet voor een uitgenodigd teamlid: zij komt in de
                   salon die haar uitnodigde (zie handle). */}
@@ -2033,9 +2142,13 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                   </div>
                 </div>
               </>}
-              <input className="input-field" placeholder={t.emailField} type="email" value={form.email} onChange={e => setForm(f => ({...f, email: e.target.value}))} />
+              <input className="input-field" placeholder={t.emailField} type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.email} onChange={e => setEmail(e.target.value)} />
+              {/* Tikfout in het domein (gmial.com) vóór het account bestaat. */}
+              {mode === "signup" && (
+                <EmailTypoHint value={form.email} onFix={setEmail} lang={lang} c={c} accent={AT.EARTH} style={{ margin: "-6px 0 0" }} />
+              )}
               <div style={{ position: "relative", display: "flex" }}>
-                <input className="input-field" placeholder={t.passwordField} type={showPassword ? "text" : "password"} value={form.password} onChange={e => setForm(f => ({...f, password: e.target.value}))} style={{ paddingRight: 46 }} />
+                <input className="input-field" placeholder={t.passwordField} type={showPassword ? "text" : "password"} name="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} value={form.password} onChange={e => setForm(f => ({...f, password: e.target.value}))} style={{ paddingRight: 46 }} />
                 <button
                   type="button"
                   onClick={() => setShowPassword(s => !s)}
@@ -2058,11 +2171,46 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                 </span>
               </label>
             )}
-            {error && <div style={{ fontSize: 12, color: "#a8564a", marginBottom: 16, textAlign: "center" }}>{error}</div>}
+            {error && <div style={{ fontSize: 12, color: "#a8564a", marginBottom: 16, textAlign: "center", lineHeight: 1.5 }}>{error}</div>}
+            {/* Aanmelden met een adres dat al een account heeft (ook de
+                Gmail-variant met/zonder puntjes): meteen naar Inloggen, het
+                adres blijft staan. */}
+            {mode === "signup" && signupExists && error && (
+              <div style={{ textAlign: "center", marginTop: -6, marginBottom: 16 }}>
+                <button type="button" className="btn-ghost" data-go-to-login onClick={() => switchMode("signin")} style={{ padding: "8px 14px", fontSize: 11 }}>
+                  {t.goToLogin}
+                </button>
+              </div>
+            )}
+            {/* Vanaf de 2e mislukte poging: welk adres telt, plus de herstelknop
+                (zelfde wachttijd als "Wachtwoord vergeten?"). */}
+            {mode === "signin" && failCount >= 2 && (
+              <div data-login-hint style={{
+                background: `${AT.EARTH}12`, border: `1px solid ${AT.EARTH}33`, borderRadius: 12,
+                padding: "10px 14px", marginBottom: 14, fontSize: 12, color: c.text, textAlign: "center", lineHeight: 1.5,
+              }}>
+                {t.loginHint}
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" className="btn-ghost" data-login-hint-reset onClick={handleReset} disabled={resetBusy || currentCooldown > 0}
+                    style={{ padding: "8px 14px", fontSize: 11, opacity: resetBusy || currentCooldown > 0 ? 0.6 : 1, cursor: resetBusy || currentCooldown > 0 ? "default" : "pointer" }}>
+                    {resetBusy ? "..." : currentCooldown > 0 ? t.resetCooldown.replace("{s}", currentCooldown) : t.sendResetLink}
+                  </button>
+                </div>
+              </div>
+            )}
             {/* Atelier-groen op de bone-kaart (contrast ruim boven 4,5:1); het
-                oude lichtgroen was er nauwelijks te lezen. */}
-            {resetSent && <div style={{ fontSize: 12, color: "#4f6b3a", marginBottom: 16, textAlign: "center" }}>{t.resetSent}</div>}
-            <button className="btn-primary" onClick={handle} disabled={loading}>{loading ? "..." : (mode === "signin" ? t.login : t.createAccount)}</button>
+                oude lichtgroen was er nauwelijks te lezen. Alleen bij Inloggen
+                en alleen zolang hetzelfde adres in het veld staat. */}
+            {mode === "signin" && resetNotice && resetNotice.email === normEmail(form.email) && (
+              resetNotice.kind === "sent"
+                ? <div data-reset-sent role="status" style={{ fontSize: 12, color: "#4f6b3a", marginBottom: 16, textAlign: "center", lineHeight: 1.5 }}>
+                    {t.resetSentTo.split("{email}").map((part, i) => i === 0 ? part : (
+                      <span key={i}><span style={{ wordBreak: "break-all", fontWeight: 500 }}>{resetNotice.email}</span>{part}</span>
+                    ))}
+                  </div>
+                : <div data-reset-wait role="status" style={{ fontSize: 12, color: "#a8564a", marginBottom: 16, textAlign: "center", lineHeight: 1.5 }}>{t.resetWait}</div>
+            )}
+            <button type="submit" className="btn-primary" disabled={loading}>{loading ? "..." : (mode === "signin" ? t.login : t.createAccount)}</button>
             {/* Wat er na het aanmaken gebeurt, op het moment van beslissen. Via een
                 uitnodiging kan de proef langer zijn (start-trial: tot 30 dagen),
                 dan zonder getal. Bewust geen regel over betaalgegevens (Faisal 12-11). */}
@@ -2074,11 +2222,13 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
               </div>
             )}
             {mode === "signin" && (
-              <button style={{ display: "block", width: "100%", marginTop: 12, background: "none", border: "none", color: c.textMuted, fontSize: 11, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}
+              <button type="button" data-forgot-password disabled={resetBusy || currentCooldown > 0}
+                style={{ display: "block", width: "100%", marginTop: 12, background: "none", border: "none", color: c.textMuted, fontSize: 11, cursor: resetBusy || currentCooldown > 0 ? "default" : "pointer", fontFamily: "'Jost',sans-serif" }}
                 onClick={handleReset}>
-                {t.forgotPassword}
+                {resetBusy ? "..." : currentCooldown > 0 ? t.resetCooldown.replace("{s}", currentCooldown) : t.forgotPassword}
               </button>
             )}
+            </form>
           </div>
         </div>
       </div>

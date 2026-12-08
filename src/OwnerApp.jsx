@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { supabase, supabaseUrl } from "./supabase.js";
+import { supabase, supabaseUrl, requestPasswordReset } from "./supabase.js";
 import InstallAppPrompt from "./InstallAppPrompt.jsx";
 import AppTour from "./AppTour.jsx";
 import SupportChat from "./SupportChat.jsx";
@@ -3040,7 +3040,14 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
         <AtelierSkin />
         <div className="atelier" data-trial-autostart={autoStarting ? "starting" : "loading"} style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "'Jost',sans-serif", color: c.text, textAlign: "center", position: "relative" }}>
           {/* Altijd een uitweg, ook als het wachten lang duurt. */}
-          <button className="btn-ghost" data-trial-autostart-logout style={{ position: "absolute", top: 24, right: 24, fontSize: 10, padding: "6px 14px", width: "auto" }} onClick={onLogout}>{t.logout}</button>
+          <div style={{ position: "absolute", top: 24, right: 24, maxWidth: "calc(100% - 48px)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+            <button className="btn-ghost" data-trial-autostart-logout style={{ fontSize: 10, padding: "6px 14px", width: "auto" }} onClick={onLogout}>{t.logout}</button>
+            {user?.email && (
+              <div style={{ fontSize: 11, color: c.textLabel, textAlign: "right", wordBreak: "break-all" }}>
+                {L("Ingelogd als ", "Signed in as ", "Sesión iniciada como ")}{user.email}
+              </div>
+            )}
+          </div>
           <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {autoStarting ? L("Welkom bij Vellu!", "Welcome to Vellu!", "¡Bienvenido a Vellu!") : L("Een momentje", "One moment", "Un momento")}
           </div>
@@ -3140,6 +3147,13 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
             <button className="btn-ghost" style={{ fontSize: 10, padding: "6px 14px" }} onClick={onLogout}>{t.logout}</button>
           </div>
         </div>
+        {/* Met welk adres ben je ingelogd (08-12-2026): wie hier met een
+            tweede account belandt, ziet meteen welk. */}
+        {user?.email && (
+          <div style={{ width: "100%", maxWidth: 720, marginTop: -14, marginBottom: 8, textAlign: "right", fontSize: 11, color: c.textLabel, wordBreak: "break-all", flexShrink: 0 }}>
+            {lang === "nl" ? "Ingelogd als " : lang === "es" ? "Sesión iniciada como " : "Signed in as "}{user.email}
+          </div>
+        )}
 
         <div style={{ maxWidth: 720, width: "100%", position: "relative", zIndex: 10, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }} className="fade-up">
           <div style={{ textAlign: "center", marginBottom: 28 }}>
@@ -7831,6 +7845,31 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [accountForm, setAccountForm] = useState({ newEmail: "", currentPasswordForEmail: "", currentPasswordForPw: "", newPassword: "", newPasswordConfirm: "" });
   const [accountShowPw, setAccountShowPw] = useState({ currentEmail: false, currentPw: false, newPw: false, confirmPw: false });
   const [accountSaving, setAccountSaving] = useState("");
+  // Herstellink vanuit de app (08-12-2026): "Wachtwoord vergeten?" stuurt de
+  // link naar het echte login-adres uit de sessie, met 60 s wachttijd. Het
+  // view-model user.email kan vlak na inloggen de getypte tekst zijn; de kaart
+  // toont daarom het adres uit supabase.auth.getUser().
+  const [accountResetBusy, setAccountResetBusy] = useState(false);
+  const [accountResetUntil, setAccountResetUntil] = useState(0);
+  const [accountResetNow, setAccountResetNow] = useState(() => Date.now());
+  const [accountLoginEmail, setAccountLoginEmail] = useState("");
+  useEffect(() => {
+    if (accountResetUntil <= Date.now()) return;
+    const id = setInterval(() => {
+      const n = Date.now();
+      setAccountResetNow(n);
+      if (n >= accountResetUntil) clearInterval(id);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [accountResetUntil]);
+  useEffect(() => {
+    if (settingsTab !== "billing") return;
+    let alive = true;
+    supabase.auth.getUser()
+      .then(({ data }) => { if (alive && data?.user?.email) setAccountLoginEmail(data.user.email); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [settingsTab]);
   // Billing tab state — invoices loaded lazily when the tab is opened. We
   // also keep the latest profile billing snapshot here so the tab reflects
   // mid-session changes (e.g. webhook fires while owner is on the page).
@@ -26765,7 +26804,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                 <div style={{ padding: "10px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <div>
                     <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Huidig e-mailadres" : lang === "es" ? "Correo actual" : "Current email"}</div>
-                    <div style={{ fontSize: 12, color: c.text, marginTop: 3, wordBreak: "break-word" }}>{user.email}</div>
+                    <div style={{ fontSize: 12, color: c.text, marginTop: 3, wordBreak: "break-word" }}>{accountLoginEmail || user.email}</div>
                   </div>
                 </div>
 
@@ -26779,6 +26818,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       value={accountForm.newEmail}
                       onChange={e => setAccountForm(f => ({ ...f, newEmail: e.target.value }))}
                       style={{ width: "100%" }} />
+                    <EmailTypoHint value={accountForm.newEmail} onFix={v => setAccountForm(f => ({ ...f, newEmail: v }))} lang={lang} c={c} accent={accent} style={{ margin: "-4px 0 0" }} />
                     <div style={{ position: "relative" }}>
                       <input className="input-field" placeholder={lang === "nl" ? "Huidig wachtwoord" : lang === "es" ? "Contraseña actual" : "Current password"}
                         autoComplete="current-password"
@@ -26818,7 +26858,19 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           // get an unreachable link).
                           const redirectTo = `${window.location.origin}/owner`;
                           const { error: updErr } = await supabase.auth.updateUser({ email: newEmail }, { emailRedirectTo: redirectTo });
-                          if (updErr) { toast.show(updErr.message, "error"); return; }
+                          if (updErr) {
+                            // Hier is ze ingelogd: zeggen dat het adres al bezet is mag.
+                            if (updErr.code === "email_exists" || /already (been )?registered|email_exists|already in use/i.test(updErr.message || "")) {
+                              toast.show(lang === "nl" ? "Dit e-mailadres hoort al bij een ander Vellu-account." : lang === "es" ? "Esta dirección ya pertenece a otra cuenta de Vellu." : "This email address already belongs to another Vellu account.", "error");
+                              return;
+                            }
+                            if (updErr.status === 429) {
+                              toast.show(lang === "nl" ? "Er is net al een link aangevraagd. Wacht een minuut en probeer het opnieuw." : lang === "es" ? "Ya se ha pedido un enlace hace un momento. Espera un minuto y vuelve a intentarlo." : "A link was requested a moment ago. Wait a minute and try again.", "error");
+                              return;
+                            }
+                            toast.show(updErr.message, "error");
+                            return;
+                          }
                           toast.show(lang === "nl" ? "Check je nieuwe e-mail voor de bevestigingslink" : lang === "es" ? "Revisa tu nueva bandeja de entrada para encontrar el enlace de confirmación" : "Check your new inbox for a confirmation link");
                           setAccountForm(f => ({ ...f, newEmail: "", currentPasswordForEmail: "" }));
                         } finally {
@@ -26889,13 +26941,47 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       }}>
                       {accountSaving === "password" ? "…" : (lang === "nl" ? "Wijzig wachtwoord" : lang === "es" ? "Cambiar contraseña" : "Change password")}
                     </button>
-                    <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.5 }}>
-                      {lang === "nl"
-                        ? "Wachtwoord vergeten? Log uit en gebruik de \"Wachtwoord vergeten\"-knop op het inlogscherm."
-                        : lang === "es"
-                        ? "¿Has olvidado tu contraseña? Cierra sesión y usa el botón «¿Olvidaste tu contraseña?» en la pantalla de acceso."
-                        : "Forgot your password? Log out and use the \"Forgot password\" link on the sign-in screen."}
-                    </div>
+                    {(() => {
+                      // Herstellink naar het login-adres, zonder eerst uit te loggen.
+                      const resetAddr = accountLoginEmail || user.email || "";
+                      const resetWait = Math.max(0, Math.ceil((accountResetUntil - accountResetNow) / 1000));
+                      return (
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 10, color: c.textMuted, lineHeight: 1.5 }}>
+                          <span>{lang === "nl" ? "Wachtwoord vergeten?" : lang === "es" ? "¿Olvidaste tu contraseña?" : "Forgot your password?"}</span>
+                          <button type="button" className="btn-ghost" disabled={accountResetBusy || resetWait > 0}
+                            style={{ width: "auto", maxWidth: "100%", padding: "5px 10px", fontSize: 10, display: "inline-flex", alignItems: "center", gap: 6, textAlign: "left", whiteSpace: "normal", opacity: accountResetBusy || resetWait > 0 ? 0.55 : 1, cursor: accountResetBusy || resetWait > 0 ? "default" : "pointer" }}
+                            onClick={async () => {
+                              if (accountResetBusy || accountResetUntil > Date.now()) return;
+                              setAccountResetBusy(true);
+                              try {
+                                let addr = "";
+                                try { addr = (await supabase.auth.getUser())?.data?.user?.email || ""; } catch { /* val terug op user.email */ }
+                                if (!addr) addr = user.email || "";
+                                if (addr) setAccountLoginEmail(addr);
+                                let res;
+                                try { res = await requestPasswordReset(addr); } catch { res = { ok: false }; }
+                                if (res?.ok || res?.rateLimited) { setAccountResetUntil(Date.now() + 60000); setAccountResetNow(Date.now()); }
+                                if (res?.ok) {
+                                  toast.show(lang === "nl" ? `Herstellink verstuurd naar ${addr}. Open hem het liefst op dit apparaat.` : lang === "es" ? `Enlace enviado a ${addr}. Ábrelo preferiblemente en este dispositivo.` : `Reset link sent to ${addr}. Open it on this device if you can.`);
+                                } else if (res?.rateLimited) {
+                                  toast.show(lang === "nl" ? "Er is net al een link aangevraagd. Wacht een minuut en probeer het opnieuw." : lang === "es" ? "Ya se ha pedido un enlace hace un momento. Espera un minuto y vuelve a intentarlo." : "A link was requested a moment ago. Wait a minute and try again.", "error");
+                                } else {
+                                  toast.show(lang === "nl" ? "Versturen lukte niet. Probeer het zo nog eens." : lang === "es" ? "No se pudo enviar. Inténtalo de nuevo en un momento." : "Sending didn't work. Please try again in a moment.", "error");
+                                }
+                              } finally {
+                                setAccountResetBusy(false);
+                              }
+                            }}>
+                            {accountResetBusy ? "…" : resetWait > 0
+                              ? (lang === "nl" ? `Nieuwe link over ${resetWait} s` : lang === "es" ? `Nuevo enlace en ${resetWait} s` : `New link in ${resetWait} s`)
+                              : <span>
+                                  {lang === "nl" ? "Stuur herstellink naar " : lang === "es" ? "Enviar enlace a " : "Send reset link to "}
+                                  <span style={{ textTransform: "none", letterSpacing: "normal", wordBreak: "break-all" }}>{resetAddr}</span>
+                                </span>}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

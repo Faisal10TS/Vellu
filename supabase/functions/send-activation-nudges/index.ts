@@ -35,7 +35,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { btn, btn2, card, chips, esc, foot, head, kicker, linkBox, note, para, sub, teamMail, tileIcon, tileNum, val } from "../_shared/teamMail.ts";
+import { btn, btn2, card, chips, esc, foot, head, kicker, lab, linkBox, note, para, sub, teamMail, tileIcon, tileNum, val } from "../_shared/teamMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -74,7 +74,9 @@ async function cronAuthorized(req: Request): Promise<boolean> {
 // waLang: taal van het WhatsApp-bericht dat de salon naar haar KLANTEN stuurt.
 // Los van de mailtaal (MAIL_LANG, voor de eigenaar): de klantentaal van de
 // salon, dus wat ze zelf koos (profiles.salon_lang), anders de landregel.
-type Salon = { salon: string; slug: string; waLang?: "nl" | "en" | "es" };
+// login: het loginadres uit Supabase Auth, alleen gezet als de mail naar precies
+// dat adres gaat (zie loginFor); dan staat er een regel "Your Vellu login" in.
+type Salon = { salon: string; slug: string; waLang?: "nl" | "en" | "es"; login?: string };
 const DUTCH_COUNTRIES = new Set(["NL", "BE", "AW", "CW", "BQ", "SX"]);
 const salonLangOf = (p: { salon_lang?: string | null; country_code?: string | null }): "nl" | "en" | "es" => {
   const own = String(p?.salon_lang || "").toLowerCase();
@@ -112,6 +114,12 @@ export function render(kind: Kind, lang: "nl" | "en", o: Salon, trialEnded = fal
     ? "Je gratis proefperiode is afgelopen, dus Vellu vraagt je eerst een abonnement te kiezen. Je boekingspagina blijft intussen gewoon online."
     : "Your free trial has ended, so Vellu will first ask you to choose a plan. Your booking page stays online in the meantime.";
   const sign = `${questions}\n\nTeam Vellu\nvellu.cc`;
+  // Loginadres (08-12-2026), alleen als de mail naar dat adres gaat; in beide
+  // soorten vlak boven de afsluiting. Lang adres mag afbreken.
+  const loginLab = nl ? "Je Vellu-login" : "Your Vellu login";
+  const loginSub = nl ? "Log altijd in met precies dit adres." : "Always sign in with exactly this address.";
+  const loginHtml = o.login ? `<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>` + card([[tileIcon("user"), lab(esc(loginLab)) + val(`<span style="word-break:break-word;overflow-wrap:anywhere;">${esc(o.login)}</span>`) + sub(esc(loginSub))]]) : "";
+  const loginText = o.login ? `${loginLab}: ${o.login}. ${loginSub}\n\n` : "";
   if (kind === "no_services") {
     const importUrl = `${SITE}/owner?tab=services&pricelist=1`;
     const t = nl ? {
@@ -137,9 +145,10 @@ export function render(kind: Kind, lang: "nl" | "en", o: Salon, trialEnded = fal
       (ended ? para(esc(ended)) : "") +
       btn(importUrl, esc(t.btn)) +
       note(esc(t.after)) +
+      loginHtml +
       foot(esc(questions));
     const steps = t.steps.map((s, i) => `${i + 1}. ${s[0]}: ${s[1]}`).join("\n");
-    const text = `${t.title}\n\n${t.intro}\n\n${steps}\n\n${ended ? ended + "\n\n" : ""}${t.btn}: ${importUrl}\n\n${t.after}\n\n${sign}`;
+    const text = `${t.title}\n\n${t.intro}\n\n${steps}\n\n${ended ? ended + "\n\n" : ""}${t.btn}: ${importUrl}\n\n${t.after}\n\n${loginText}${sign}`;
     return { subject: t.subject, html: teamMail(t.pre, inner), text };
   }
   // no_bookings
@@ -180,9 +189,10 @@ export function render(kind: Kind, lang: "nl" | "en", o: Salon, trialEnded = fal
     (ended ? para(esc(ended)) : "") +
     btn(waUrl, esc(t.wa)) +
     btn2(pageUrl, esc(t.view)) +
+    loginHtml +
     foot(esc(questions));
   const rows = t.rows.map((r) => `- ${r[1]} ${r[2]}`).join("\n");
-  const text = `${t.title}\n\n${t.intro}\n${pageUrl}\n\n${t.where}: ${t.chips.join(", ")}.\n\n${rows}\n\n${ended ? ended + "\n\n" : ""}${t.wa}: ${waUrl}\n${t.view}: ${pageUrl}\n\n${sign}`;
+  const text = `${t.title}\n\n${t.intro}\n${pageUrl}\n\n${t.where}: ${t.chips.join(", ")}.\n\n${rows}\n\n${ended ? ended + "\n\n" : ""}${t.wa}: ${waUrl}\n${t.view}: ${pageUrl}\n\n${loginText}${sign}`;
   return { subject: t.subject, html: teamMail(t.pre, inner), text };
 }
 
@@ -195,6 +205,16 @@ async function sendResend(to: string[], subject: string, html: string, text: str
   });
   const body = await res.text().catch(() => "");
   return { ok: res.ok, status: res.status, body: body.slice(0, 300) };
+}
+
+// Loginadres uit Supabase Auth (niet profiles.email), alleen als de mail naar
+// precies dat adres gaat; gaat hij naar een los salonadres, dan noemen we de
+// login niet. Elke fout = geen regel, de mail gaat gewoon uit.
+async function loginFor(ownerId: string, to: string): Promise<string | undefined> {
+  try {
+    const e = String((await supabase.auth.admin.getUserById(ownerId)).data?.user?.email || "").trim().toLowerCase();
+    return e && e === String(to || "").trim().toLowerCase() ? e : undefined;
+  } catch { return undefined; }
 }
 
 async function recordHealth(status: string, ms: number, processed: number, err: string | null) {
@@ -275,6 +295,8 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
     let sample: Salon = { salon: "Your Salon", slug: "jouw-salon" };
     const { data: demo } = await supabase.from("profiles").select("business_name, slug").eq("is_demo", true).order("created_at").limit(1).maybeSingle();
     if (demo?.business_name) sample = { salon: String(demo.business_name).trim(), slug: String(demo.slug || "jouw-salon") };
+    // Voorbeeld van de loginregel: het (eerste) testadres, zoals bij een echte salon.
+    sample.login = to[0];
     const results: any[] = [];
     for (const kind of KINDS) {
       const m = render(kind, lang, sample);
@@ -295,7 +317,8 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
     // run hem al; mislukt de mail, dan de claim weer weg zodat morgen opnieuw kan.
     const { error: claimErr } = await supabase.from("activation_nudges").insert({ owner_id: d.id, kind: d.kind });
     if (claimErr) { results.push({ ...d, ok: false, reason: "al geclaimd" }); continue; }
-    const m = render(d.kind, MAIL_LANG, { salon: d.salon, slug: d.slug, waLang: d.wa_lang }, d.trial_ended);
+    const login = await loginFor(d.id, d.to);
+    const m = render(d.kind, MAIL_LANG, { salon: d.salon, slug: d.slug, waLang: d.wa_lang, login }, d.trial_ended);
     const r = await sendResend([d.to], m.subject, m.html, m.text);
     if (!r.ok) await supabase.from("activation_nudges").delete().eq("owner_id", d.id).eq("kind", d.kind);
     results.push({ ...d, ok: r.ok, status: r.status, body: r.ok ? undefined : r.body });

@@ -228,7 +228,13 @@ serve(async (req) => {
     });
 
     if (authError) {
-      if (authError.message?.includes("already been registered")) {
+      // Bestaand adres: GoTrue geeft code "email_exists" (422); oudere versies
+      // alleen de tekst "already been registered".
+      const authCode = (authError as any).code;
+      const authMsg = authError.message || "";
+      if (authCode === "email_exists"
+        || ((authError as any).status === 422 && /already/i.test(authMsg))
+        || authMsg.includes("already been registered")) {
         return new Response(JSON.stringify({ error: "email_taken" }), { status: 409, headers: jh });
       }
       return new Response(JSON.stringify({ error: authError.message }), { status: 500, headers: jh });

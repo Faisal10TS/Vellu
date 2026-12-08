@@ -14,6 +14,33 @@
 
 export const RELEASES = [
   {
+    // 08-12-2026 (Get Niq'd Up): login get.niqdup@gmail.com, herstelaanvraag op
+    // getniqdup@gmail.com kwam nooit aan. Nu: Gmail-bewuste herstellink
+    // (request-password-reset), login-adres in herstel- en platformmails, knop
+    // in Abonnement & account, eerlijkere teksten op het inlogscherm.
+    id: "2026-12-08a",
+    date: "2026-12-08",
+    title: { nl: "Makkelijker weer inloggen", en: "Easier to get back in", es: "Volver a entrar es más fácil" },
+    items: [
+      {
+        kind: "improved", audience: ["owner", "staff"],
+        text: {
+          nl: "Wachtwoord vergeten? De herstellink komt nu ook aan als je je Gmail-adres met of zonder puntje intypt. De mail laat zien met welk adres je inlogt.",
+          en: "Forgot your password? The reset link now also arrives if you type your Gmail address with or without a dot. The email shows which address you sign in with.",
+          es: "¿Olvidaste tu contraseña? El enlace ahora también llega si escribes tu dirección de Gmail con o sin punto. El correo muestra con qué dirección inicias sesión.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Ingelogd maar je wachtwoord kwijt? Stuur jezelf een herstellink via Instellingen > Abonnement & account, zonder uit te loggen.",
+          en: "Signed in but lost your password? Send yourself a reset link under Settings > Subscription & account, without signing out.",
+          es: "¿Con la sesión iniciada pero sin contraseña? Envíate un enlace en Ajustes > Suscripción y cuenta, sin cerrar sesión.",
+        },
+      },
+    ],
+  },
+  {
     // 07-12-2026 (Faisal): "they get their 1st month free, you get 2 weeks free
     // for every salon that joins using your referral link". Wie zich met een
     // uitnodigingslink aanmeldt, krijgt nu 30 dagen proef (eerste betaling pas

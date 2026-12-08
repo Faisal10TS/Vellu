@@ -108,7 +108,9 @@ function cors(origin: string | null) {
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
 type Promo = { until: Date; days: number } | null;
-type Salon = { salon: string; slug: string; code: string; promo: Promo; cc?: string | null };
+// login: het loginadres uit Supabase Auth, alleen gezet als de mail naar precies
+// dat adres gaat (zie loginFor); dan staat er een regel "Your Vellu login" in.
+type Salon = { salon: string; slug: string; code: string; promo: Promo; cc?: string | null; login?: string };
 
 // Uitnodigingsbeloning (sinds 07-12-2026, migratie referral_eerste_maand_gratis;
 // Faisal: "they get their 1st month free, you get 2 weeks free for every salon
@@ -172,6 +174,8 @@ function render(lang: "nl" | "en", o: Salon) {
       : "Zij krijgen hun 1e maand gratis, jij 2 weken gratis voor elke salon die zich aanmeldt via jouw uitnodigingslink",
     rewardWhen: o.promo ? "Jij krijgt de jouwe na de eerste betaling van elke salon." : "Jouw 2 weken komen erbij na hun eerste betaling.",
     codeLine: (c: string, l: string) => `Code ${c} of ${l}`,
+    loginLab: "Je Vellu-login",
+    loginSub: "Log altijd in met precies dit adres.",
     questions: "Vragen? Reageer gewoon op deze mail, of vraag het de helpchat.",
   } : {
     subject: `Welcome to Vellu, ${o.salon}`,
@@ -197,6 +201,8 @@ function render(lang: "nl" | "en", o: Salon) {
       : "They get their 1st month free, you get 2 weeks free for every salon that joins using your referral link",
     rewardWhen: o.promo ? "You get yours after each salon's first payment." : "Your 2 weeks are added after their first payment.",
     codeLine: (c: string, l: string) => `Code ${c} or ${l}`,
+    loginLab: "Your Vellu login",
+    loginSub: "Always sign in with exactly this address.",
     questions: "Questions? Just reply to this email, or ask the help chat.",
   };
   // Stap = [titel, linktekst (leeg = geen link), rest van de zin].
@@ -212,12 +218,14 @@ function render(lang: "nl" | "en", o: Salon) {
       [tileIcon("image"), lab(esc(t.look)) + val(esc(t.lookTitle)) + sub(esc(t.lookSub)) + sub(subLink(lookUrl, esc(t.lookLink)))],
       [tileIcon("tag"), lab(esc(t.invite)) + val(esc(t.reward)) + sub(esc(t.rewardWhen)) + sub(t.codeLine(`<strong class="vl-t" style="color:#1a1a1a;">${eCode}</strong>`, subLink(refLink, esc(refLabel), true)))],
     ]) +
+    // Loginadres (08-12-2026), alleen als de mail naar dat adres gaat. Lang adres mag afbreken.
+    (o.login ? card([[tileIcon("user"), lab(esc(t.loginLab)) + val(`<span style="word-break:break-word;overflow-wrap:anywhere;">${esc(o.login)}</span>`) + sub(esc(t.loginSub))]]) : "") +
     foot(esc(t.questions));
   const html = teamMail(t.pre, inner);
   // Link op een eigen regel: ") ," direct achter een URL nemen sommige
   // mailprogramma's mee in de link.
   const steps = t.steps.map((s, i) => `${i + 1}. ${s[0]}: ${s[1] ? `${s[1]}${s[2]}\n   ${importUrl}` : s[2]}`).join("\n");
-  const text = `${t.title}!\n\n${t.intro}\n${pageUrl}\n\n${t.stepsTitle}:\n${steps}\n\n${t.look}: ${t.lookTitle}. ${t.lookSub}\n${lookUrl}\n\n${t.invite}: ${t.reward}. ${t.rewardWhen} ${t.codeLine(o.code, refLink)}\n\n${t.questions}\n\nTeam Vellu\nvellu.cc`;
+  const text = `${t.title}!\n\n${t.intro}\n${pageUrl}\n\n${t.stepsTitle}:\n${steps}\n\n${t.look}: ${t.lookTitle}. ${t.lookSub}\n${lookUrl}\n\n${t.invite}: ${t.reward}. ${t.rewardWhen} ${t.codeLine(o.code, refLink)}\n\n${o.login ? `${t.loginLab}: ${o.login}. ${t.loginSub}\n\n` : ""}${t.questions}\n\nTeam Vellu\nvellu.cc`;
   return { subject: t.subject, fromName: "Vellu", html, text };
 }
 
@@ -246,6 +254,16 @@ async function stateFor(ownerId: string): Promise<{ sent_at: string | null; sent
   return { sent_at: null, sent_count: 0 };
 }
 
+// Loginadres uit Supabase Auth (niet profiles.email), alleen als de mail naar
+// precies dat adres gaat; gaat hij naar een los salonadres, dan noemen we de
+// login niet. Elke fout = geen regel, de mail gaat gewoon uit.
+async function loginFor(ownerId: string, to: string): Promise<string | undefined> {
+  try {
+    const e = String((await supabase.auth.admin.getUserById(ownerId)).data?.user?.email || "").trim().toLowerCase();
+    return e && e === String(to || "").trim().toLowerCase() ? e : undefined;
+  } catch { return undefined; }
+}
+
 async function callerIsAdmin(req: Request): Promise<boolean> {
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!jwt || jwt.length < 20) return false;
@@ -268,6 +286,8 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
     let sample: Salon = { salon: lang === "nl" ? "Jouw Salon" : "Your Salon", slug: "jouw-salon", code: "VOORBEELD", promo };
     const { data: demo } = await supabase.from("profiles").select("business_name, slug, referral_code").eq("is_demo", true).order("created_at").limit(1).maybeSingle();
     if (demo?.business_name) sample = { salon: String(demo.business_name).trim(), slug: String(demo.slug || "jouw-salon"), code: String(demo.referral_code || "VOORBEELD"), promo };
+    // Voorbeeld van de loginregel: het (eerste) testadres, zoals bij een echte salon.
+    sample.login = to[0];
     const m = render(lang, sample);
     const r = await sendResend(to, m.fromName, `[TEST ${lang} ${stamp}] ${m.subject}`, m.html, m.text);
     return { result: { mode: "test", to, lang, sent: r.ok ? 1 : 0, results: [{ lang, to, subject: m.subject, ok: r.ok, status: r.status, body: r.ok ? undefined : r.body, html: m.html, text: m.text }] }, status: 200 };
@@ -296,7 +316,8 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
 
   const results: any[] = [];
   for (const r of list) {
-    const m = render(r.lang, { salon: r.salon, slug: r.slug, code: r.code, promo, cc: r.cc });
+    const login = await loginFor(r.id, r.to);
+    const m = render(r.lang, { salon: r.salon, slug: r.slug, code: r.code, promo, cc: r.cc, login });
     const sent = await sendResend([r.to], m.fromName, m.subject, m.html, m.text);
     if (sent.ok) await supabase.from("app_source_requests").update({ sent_at: new Date().toISOString(), sent_count: r.sent_count + 1 }).eq("owner_id", r.id);
     results.push({ id: r.id, salon: r.salon, to: r.to, lang: r.lang, ok: sent.ok, status: sent.status, body: sent.ok ? undefined : sent.body });
