@@ -16,6 +16,7 @@
 // Vercel env vars if you want release tracking).
 
 import * as Sentry from "@sentry/react";
+import { scrubEvent, scrubBreadcrumb } from "./sentryScrub.js";
 
 const DSN = import.meta.env.VITE_SENTRY_DSN;
 const RELEASE = import.meta.env.VITE_APP_VERSION;
@@ -63,15 +64,15 @@ export function initSentry() {
     // Structureel: alles waarvan de stack uit Instagrams geïnjecteerde
     // bridge-script komt (iabjs://…) is per definitie niet onze code.
     denyUrls: [/^iabjs:\/\//],
+    // Tokens uit URL's, Referer, breadcrumbs en foutteksten halen: een
+    // herstellink zet een werkende sessie in de hash (#access_token=...), en
+    // annuleer-, beoordeel-, uitnodig- en reviewlinks dragen een token in pad
+    // of query. Zie src/sentryScrub.js.
     beforeSend(event) {
-      // Strip anything that smells like a token from the event before send.
-      // Sentry masks some of this automatically but we belt-and-braces it.
-      if (event.request?.headers) {
-        delete event.request.headers.Authorization;
-        delete event.request.headers.authorization;
-        delete event.request.headers.apikey;
-      }
-      return event;
+      return scrubEvent(event);
+    },
+    beforeBreadcrumb(breadcrumb) {
+      return scrubBreadcrumb(breadcrumb);
     },
   });
 }
