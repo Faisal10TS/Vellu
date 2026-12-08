@@ -9,9 +9,6 @@
 --
 -- Alleen voor beheerders (is_admin), zoals elke admin_*-RPC. De demosalon staat
 -- er niet in (zelfde filter als admin_salons_list).
---
--- BESTANDSNAAM: nog niet toegepast. Na apply_migration hernoemen naar
--- <versie uit schema_migrations>_admin_salon_logins.sql (zie README.md).
 
 create or replace function public.admin_salon_logins()
 returns table(
