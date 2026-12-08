@@ -186,6 +186,18 @@ const EMAIL_KIND_LABEL = {
   renewal: "Yearly plan: renew now",
 };
 const emailKindLabel = (k) => EMAIL_KIND_LABEL[k] || k;
+// Betaallinks (admin_pay_links): mail waar de link in stond → tekst.
+const PAY_LINK_LABEL = {
+  payment_failed: "Payment failed",
+  renewal_reminder: EMAIL_KIND_LABEL.renewal,
+  trial_ending: EMAIL_KIND_LABEL.trial_ending,
+  trial_expired: EMAIL_KIND_LABEL.trial_expired,
+};
+// Sinds send-emails v86 (08-12-2026 16:21 UTC) krijgen deze herinneringen
+// (renewal_reminder_log-soort → pay_links.purpose) altijd een betaallink.
+// payment_failed staat niet in een log, die kan hier niet gecontroleerd worden.
+const PAY_LINKS_SINCE = Date.parse("2026-12-08T16:21:00Z");
+const PAY_LINK_OF_KIND = { renewal: "renewal_reminder", trial_ending: "trial_ending", trial_expired: "trial_expired" };
 // Salons-tab: eerste klik op een kolom sorteert tekst/status oplopend, getallen en datums aflopend.
 const SORT_DEFAULT_DIR = { name: 1, status: 1, staff: -1, appts: -1, revenue: -1, seen: -1, booking: -1, created: -1 };
 const EMAIL_KIND_SHORT = {
@@ -326,6 +338,10 @@ export default function AdminDashboard({ onLogout }) {
   const [lifeEmails, setLifeEmails] = useState([]);
   const [payFilter, setPayFilter] = useState("all"); // all | problems
   const [payShown, setPayShown] = useState(25);
+  // Betaallinks uit de betaalmails (08-12-2026, admin_pay_links): per link de
+  // salon, de mail, geopend / checkout gestart / betaald.
+  const [payLinks, setPayLinks] = useState([]);
+  const [linkShown, setLinkShown] = useState(25);
   // Salons-tab sorteren en het detailpaneel (salon-id of null).
   const [salonSort, setSalonSort] = useState({ key: "created", dir: -1 });
   const [detailId, setDetailId] = useState(null);
@@ -383,10 +399,11 @@ export default function AdminDashboard({ onLogout }) {
         ["admin_payment_events", { p_days: 120 }],
         ["admin_lifecycle_emails"],
         ["admin_salon_logins"],
+        ["admin_pay_links"],
       ];
       const results = await Promise.all(calls.map(([fn, args]) => supabase.rpc(fn, args).then(r => r, e => ({ data: null, error: { message: String(e?.message || e) } }))));
       if (seq !== loadSeq.current) return;
-      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg] = results;
+      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl] = results;
       // Een kapotte RPC gaf vroeger alleen een lege tab (augustus 2026: drie
       // tabs wekenlang leeg zonder melding). Nu staat bovenaan wat niet laadde.
       setLoadErrors(results.map((r, i) => r.error ? { fn: calls[i][0], message: r.error.message || String(r.error.code || "error") } : null).filter(Boolean));
@@ -409,6 +426,7 @@ export default function AdminDashboard({ onLogout }) {
       put(pe, setPayEvents);
       put(le, setLifeEmails);
       put(lg, setLogins);
+      put(pl, setPayLinks);
       setLoaded(true);
       setLoadedAt(Date.now());
       setNow(Date.now());
@@ -1347,6 +1365,92 @@ export default function AdminDashboard({ onLogout }) {
                   {list.length > payShown && (
                     <button type="button" className="btn-ghost" data-pay-more onClick={() => setPayShown(n => n + 50)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({list.length - payShown})</button>
                   )}
+                </div>
+              );
+            })()}
+
+            {/* Betaallinks (08-12-2026): de knop "Nu betalen" in de betaalmails
+                (vellu.cc/pay, betalen zonder inloggen). Per link: welke salon,
+                welke mail, geopend, checkout gestart, betaald. Plus de
+                herinneringen die sinds de invoering zonder link de deur uit
+                gingen (het maken van de link mislukte: oude dashboardknop). */}
+            {(() => {
+              const toneCol = { ok: c.success, warn: c.warning, bad: c.danger, muted: c.textMuted, sub: c.textSub };
+              const OPEN = new Set(["open", "pending", "authorized"]);
+              const stateOf = (l) => {
+                const n = Number(l.payments_created) || 0;
+                if (l.used_at || l.last_payment_status === "paid") return { label: "Paid", tone: "ok", note: l.used_at ? `paid ${fmtDateTime(l.used_at)}` : "paid" };
+                if (n > 0 && (!l.last_payment_status || OPEN.has(l.last_payment_status))) return { label: "Checkout open", tone: "warn", note: n > 1 ? `${n} checkouts` : "1 checkout" };
+                if (n > 0) return { label: "Checkout not finished", tone: "warn", note: `${n > 1 ? `${n} checkouts` : "1 checkout"}, last ${l.last_payment_status}` };
+                const expired = new Date(l.expires_at).getTime() < now;
+                if (l.opened_at) return { label: "Opened, not paid", tone: "sub", note: `opened ${fmtDateTime(l.opened_at)}${expired ? ", link expired" : ""}` };
+                return expired ? { label: "Not opened, expired", tone: "muted", note: `expired ${fmtDate(l.expires_at)}` } : { label: "Not opened yet", tone: "muted", note: `works until ${fmtDate(l.expires_at)}` };
+              };
+              const rows = payLinks.map(l => ({ l, s: stateOf(l) }));
+              const nOpened = payLinks.filter(l => l.opened_at).length;
+              const nPaid = rows.filter(r => r.s.tone === "ok").length;
+              // Herinneringen sinds de invoering (laatste 30 dagen: links worden 30
+              // dagen na verlopen opgeruimd) zonder link van dezelfde salon en soort
+              // binnen een paar minuten na het versturen.
+              const missing = lifeEmails.filter(m => {
+                const purpose = PAY_LINK_OF_KIND[m.kind];
+                const t = new Date(m.sent_at).getTime();
+                if (!purpose || t < PAY_LINKS_SINCE || now - t > 30 * 864e5) return false;
+                return !payLinks.some(l => l.owner_id === m.owner_id && l.purpose === purpose && Math.abs(new Date(l.created_at).getTime() - t) <= 15 * 60e3);
+              });
+              const chip = (label, n, col) => (
+                <span style={{ fontSize: 11, padding: "4px 10px", borderRadius: 6, border: `1px solid ${c.border}`, background: c.bg, color: c.text }}>
+                  {label} <strong style={{ color: col, marginLeft: 4 }}>{n}</strong>
+                </span>
+              );
+              const salonOf = (id, fallback) => salonById.has(id) ? salonBtn(id, nameOf(salonById.get(id)), { color: c.textSub }) : (fallback || "(deleted salon)");
+              return (
+                <div data-pay-links style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "14px 18px", marginTop: 16 }}>
+                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>Pay links — from payment mails</div>
+                  <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10, lineHeight: 1.5 }}>
+                    Since 8 Dec 2026 the mails Payment failed, Trial ends in 3 days, Trial has ended and Yearly plan: renew now have a "Pay now" button, so the owner can pay without logging in. Every mail makes one link; it works 7 days.
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+                    {chip("Sent", payLinks.length, accent)}
+                    {chip("Opened", nOpened, accent)}
+                    {chip("Paid with the link", nPaid, c.success)}
+                    {missing.length > 0 && chip("Sent without a link", missing.length, c.danger)}
+                  </div>
+                  {missing.length > 0 && (
+                    <div data-pay-links-missing style={{ border: `1px solid ${c.danger}55`, background: `${c.danger}0f`, borderRadius: 8, padding: "10px 12px", marginBottom: 10 }}>
+                      <div style={{ fontSize: 12, color: c.danger, fontWeight: 600, marginBottom: 4 }}>
+                        {missing.length === 1 ? "1 mail went out without a pay link" : `${missing.length} mails went out without a pay link`}
+                      </div>
+                      <div style={{ fontSize: 11, color: c.textSub, marginBottom: 6, lineHeight: 1.5 }}>
+                        Making the link failed, so the mail had the old "log in to your dashboard" button (or it did not go out at all). The send-emails logs say why ("betaallink").
+                      </div>
+                      {missing.map((m, i) => (
+                        <div key={i} style={{ fontSize: 12, padding: "4px 0", borderTop: i ? `1px solid ${c.border}` : "none", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                          <span>{salonOf(m.owner_id)} <span style={{ color: c.textMuted }}>· {emailKindLabel(m.kind)}</span></span>
+                          <span style={{ fontSize: 10, color: c.textMuted }}>{fmtDateTime(m.sent_at)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {rows.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: 16, textAlign: "center" }}>No pay links yet. The first one appears here when a payment mail goes out.</div>}
+                  {rows.slice(0, linkShown).map(({ l, s }) => (
+                    <div key={l.id} data-pay-link-row={s.tone} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${c.border}`, fontSize: 12 }}>
+                      <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+                        <span style={{ color: toneCol[s.tone], fontWeight: 600 }}>{s.label}</span>
+                        <span style={{ color: c.textSub }}> · {salonOf(l.owner_id, l.business_name || l.slug)}</span>
+                        <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
+                          {PAY_LINK_LABEL[l.purpose] || l.purpose} · <span style={{ textTransform: "capitalize" }}>{l.plan}</span> {l.billing_interval} · {s.note}
+                        </div>
+                      </div>
+                      <div style={{ whiteSpace: "nowrap", textAlign: "right", fontSize: 10, color: c.textMuted }}>sent {fmtDateTime(l.created_at)}</div>
+                    </div>
+                  ))}
+                  {rows.length > linkShown && (
+                    <button type="button" className="btn-ghost" data-pay-links-more onClick={() => setLinkShown(n => n + 50)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({rows.length - linkShown})</button>
+                  )}
+                  <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
+                    "Opened" can also be a mail scanner that opens links. Links disappear 30 days after they expire. Payment-failed mails are not logged on their own, so only the reminder mails are checked for a missing link.
+                  </div>
                 </div>
               );
             })()}
