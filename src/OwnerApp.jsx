@@ -10718,18 +10718,81 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Leesbare waarschuwingen voor een voorgenomen afspraak; lege lijst = niets
   // aan de hand. Puur lokaal op al geladen data — geen extra netwerkronde in
   // een flow die de eigenaar aan de balie doet.
-  const apptSlotWarnings = ({ date, time, duration, staffIds = [] }) => {
+  // `parts` = de service_breakdown van het formulier ({ staff_id, offset_min,
+  // duration } per dienst): in een team-salon toetsen we elke medewerker
+  // alleen op haar EIGEN deel, net als book-appointment (vensterVoorStaff).
+  const apptSlotWarnings = ({ date, time, duration, staffIds = [], parts = [] }) => {
     const w = [];
     if (!date || !time) return w;
     const start = toMinutes(time);
     const end = start + (parseInt(duration) || 60);
     const h = hoursForDate(date);
-    if (!h || h.closed) {
+    const salonClosed = !h || h.closed;
+    const isTeam = salonData.account_type === "team";
+    const dow = new Date(`${date}T12:00:00`).getDay();
+    const span = (wins) => wins.map(x => `${fmtTime(x.open)}–${fmtTime(x.close)}`).join(", ");
+    // Werktijden en pauze per gekozen medewerker (09-12-2026).
+    //
+    // WAAROM: een team-salon is open zodra één medewerker werkt, maar dat
+    // zegt niets over de medewerker die je kiest. Bij TTNB Den Haag werkt Lady
+    // op dinsdag alleen 14:00–17:00; Lady om 10:30 boeken gaf geen enkele
+    // melding, terwijl online boeken en verplaatsen dat weigeren
+    // (staff_not_available / outside_hours). Zelfde regels als de server:
+    // alleen bij een team-salon; een uitzonderingsvenster (eigen of salonbreed)
+    // vervangt het weekrooster en kent geen pauze; geen eigen dagrooster = de
+    // salonuren, zoals staffWindowsOn. Eén melding per medewerker: valt het
+    // buiten haar werktijden, dan noemen we haar pauze niet nog eens, en dan
+    // vervalt ook de algemene "buiten de openingstijden" (minder precies).
+    // Bij een gesloten salon is "de salon is die dag gesloten" al genoeg.
+    const staffW = [];
+    let staffHoursHit = false;
+    for (const id of new Set(staffIds)) {
+      const m = (salonData.staff || []).find(s => s.id === id);
+      if (!m) continue;
+      const own = isTeam ? parts.filter(p => p && p.staff_id === id && Number.isFinite(p.offset_min) && Number.isFinite(p.duration)) : [];
+      const mine = own.length ? own.map(p => ({ s: start + p.offset_min, e: start + p.offset_min + p.duration })) : [{ s: start, e: end }];
+      const ovD = (salonData.day_overrides || {})[date];
+      const exc = [];
+      if (ovD?.type === "exception" && ovD.open && ovD.close && (!ovD.staff_id || ovD.staff_id === id)) exc.push({ open: ovD.open, close: ovD.close });
+      for (const r of salonData.staff_exceptions || []) {
+        if (r.date === date && r.block_time_start && r.block_time_end && (!r.staff_id || r.staff_id === id)) exc.push({ open: r.block_time_start, close: r.block_time_end });
+      }
+      const outside = (wins) => {
+        staffHoursHit = true;
+        staffW.push(lang === "nl" ? `dit valt buiten de werktijden van ${m.name} (${span(wins)})`
+          : lang === "es" ? `queda fuera del horario de ${m.name} (${span(wins)})`
+          : `this falls outside ${m.name}'s working hours (${span(wins)})`);
+      };
+      // Uitzonderingsdag voor haar: geen weekrooster en geen pauze. (Een
+      // JSON-uitzondering zonder tijden telt mee voor het overslaan van de
+      // pauze, zoals altijd, maar geeft geen venster om tegen te toetsen.)
+      const hasExc = exc.length > 0 || (ovD?.type === "exception" && (!ovD.staff_id || ovD.staff_id === id));
+      if (hasExc) {
+        if (isTeam && exc.length && !mine.every(v => exc.some(x => v.s >= toMinutes(x.open) && v.e <= toMinutes(x.close)))) outside(exc);
+        continue;
+      }
+      const wd = m.working_hours?.[dow];
+      if (isTeam && !salonClosed) {
+        const day = wd || hoursForDate(date, { salonOnly: true });
+        if (!day || day.closed) {
+          staffHoursHit = true;
+          staffW.push(lang === "nl" ? `${m.name} werkt die dag niet` : lang === "es" ? `${m.name} no trabaja ese día` : `${m.name} doesn't work that day`);
+          continue;
+        }
+        const win = { open: day.open || h.open, close: day.close || h.close };
+        if (mine.some(v => v.s < toMinutes(win.open) || v.e > toMinutes(win.close))) { outside([win]); continue; }
+      }
+      if (!mine.some(v => overlapsBreak(wd, v.s, v.e))) continue;
+      staffW.push(lang === "nl" ? `${m.name} heeft dan pauze (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`
+        : lang === "es" ? `${m.name} tiene pausa entonces (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`
+        : `${m.name} is on a break then (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`);
+    }
+    if (salonClosed) {
       w.push(lang === "nl" ? "de salon is die dag gesloten" : lang === "es" ? "el salón está cerrado ese día" : "the salon is closed that day");
     } else {
       const open = toMinutes(h.open || "00:00");
       const close = toMinutes(h.close || "23:59");
-      if (start < open || end > close) {
+      if ((start < open || end > close) && !staffHoursHit) {
         w.push(lang === "nl" ? `dit valt buiten de openingstijden (${fmtTime(h.open)}–${fmtTime(h.close)})`
           : lang === "es" ? `queda fuera del horario de apertura (${fmtTime(h.open)}–${fmtTime(h.close)})`
           : `this falls outside opening hours (${fmtTime(h.open)}–${fmtTime(h.close)})`);
@@ -10768,19 +10831,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         : lang === "es" ? `${who || "un miembro del equipo"} está bloqueado entonces${b.reason ? ` (${b.reason})` : ""}`
         : `${who || "a team member"} is blocked then${b.reason ? ` (${b.reason})` : ""}`);
     }
-    // Pauze van een gekozen medewerker (06-12-2026). Op een uitzonderingsdag
-    // geldt haar weekrooster niet, dus ook haar pauze niet.
-    for (const id of staffIds) {
-      const m = (salonData.staff || []).find(s => s.id === id);
-      const ov = (salonData.day_overrides || {})[date];
-      const hasExc = (ov?.type === "exception" && (!ov.staff_id || ov.staff_id === id))
-        || (salonData.staff_exceptions || []).some(r => r.date === date && r.block_time_start && r.block_time_end && (!r.staff_id || r.staff_id === id));
-      const wd = m?.working_hours?.[new Date(`${date}T12:00:00`).getDay()];
-      if (!m || hasExc || !overlapsBreak(wd, start, end)) continue;
-      w.push(lang === "nl" ? `${m.name} heeft dan pauze (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`
-        : lang === "es" ? `${m.name} tiene pausa entonces (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`
-        : `${m.name} is on a break then (${fmtTime(wd.break_start)}–${fmtTime(wd.break_end)})`);
-    }
+    // Werktijden en pauze van de gekozen medewerkers (zie staffW hierboven).
+    w.push(...staffW);
     // Overlap met bestaande afspraken. Geannuleerde afspraken en no-shows
     // bezetten geen tijd meer, kassaverkopen staan niet in de agenda.
     const clash = (salonData.appointments || []).filter(x => {
@@ -28259,6 +28311,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       time: addApptForm.time,
                       duration: totalDuration,
                       staffIds: rows.map(r => r.staff?.id).filter(Boolean),
+                      parts: serviceBreakdown,
                     });
                     if (warnings.length) {
                       const vraag = lang === "nl" ? "Toch boeken?" : lang === "es" ? "¿Reservar de todos modos?" : "Book anyway?";

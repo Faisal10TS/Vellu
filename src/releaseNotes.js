@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 09-12-2026 (TTNB Den Haag, vervolg op 2026-12-09a): "+ Afspraak" waarschuwt
+    // nu als het gekozen teamlid op dat moment niet werkt (Lady werkt op dinsdag
+    // alleen 14:00-17:00). Online boeken en verplaatsen weigerden dat al.
+    id: "2026-12-09b",
+    date: "2026-12-09",
+    title: { nl: "Melding als een teamlid dan niet werkt", en: "Heads-up when a team member is off", es: "Aviso si alguien del equipo no trabaja" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Plan je zelf een afspraak in bij een teamlid dat op dat moment niet werkt? Je krijgt nu eerst een melding met de werktijden van dat teamlid. Toch boeken kan nog steeds.",
+          en: "Booking an appointment yourself with a team member who isn't working at that time? You now get a heads-up with their working hours first. You can still book anyway.",
+          es: "¿Creas tú una cita con alguien del equipo que no trabaja a esa hora? Ahora primero ves un aviso con su horario. Puedes reservar igual.",
+        },
+      },
+    ],
+  },
+  {
     // 09-12-2026 (TTNB Den Haag): "+ Afspraak" zei "de salon is die dag
     // gesloten — Toch boeken?" op een dinsdag waarop Esther werkte. Team-salon
     // met alle salonuren op gesloten; de controle keek alleen naar de salonuren
