@@ -14,6 +14,26 @@
 
 export const RELEASES = [
   {
+    // 09-12-2026 (TTNB Den Haag): "+ Afspraak" zei "de salon is die dag
+    // gesloten — Toch boeken?" op een dinsdag waarop Esther werkte. Team-salon
+    // met alle salonuren op gesloten; de controle keek alleen naar de salonuren
+    // en niet naar de werktijden van het team (zoals online boeken wel doet).
+    // De dagstrook in de agenda had hetzelfde: elke dag grijs.
+    id: "2026-12-09a",
+    date: "2026-12-09",
+    title: { nl: "Juiste werkdagen bij een team", en: "Correct workdays for teams", es: "Días de trabajo correctos en equipos" },
+    items: [
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Plant je zelf een afspraak in? De app zegt niet meer dat de salon die dag gesloten is als iemand uit je team dan werkt. In de agenda staan die dagen ook niet meer grijs.",
+          en: "Booking an appointment yourself? The app no longer says the salon is closed that day when someone on your team is working. Those days no longer show greyed out in your calendar either.",
+          es: "¿Creas tú una cita? La app ya no dice que el salón está cerrado ese día si alguien de tu equipo trabaja. En la agenda esos días ya no aparecen en gris.",
+        },
+      },
+    ],
+  },
+  {
     // 08-12-2026: laatste mails in de nieuwe opmaak. Klantmails buiten
     // send-emails via _shared/clientMail.ts (verjaardag, stempelkaart,
     // reviewvraag, reviewlink, "we missen je", nieuwsbrief); mails van Vellu

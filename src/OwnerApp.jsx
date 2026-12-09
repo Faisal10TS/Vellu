@@ -10628,10 +10628,41 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // helemaal NIETS: geen overlap, geen openingstijden, geen blokkades. Deze
   // controle legt voor wat er aan de hand is en laat de eigenaar zelf kiezen.
   const toMinutes = (s) => { const [h, m] = (s || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
-  const hoursForDate = (dateStr) => {
+  // `salonOnly`: alleen de openingstijden van de salon, zonder de teamregel
+  // hieronder — voor staffWindowsOn, waar een medewerker zonder eigen rooster
+  // de SALONuren volgt (isStaffAvailable op de boekingspagina).
+  const hoursForDate = (dateStr, { salonOnly = false } = {}) => {
     if (!dateStr) return null;
     const dow = new Date(`${dateStr}T12:00:00`).getDay();
     let h = salonData.business_hours?.[dow] || DEFAULT_HOURS[dow] || null;
+    // Team-salon: de dag is open zodra minstens één actieve medewerker die
+    // weekdag werkt, en het venster is de vereniging van hun werktijden —
+    // dezelfde regel als book-appointment en getEffectiveHours op de
+    // boekingspagina. WAAROM: een team-salon zet de salonuren vaak allemaal
+    // op "gesloten" en plant per medewerker. Zonder deze regel zei
+    // "+ Afspraak" bij TTNB Den Haag op elke dag "de salon is die dag
+    // gesloten — Toch boeken?" (09-12-2026), terwijl Esther die dinsdag
+    // gewoon werkte en online boeken wél kon. Net als op de server: het
+    // teamvenster kent geen salonbrede middagpauze; de pauze per medewerker
+    // controleert apptSlotWarnings apart.
+    if (!salonOnly && salonData.account_type === "team") {
+      const fb = salonData.business_hours?.[dow] || {};
+      const fbOpen = fb.open || "09:00";
+      const fbClose = fb.close || "17:30";
+      const days = (salonData.staff || [])
+        .filter(s => s.active !== false)
+        .map(s => s.working_hours?.[dow])
+        .filter(d => d && !d.closed);
+      if (days.length > 0) {
+        let open = "23:59", close = "00:00";
+        for (const d of days) {
+          const o = d.open || fbOpen, cl = d.close || fbClose;
+          if (o < open) open = o;
+          if (cl > close) close = cl;
+        }
+        h = { closed: false, open, close };
+      }
+    }
     // Uitzonderingsdagen (extra of andere openingstijden), zoals
     // book-appointment ze toepast: een salonbrede uitzondering in
     // day_overrides VERVANGT de uren van die dag, en elk uitzonderingsvenster
@@ -10807,7 +10838,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     }
     if (exc.length) return exc.map(w => ({ s: toMinutes(w.open), e: toMinutes(w.close) }));
     const dow = new Date(`${date}T12:00:00`).getDay();
-    const wh = m.working_hours?.[dow] || hoursForDate(date);
+    const wh = m.working_hours?.[dow] || hoursForDate(date, { salonOnly: true });
     if (!wh || wh.closed || !wh.open || !wh.close) return [];
     const s = toMinutes(wh.open), e = toMinutes(wh.close);
     if (wh.break_start && wh.break_end) {
@@ -17060,10 +17091,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 const dayCount = periodAppts.filter(actief).length;
                 const expected = periodAppts.filter(actief).reduce((s, a) => s + (agendaStaff ? staffShareOf(a, agendaStaff, salonData.services || [], salonData.staff || []) : parseFloat(a.service_price || 0)), 0);
                 const titel = d0.toLocaleDateString(dateLocale(lang), { weekday: "long", day: "numeric", month: "long" });
-                // Gesloten = salon dicht volgens de openingstijden én geen
-                // uitzonderingsdag (JSON of rij; met filter alleen die van haar
-                // of de hele salon).
-                const closedOn = (d) => { const bh = salonData.business_hours?.[d.getDay()]; return !!(bh && bh.closed) && exceptionsFor(fmt(d), agendaStaff).length === 0; };
+                // Gesloten = dezelfde regel als "Niet beschikbaar" in de
+                // tijdlijn (unavailableOn): team-salon = niemand werkt die dag,
+                // met filter = zij werkt niet, anders de salonuren; een
+                // uitzonderingsdag opent altijd. Eerder keek de strook alleen
+                // naar de salonuren, waardoor bij een team-salon met alle
+                // salondagen op "gesloten" (TTNB Den Haag) elke dag grijs stond.
+                const closedOn = (d) => unavailableOn(fmt(d)).unavailable;
                 const ink = onAccentInk(accent, c.btnOnDark);
                 const pijl = (dir, label, pts) => (
                   <div onClick={() => shiftDay(dir)} role="button" tabIndex={0} aria-label={label} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shiftDay(dir); } }}
