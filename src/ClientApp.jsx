@@ -242,10 +242,14 @@ function ChipScroller({ children, className, size = 28, step = 220, gap = 7, pad
   const pijl = (dir) => {
     const uit = dir < 0 ? st.atStart : st.atEnd;
     const label = dir < 0 ? (lang === "nl" ? "Vorige" : lang === "es" ? "Anterior" : "Previous") : (lang === "nl" ? "Volgende" : lang === "es" ? "Siguiente" : "Next");
+    // marginBottom = paddingBottom van de strook (09-12): de rij centreert op
+    // chips + lege ruimte eronder, waardoor de pijlen de helft daarvan lager
+    // stonden dan de chips (Eydy: 7px). Met dezelfde marge eronder valt het
+    // midden van de pijl precies op het midden van de chips.
     return (
       <button type="button" data-chip-arrow={dir < 0 ? "left" : "right"} aria-label={label} disabled={uit}
         onClick={() => ref.current?.scrollBy({ left: dir * step, behavior: "smooth" })}
-        style={{ width: size, height: size, borderRadius: "50%", background: c.bgCard, border: `1px solid ${c.border}`, color: c.textSub, cursor: uit ? "default" : "pointer", opacity: uit ? 0.35 : 1, transition: "opacity 0.2s", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0 }}>
+        style={{ width: size, height: size, borderRadius: "50%", background: c.bgCard, border: `1px solid ${c.border}`, color: c.textSub, cursor: uit ? "default" : "pointer", opacity: uit ? 0.35 : 1, transition: "opacity 0.2s", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0, marginBottom: paddingBottom }}>
         <svg width={size < 28 ? 10 : 12} height={size < 28 ? 10 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><polyline points={dir < 0 ? "15 18 9 12 15 6" : "9 18 15 12 9 6"} /></svg>
       </button>
     );
