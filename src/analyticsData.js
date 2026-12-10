@@ -96,7 +96,7 @@ export function clientKeyOf(a, countryCode) {
 }
 
 // Alle sleutels waaronder een rij te vinden is (e-mail, telefoon, volledige naam).
-function altKeysOf(a, countryCode) {
+export function altKeysOf(a, countryCode) {
   const out = [];
   const m = mailKeyOf(a?.client_email);
   if (m) out.push(m);
@@ -286,6 +286,18 @@ const median = (xs) => {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+// Dagen tussen opeenvolgende bezoekdatums (oplopend, één per dag).
+export const gapsOf = (visits) => {
+  const gaps = [];
+  for (let i = 1; i < visits.length; i++) gaps.push(daysBetween(visits[i - 1], visits[i]));
+  return gaps;
+};
+// Haar gebruikelijke tijd tussen twee bezoeken: de mediaan, minstens een week.
+// Pas vanaf twee bezoeken; daarvoor is er geen ritme.
+export const intervalOf = (visits) => {
+  const gaps = gapsOf(visits);
+  return gaps.length ? Math.max(7, Math.round(median(gaps))) : null;
+};
 
 // Eén rij per herkenbare klant met haar bezoekdatums (oplopend, één per dag),
 // eerstvolgende geboekte afspraak en wat ze de laatste 12 maanden besteedde.
@@ -317,23 +329,16 @@ export function buildClients(rows, today, { countryCode, services = [] } = {}) {
   // Een volgende afspraak die met alleen telefoon of naam is ingevoerd, krijgt
   // een andere sleutel dan haar bezoeken op e-mail. Dan zou ze ten onrechte
   // "aan de beurt" staan (en een WhatsApp krijgen): zoek ook op nummer en naam.
-  const upBy = new Map();
-  for (const a of rows) {
-    if (!a.date || a.date < today || isSaleRow(a) || ["cancelled", "no_show", "completed"].includes(a.status)) continue;
-    for (const k of altKeysOf(a, countryCode)) if (!upBy.has(k) || a.date < upBy.get(k)) upBy.set(k, a.date);
-  }
+  const upBy = upcomingByAltKey(rows, today, countryCode);
   for (const c of map.values()) {
     if (c.upcoming) continue;
-    for (const k of altKeysOf({ client_email: c.email, client_phone: c.phone, client_name: c.name }, countryCode)) {
-      const d = upBy.get(k);
-      if (d && (!c.upcoming || d < c.upcoming)) c.upcoming = d;
-    }
+    const u = upcomingViaAltKeys(c, upBy, countryCode);
+    if (u) c.upcoming = u;
   }
   for (const c of map.values()) {
-    const gaps = [];
-    for (let i = 1; i < c.visits.length; i++) gaps.push(daysBetween(c.visits[i - 1], c.visits[i]));
+    const gaps = gapsOf(c.visits);
     c.gaps = gaps;
-    c.interval = gaps.length ? Math.max(7, Math.round(median(gaps))) : null;
+    c.interval = intervalOf(c.visits);
     c.last = c.visits[c.visits.length - 1] || null;
     const lastRow = c.visitRows[c.visitRows.length - 1] || null;
     c.lastServiceId = lastRow ? firstServiceIdOf(lastRow, services) : null;
@@ -348,18 +353,47 @@ export function buildClients(rows, today, { countryCode, services = [] } = {}) {
 // tussen twee bezoeken (mediaan) is voorbij en er staat niets geboekt. Wie al
 // veel langer weg is (meer dan drie keer haar ritme, of een half jaar) valt
 // erbuiten: dat is een andere vraag dan "even herinneren".
+// Eerstvolgende geboekte datum (vanaf vandaag, niet geannuleerd/no-show/
+// afgerond, geen kassaverkoop) per sleutel: e-mail, tel:<cijfers> en volledige
+// naam. Ook de Klanten-tab gebruikt dit, zodat "aan de beurt" daar gelijk is.
+export function upcomingByAltKey(rows, today, countryCode) {
+  const upBy = new Map();
+  for (const a of rows || []) {
+    if (!a?.date || a.date < today || isSaleRow(a) || ["cancelled", "no_show", "completed"].includes(a.status)) continue;
+    for (const k of altKeysOf(a, countryCode)) if (!upBy.has(k) || a.date < upBy.get(k)) upBy.set(k, a.date);
+  }
+  return upBy;
+}
+// Vroegste datum uit upcomingByAltKey onder e-mail, nummer of naam van een klant.
+export function upcomingViaAltKeys(c, upBy, countryCode) {
+  let best = null;
+  for (const k of altKeysOf({ client_email: c?.email, client_phone: c?.phone, client_name: c?.name }, countryCode)) {
+    const d = upBy.get(k);
+    if (d && (!best || d < best)) best = d;
+  }
+  return best;
+}
+
 export function dueClients(clients, today) {
   const out = [];
   for (const c of clients.values()) {
-    if (!c.interval || !c.last || c.upcoming) continue;
-    const since = daysBetween(c.last, today);
-    const overdue = since - c.interval;
-    const grace = Math.max(3, Math.round(c.interval * 0.1));
-    if (overdue < grace) continue;
-    if (since > Math.min(c.interval * 3, 183)) continue;
-    out.push({ ...c, since, overdue });
+    const d = dueInfo(c, today);
+    if (d) out.push({ ...c, ...d });
   }
   return out.sort((a, b) => a.overdue - b.overdue);
+}
+
+// Dezelfde regel voor één klant, ook gebruikt door de Klanten-tab
+// (clientsData.js), zodat "aan de beurt" daar en hier hetzelfde telt.
+// c: { interval, last, upcoming } — upcoming = datum van iets geboekts of null.
+export function dueInfo(c, today) {
+  if (!c?.interval || !c.last || c.upcoming) return null;
+  const since = daysBetween(c.last, today);
+  const overdue = since - c.interval;
+  const grace = Math.max(3, Math.round(c.interval * 0.1));
+  if (overdue < grace) return null;
+  if (since > Math.min(c.interval * 3, 183)) return null;
+  return { since, overdue };
 }
 
 // Kerncijfers van de klantenblik.

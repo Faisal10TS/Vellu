@@ -52,6 +52,7 @@ import { BreakChip, BreakLine, BreakRow, dayWithValidBreak, overlapsBreak, break
 import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import AnalyticsView from "./AnalyticsView.jsx";
 import DashboardView from "./DashboardView.jsx";
+import { CLIENT_SORTS, factsOf, matchesFilter, filterCounts, sortClients, foldText, historyByYear, staffNamesOf, rebookSuggestion, allergiesOf, lastAdviceOf, priceOf as clientPriceOf, serviceLabelOf, BIRTHDAY_TAG_DAYS, upcomingByAltKey } from "./clientsData.js";
 import { cropImgStyle } from "./photoCrop.js";
 import { clientDupePairs } from "./clientDupes.js";
 
@@ -4548,7 +4549,7 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
 // instellingen van de salon; null/uit = geen stempelkaart-blok op de kaarten.
 // hideMoney: saloncomputer op slot (06-12-2026), dan geen "Besteed" per klant.
-function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false }) {
+function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0 }) {
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState([]);
   // Verborgen klanten ("Klant verwijderen" bij een klant met afspraken):
@@ -4558,6 +4559,56 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Eerste keer geladen? Daarna ververst de lijst stil (zie het laden).
+  const loadedOnceRef = useRef(false);
+  const [loadError, setLoadError] = useState(false);
+  // Filter en sortering (december 2026). De sortering onthoudt dit toestel
+  // per salon; het filter begint elke keer op Alle.
+  const [clientFilter, setClientFilter] = useState("all");
+  const sortStoreKey = `vellu_clients_sort_${ownerId}`;
+  const [clientSort, setClientSortRaw] = useState(() => {
+    try { const v = localStorage.getItem(sortStoreKey); return CLIENT_SORTS.includes(v) ? v : "recent"; } catch { return "recent"; }
+  });
+  const setClientSort = (v) => { setClientSortRaw(v); try { localStorage.setItem(sortStoreKey, v); } catch { /* privémodus */ } };
+  // Lijst en klantkaart naast elkaar zodra er ruimte is (computer); smaller
+  // (telefoon, tablet staand) opent de kaart als eigen pagina.
+  const wideQuery = "(min-width: 1100px)";
+  const [wideScreen, setWideScreen] = useState(() => { try { return window.matchMedia(wideQuery).matches; } catch { return false; } });
+  useEffect(() => {
+    let mq; try { mq = window.matchMedia(wideQuery); } catch { return undefined; }
+    const on = () => setWideScreen(mq.matches);
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
+  const twoPane = !isMobile && wideScreen;
+  // Scrollpositie van de lijst: terug uit de klantkaart (telefoon) sta je
+  // weer waar je was.
+  const listScrollRef = useRef(0);
+  // Oudere jaren in de geschiedenis: dicht tot je ze opent; het huidige jaar
+  // toont eerst 5 rijen.
+  const [openYears, setOpenYears] = useState({});
+  // Toetsenbordfocus op de (onzichtbare) sorteerlijst zichtbaar maken.
+  const [sortFocus, setSortFocus] = useState(false);
+  // Klantkaart naast de lijst (computer): een andere klant begint bovenaan.
+  const paneRef = useRef(null);
+  useEffect(() => { if (paneRef.current) paneRef.current.scrollTop = 0; }, [selected?.key]);
+  // Na Bewerken blijft de klantkaart open. Verandert daarbij de sleutel van de
+  // kaart (ander e-mailadres, nummer of naam), dan zoekt het laden haar hiermee
+  // terug in de verse lijst.
+  const reselectRef = useRef(null);
+  // Van naast-elkaar naar smal (venster kleiner) met een klant open: de kaart
+  // wordt een eigen pagina; die begint bovenaan, en Terug gaat naar de top van
+  // de lijst (een oude scrollpositie hoort bij een andere opening).
+  const prevTwoPaneRef = useRef(twoPane);
+  useEffect(() => {
+    const was = prevTwoPaneRef.current;
+    prevTwoPaneRef.current = twoPane;
+    if (was && !twoPane && selected) {
+      listScrollRef.current = { win: 0, app: 0, box: 0 };
+      try { window.scrollTo(0, 0); document.querySelector(".vl-app-scroll")?.scrollTo(0, 0); } catch { /* geen venster */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [twoPane]);
   // Klantenlijst (21-09-2026, Faisal: "do the same with the clients … there is
   // no scroll bar so u have to do it with ur mouse"): eerst 6 klanten (eerst 8,
   // zelfde avond op zijn verzoek 6, gelijk aan de kassa), daarna
@@ -4637,13 +4688,17 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setLoading(true);
+      // Alleen de eerste keer een laadcirkel. Daarna (na bewerken, een
+      // stempelschakelaar, een nieuwe afspraak) ververst de lijst stil op de
+      // achtergrond: de open klantkaart en de scrollpositie blijven staan
+      // (december 2026; eerst verdween de kaart achter een cirkel).
+      if (!loadedOnceRef.current) setLoading(true);
       // Appointment-derived clients + owner's manually-added contacts + waitlist + waitlist setting, in parallel.
       // "Vandaag/nu" op de klok van de salon, niet die van het toestel: een
       // Bonairiaanse salon die vanaf een Nederlandse telefoon kijkt zag anders
       // de afspraak van vanmiddag al als voorbij.
       const salonToday = fmt(salonNow(countryCode, timezone));
-      const [{ data: appts }, { data: manual }, { data: wl }, { data: prof }, { data: lcodes }] = await Promise.all([
+      const [{ data: appts, error: apptErr }, { data: manual, error: manualErr }, { data: wl }, { data: prof }, { data: lcodes }] = await Promise.all([
         // Alle afspraken (fetchAllRows, vaste volgorde op id): PostgREST geeft
         // er per verzoek hooguit 1000, en daarboven vielen de oudste stilletjes
         // weg (bezoeken, stempels en open posten te laag). Op datum sorteren
@@ -4654,7 +4709,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
           // stempelkaart per teamlid (apptInvolvesStaff), anders telt niets.
           // paid_at/amount_paid/invoice_view_state: voor de klantenrekening
           // (wat staat er per klant nog open — isOpenReceivable).
-          .select("id, is_sale, service_id, service_duration, products, date, time, service_name, service_price, status, invoice_sent, payment_method, paid_at, amount_paid, invoice_view_state, client_email, client_name, client_phone, staff_id, staff_assignments, service_breakdown, clients(id, first_name, last_name, email, phone, birthday)")
+          // client_allergies/visit_advice/advice_followed + clients.allergies:
+          // voor de klantkaart (allergieën en het advies van vorige keer).
+          .select("id, is_sale, service_id, service_duration, products, date, time, service_name, service_price, status, invoice_sent, payment_method, paid_at, amount_paid, invoice_view_state, client_email, client_name, client_phone, client_allergies, visit_advice, advice_followed, staff_id, staff_assignments, service_breakdown, clients(id, first_name, last_name, email, phone, birthday, allergies)")
           .eq("owner_id", ownerId)
           .order("id")),
         fetchAllRows(() => supabase
@@ -4684,6 +4741,19 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
           ? fetchAllRows(() => supabase.from("birthday_discount_codes").select("id, code, client_email, discount_pct, expires_on, used_at, visits_at, staff_id, created_at").eq("owner_id", ownerId).eq("kind", "loyalty").order("id"))
           : Promise.resolve({ data: [] }),
       ]);
+      if (cancelled) return;
+      // Laden mislukt (of een latere pagina van fetchAllRows): geen halve
+      // lijst tonen alsof die klopt — bezoeken, stempels en open posten zouden
+      // te laag zijn, en een lege lijst zei "Nog geen klanten". De vorige
+      // lijst blijft staan; bovenaan een melding met Opnieuw proberen.
+      if (apptErr || manualErr) {
+        console.error("klanten laden mislukt:", apptErr || manualErr);
+        setLoadError(true);
+        setLoading(false);
+        return;
+      }
+      setLoadError(false);
+      loadedOnceRef.current = true;
       if (!cancelled) {
         setWaitlist(wl || []);
         setWaitlistEnabled(prof?.waitlist_enabled !== false);
@@ -4855,11 +4925,34 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
       // De open klantkaart meenemen in de verse telling: na "Telt vanaf"
       // (ingangsdatum per klant) moet de stempelstand op de kaart zelf ook
       // verspringen, niet alleen in de lijst (06-10-2026).
-      setSelected((s) => (s ? (list.find((x) => x.key === s.key) || s) : s));
+      // Na Bewerken met een andere sleutel (nieuw e-mailadres e.d.): zoek de
+      // kaart terug op de nieuwe gegevens; niet gevonden = kaart dicht (de
+      // oude gegevens laten staan zou misleiden).
+      // Alleen de lading die NA het opslaan begon (refreshKey) mag de vraag
+      // gebruiken; een eerdere stille lading zou hem anders met oude gegevens
+      // opmaken.
+      const re = reselectRef.current && refreshKey >= reselectRef.current.atKey ? reselectRef.current : null;
+      if (re) reselectRef.current = null;
+      setSelected((s) => {
+        if (!s) return s;
+        const same = list.find((x) => x.key === s.key);
+        if (same) return same;
+        if (re && re.oldKey === s.key) {
+          const byMail = re.email ? list.filter((x) => x.email === re.email) : [];
+          return (byMail.length === 1 ? byMail[0] : byMail.find((x) => nameKeyOf(x.name) === re.nameKey))
+            || (re.tel && (list.find((x) => x.key === re.tel) || list.find((x) => telKeyOf(x.phone) === re.tel)))
+            || (re.nameKey && list.find((x) => x.key === re.nameKey))
+            || null;
+        }
+        return s;
+      });
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [ownerId, refreshKey]);
+    // apptsStamp: het aantal afspraken in OwnerApp — verandert het (nieuwe
+    // afspraak via Opnieuw boeken, of een boeking die binnenkomt), dan
+    // ververst de lijst stil, zodat "Volgende afspraak" klopt.
+  }, [ownerId, refreshKey, apptsStamp]);
 
   // Afspraken van één klant herschrijven, op id en in porties van 100 (een
   // lange id-lijst past anders niet in één verzoek). Alleen rijen van deze
@@ -4914,6 +5007,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     setAddForm({ name: "", email: "", phone: "", notes: "", isBusiness: false, contactName: "" });
     setAddOpen(false);
     setLastAddedClient(name);
+    // Een actief filter (bijv. Aan de beurt) zou de nieuwe klant verbergen.
+    setClientFilter("all");
+    setShowHidden(false);
     setRefreshKey((k) => k + 1);
   };
 
@@ -5028,8 +5124,10 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
       return;
     }
     toast.show(lang === "nl" ? "Wijzigingen opgeslagen" : lang === "es" ? "Cambios guardados" : "Changes saved");
+    // De klantkaart blijft open (bewerken gebeurt nu vanaf de kaart zelf); het
+    // stille verversen zet de nieuwe gegevens erin.
+    reselectRef.current = { oldKey: editing.key, email: mailKeyOf(newEmail), tel: telKeyOf(newPhone), nameKey: nameKeyOf(name), atKey: refreshKey + 1 };
     setEditing(null);
-    setSelected(null);
     setRefreshKey((k) => k + 1);
   };
 
@@ -5085,7 +5183,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     }
     toast.show(lang === "nl" ? "Klant verwijderd" : lang === "es" ? "Cliente eliminado" : "Customer deleted");
     setEditing(null);
-    setSelected(null);
+    closeClient();
     setRefreshKey((k) => k + 1);
   };
 
@@ -5099,7 +5197,6 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     // Laatste verborgen klant terug: terug naar de gewone lijst, anders sprong
     // de volgende "Klant verwijderen" meteen naar de verborgen weergave.
     if (hiddenClients.length <= 1) setShowHidden(false);
-    setSelected(null);
     setRefreshKey((k) => k + 1);
   };
 
@@ -5314,7 +5411,11 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
       toast.show(lang === "nl" ? `Samengevoegd met ${target.name}` : lang === "es" ? `Combinado con ${target.name}` : `Merged into ${target.name}`);
       setMergeSource(null);
       setMergeSearch("");
-      setSelected(null);
+      // Stond er een klantkaart open, dan toont die nu de kaart die blijft. Een
+      // handmatige kaart (manual:<id>) krijgt na samenvoegen de sleutel van het
+      // e-mailadres; het laden zoekt haar daarmee terug.
+      if (selected) reselectRef.current = { oldKey: target.key, email: mailKeyOf(target.email), tel: telKeyOf(target.phone), nameKey: nameKeyOf(target.name), atKey: refreshKey + 1 };
+      setSelected((s) => (s ? target : s));
       setRefreshKey((k) => k + 1);
     } catch (err) {
       console.error("merge error:", err);
@@ -5484,13 +5585,15 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     toast.show(parts.join(" · "));
   };
 
-  // Zoeken op naam, e-mail of telefoon. Een nummer staat er in allerlei
-  // vormen ("+31 6 1234 5678", "0612345678", "795 1501"); lijkt de zoekterm
-  // op een nummer (minstens 4 cijfers), dan vergelijken we ook de cijfers
-  // zelf en het nummer in internationale vorm (waDigits).
+  // Zoeken op naam, e-mail of telefoon, zonder accenten ("jose" vindt "José")
+  // en ook op de contactpersoon van een zakelijke klant. Een nummer staat er
+  // in allerlei vormen ("+31 6 1234 5678", "0612345678", "795 1501"); lijkt de
+  // zoekterm op een nummer (minstens 4 cijfers), dan vergelijken we ook de
+  // cijfers zelf en het nummer in internationale vorm (waDigits).
   const matchesSearch = (cl, term) => {
     if (!term) return true;
-    if (cl.name.toLowerCase().includes(term) || (cl.email || "").toLowerCase().includes(term) || (cl.phone || "").toLowerCase().includes(term)) return true;
+    const t = foldText(term);
+    if ([cl.name, cl.email, cl.phone, cl.contactName].some((s) => foldText(s).includes(t))) return true;
     const qd = term.replace(/\D/g, "");
     if (qd.length < 4 || !/^[\d\s()+\-./]+$/.test(term) || !cl.phone) return false;
     return String(cl.phone).replace(/\D/g, "").includes(qd) || waDigits(cl.phone, countryCode).includes(waDigits(term, countryCode));
@@ -5499,7 +5602,29 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   // "Verborgen klanten" toont alleen de verborgen kaarten (om terug te zetten).
   const viewingHidden = showHidden && hiddenClients.length > 0;
   const baseList = viewingHidden ? hiddenClients : clients;
-  const filtered = q ? baseList.filter((cl) => matchesSearch(cl, q)) : baseList;
+  // Vandaag op de klok van de salon (niet die van het toestel).
+  const todayStr = fmt(salonNow(countryCode, timezone));
+  // Per klant: bezoeken, ritme, aan de beurt, nieuw, vaste klant… (clientsData.js).
+  // Een volgende afspraak die alleen met telefoon of naam is ingevoerd, staat
+  // op een andere kaart; via upcomingByAltKey telt ze toch mee, zodat "Aan de
+  // beurt" hier gelijk is aan het dashboard en Analytics.
+  const factsByKey = useMemo(() => {
+    const all = [...clients, ...hiddenClients];
+    const upBy = upcomingByAltKey(all.flatMap((cl) => cl.appts || []), todayStr, countryCode);
+    const m = new Map();
+    for (const cl of all) m.set(cl.key, factsOf(cl, todayStr, { birthdayOn, upcomingByKey: upBy, countryCode }));
+    return m;
+  }, [clients, hiddenClients, todayStr, birthdayOn, countryCode]);
+  const factsFor = (cl) => factsByKey.get(cl?.key) || factsOf(cl || {}, todayStr, { birthdayOn });
+  const filterCount = useMemo(() => filterCounts(clients, factsByKey), [clients, factsByKey]);
+  // In de verborgen lijst geen filters; "Meest besteed" niet op de
+  // saloncomputer (bedragen verborgen).
+  const activeFilter = viewingHidden ? "all" : clientFilter;
+  const effectiveSort = hideMoney && clientSort === "spent" ? "recent" : clientSort;
+  const filtered = sortClients(
+    baseList.filter((cl) => matchesSearch(cl, q) && matchesFilter(activeFilter, cl, factsFor(cl))),
+    effectiveSort, factsByKey, todayStr,
+  );
 
   const initials = (name) => (name || "?").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
   const fmtDate = (ds) => { try { return new Date(ds + "T12:00:00").toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short", year: "numeric" }); } catch { return ds; } };
@@ -5533,136 +5658,121 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     return { label: lang === "nl" ? "Bevestigd" : lang === "es" ? "Confirmada" : "Confirmed", bg: c.inputBg, color: c.textSub };
   };
 
-  if (loading) {
-    return (
-      <div style={{ display: "flex", justifyContent: "center", padding: "60px 0" }}>
-        <div style={{ width: 32, height: 32, border: `2px solid ${c.border}`, borderTopColor: accent, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-      </div>
-    );
-  }
+  // ── Klanten-tab, december 2026: lijst met filters en sortering, klantkaart
+  // als eigen pagina (telefoon) of naast de lijst (computer). Zie
+  // clientsData.js voor de regels (aan de beurt, nieuw, vaste klant). ──
+  const tr = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const addDaysStr = (n) => { const d = salonNow(countryCode, timezone); d.setDate(d.getDate() + n); return fmt(d); };
+  // "12 okt" in dit jaar, "12 okt 2025" daarbuiten.
+  const fmtDay = (ds, withYear) => {
+    try {
+      const sameYear = String(ds).slice(0, 4) === todayStr.slice(0, 4);
+      const yr = withYear === undefined ? !sameYear : withYear;
+      return new Date(ds + "T12:00:00").toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short", ...(yr ? { year: "numeric" } : {}) });
+    } catch { return ds; }
+  };
+  const fmtNextShort = (a) => {
+    try {
+      const wd = new Date(a.date + "T12:00:00").toLocaleDateString(dateLocale(lang), { weekday: "short" });
+      return `${wd} ${fmtDay(a.date)}${a.time ? ` · ${fmtTime(a.time)}` : ""}`;
+    } catch { return a.date; }
+  };
+  // Hele bedragen in de tegels ("€619"), centen alleen als die er zijn.
+  const fmtWhole = (n) => fmtAmt(cur, Math.round(n || 0)).replace(/[.,]00$/, "");
+  const rhythmText = (days) => {
+    const w = Math.max(1, Math.round(days / 7));
+    return w === 1 ? tr("elke week", "every week", "cada semana") : tr(`elke ${w} weken`, `every ${w} weeks`, `cada ${w} semanas`);
+  };
+  // Kort, voor de lijst ("elke 4 wk"): het getal mag niet wegvallen achter "…".
+  const rhythmShort = (days) => {
+    const w = Math.max(1, Math.round(days / 7));
+    return w === 1 ? tr("elke week", "every week", "cada semana") : tr(`elke ${w} wk`, `every ${w} wks`, `cada ${w} sem.`);
+  };
+  const capFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  const overdueText = (od) => {
+    if (od >= 14) { const w = Math.round(od / 7); return tr(`${w} wk over tijd`, `Overdue ${w} wks`, `${w} sem. de retraso`); }
+    return tr(`${od} dagen over tijd`, `Overdue ${od} days`, `${od} días de retraso`);
+  };
+  const bdayLabel = (n) => (n === 0 ? tr("Jarig vandaag", "Birthday today", "Cumple hoy") : `${tr("Jarig", "Birthday", "Cumple")} ${fmtDay(addDaysStr(n))}`);
+  const WA_PATH = "M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.885 3.488";
+  const waIcon = (size, color = "#25D366") => <svg width={size} height={size} viewBox="0 0 24 24" fill={color} aria-hidden="true"><path d={WA_PATH} /></svg>;
+  const chevron = (dir, size = 12) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {dir === "left" ? <polyline points="15 18 9 12 15 6" /> : dir === "down" ? <polyline points="6 9 12 15 18 9" /> : dir === "up" ? <polyline points="6 15 12 9 18 15" /> : <polyline points="9 18 15 12 9 6" />}
+    </svg>
+  );
+  const iconBtn = { width: 36, height: 36, borderRadius: 8, border: `1px solid ${accent}55`, background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: accent, textDecoration: "none", cursor: "pointer", padding: 0 };
+  const label10 = { fontSize: 10, fontWeight: 600, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel };
+  const cardBox = { background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "12px 14px" };
+  const tagStyle = (kind) => {
+    const base = { fontSize: 9.5, fontWeight: 600, letterSpacing: "0.02em", padding: "2px 6px", borderRadius: 6, whiteSpace: "nowrap", flexShrink: 0, lineHeight: 1.35 };
+    if (kind === "today") return { ...base, background: accent, color: c.bg };
+    if (kind === "due") return { ...base, background: `${c.warning}1a`, color: c.warning };
+    if (kind === "open") return { ...base, background: `${c.warning}1f`, color: c.warning };
+    if (kind === "new") return { ...base, background: `${c.success}1f`, color: c.success };
+    if (kind === "hidden") return { ...base, background: c.inputBg, color: c.textSub, border: `1px solid ${c.border}` };
+    return { ...base, background: `${accent}18`, color: accent };
+  };
+  const tagEl = ([kind, text]) => <span key={kind} data-client-tag={kind} style={tagStyle(kind)}>{text}</span>;
 
-  return (
-    <div className="fade-up" style={{ maxWidth: 720, margin: "0 auto" }}>
-      {isMobile && <PTitle sub={lang === "nl" ? "Bekijk en beheer je klanten." : lang === "es" ? "Consulta y gestiona tus clientes." : "View and manage your clients."}>{lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Customers"}</PTitle>}
+  // Labels in de lijst: hooguit twee, belangrijkste eerst.
+  const rowTags = (cl, f) => {
+    const out = [];
+    // In het filter Jarig staat de verjaardag voorop (tot 30 dagen vooruit),
+    // anders zag je niet waarom iemand in de lijst stond.
+    if (activeFilter === "birthday" && f.bdayIn != null) out.push(["birthday", bdayLabel(f.bdayIn)]);
+    if (cl.hidden) out.push(["hidden", tr("Verborgen", "Hidden", "Oculto")]);
+    if (f.todayAppt) out.push(["today", `${tr("Vandaag", "Today", "Hoy")}${f.todayAppt.time ? ` ${fmtTime(f.todayAppt.time)}` : ""}`]);
+    // Klantenrekening (25-09-2026): wat er nog openstaat.
+    if (cl.outstanding > 0.005) out.push(["open", `${fmtAmt(cur, cl.outstanding)} ${tr("open", "open", "pendiente")}`]);
+    if (f.due) out.push(["due", overdueText(f.due.overdue)]);
+    if (activeFilter !== "birthday" && f.bdayIn != null && f.bdayIn <= BIRTHDAY_TAG_DAYS) out.push(["birthday", bdayLabel(f.bdayIn)]);
+    if (cl.isBusiness) out.push(["business", tr("Zakelijk", "Business", "Empresa")]);
+    if (f.isNew) out.push(["new", tr("Nieuw", "New", "Nuevo")]);
+    else if (f.isRegular) out.push(["regular", tr("Vaste klant", "Regular", "Habitual")]);
+    return out.slice(0, 2);
+  };
+  // Tweede regel: vandaag / volgende afspraak / laatste bezoek + ritme.
+  const rowSubline = (cl, f) => {
+    if (f.todayAppt) return { text: [serviceLabelOf(f.todayAppt), ...staffNamesOf(f.todayAppt, staffList)].filter(Boolean).join(" · "), accent: true };
+    if (cl.next) { const s = serviceLabelOf(cl.next); return { text: `${tr("Volgende", "Next", "Próxima")}: ${fmtNextShort(cl.next)}${s ? ` · ${s}` : ""}`, accent: true }; }
+    if (f.last) {
+      const s = serviceLabelOf(f.lastRow);
+      if (f.visits.length === 1 && f.isNew) return { text: `${tr("Eerste bezoek", "First visit", "Primera visita")} ${fmtDay(f.last)}${s ? `, ${s}` : ""}` };
+      return { text: [`${tr("Laatst", "Last", "Última")}: ${fmtDay(f.last)}`, f.interval ? rhythmShort(f.interval) : null, s || null].filter(Boolean).join(" · ") };
+    }
+    const contact = cl.email || cl.phone || (cl.isBusiness ? cl.contactName : "");
+    return { text: `${tr("Nog geen bezoek", "No visits yet", "Aún sin visitas")}${contact ? ` · ${contact}` : ""}` };
+  };
 
-      {/* Search + add + import */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-        <input
-          className="input-field"
-          placeholder={lang === "nl" ? "Zoek klant op naam, e-mail of telefoon" : lang === "es" ? "Busca un cliente por nombre, correo electrónico o teléfono" : "Find customer by name, email or phone"}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: "1 1 200px", minWidth: 0 }}
-        />
-        <button
-          className="btn-ghost"
-          onClick={() => fileInputRef.current?.click()}
-          style={{ width: "auto", padding: "0 14px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0, color: accent, borderColor: `${accent}55` }}
-          title={lang === "nl" ? "Importeer je klantenlijst (Excel of CSV)" : lang === "es" ? "Importar tu lista de clientes (Excel o CSV)" : "Import your client list (Excel or CSV)"}
-        >
-          <NavIcon name="download" size={14} color="currentColor" /> {lang === "nl" ? "Importeer" : lang === "es" ? "Importar" : "Import"}
-        </button>
-        <input ref={fileInputRef} type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={onCSVPicked} style={{ display: "none" }} />
-        <button className="btn-primary" onClick={() => setAddOpen(true)} style={{ width: "auto", padding: "0 16px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <NavIcon name="plus" size={14} color="currentColor" /> {lang === "nl" ? "Klant" : lang === "es" ? "Añadir" : "Add"}
-        </button>
-      </div>
+  // Klant openen: op de telefoon een eigen pagina (bovenaan beginnen, en bij
+  // Terug weer waar je in de lijst was); op de computer naast de lijst.
+  // Op de telefoon schuift niet het venster maar .vl-app-scroll (zie
+  // goUpgrade); beide bijhouden, anders opende de kaart halverwege.
+  const appScroller = () => { try { return document.querySelector(".vl-app-scroll"); } catch { return null; } };
+  // Uitgeklapte lijst op de computer: die schuift in een eigen vak
+  // ([data-client-list]); ook die positie onthouden.
+  const listBox = () => { try { return document.querySelector("[data-client-list]"); } catch { return null; } };
+  const openClient = (cl) => {
+    if (!twoPane) listScrollRef.current = { win: window.scrollY || 0, app: appScroller()?.scrollTop || 0, box: listBox()?.scrollTop || 0 };
+    setSelected(cl);
+    if (!twoPane) setTimeout(() => { try { window.scrollTo(0, 0); appScroller()?.scrollTo(0, 0); } catch { /* geen venster */ } }, 0);
+  };
+  const closeClient = () => {
+    setSelected(null);
+    if (!twoPane) setTimeout(() => {
+      try {
+        const p = listScrollRef.current || {};
+        const b = listBox();
+        if (b) b.scrollTop = p.box || 0;
+        window.scrollTo(0, p.win || 0);
+        appScroller()?.scrollTo(0, p.app || 0);
+      } catch { /* geen venster */ }
+    }, 0);
+  };
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 11, color: c.textMuted, marginBottom: 12 }}>
-        <span>
-          {filtered.length} {viewingHidden
-            ? (filtered.length === 1 ? (lang === "nl" ? "verborgen klant" : lang === "es" ? "cliente oculto" : "hidden client") : (lang === "nl" ? "verborgen klanten" : lang === "es" ? "clientes ocultos" : "hidden clients"))
-            : (filtered.length === 1 ? (lang === "nl" ? "klant" : lang === "es" ? "cliente" : "client") : (lang === "nl" ? "klanten" : lang === "es" ? "clientes" : "clients"))}
-        </span>
-        {/* Verborgen klanten ("Klant verwijderen" bij een klant met afspraken)
-            zijn hier terug te zien en terug te zetten. */}
-        {hiddenClients.length > 0 && (
-          <button type="button" data-clients-hidden-toggle onClick={() => { setShowHidden((v) => !v); setClientsShown(CLIENTS_FOLD); }}
-            style={{ background: "none", border: "none", padding: 0, fontSize: 11, color: accent, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2 }}>
-            {viewingHidden
-              ? (lang === "nl" ? "Terug naar alle klanten" : lang === "es" ? "Volver a todos los clientes" : "Back to all clients")
-              : (lang === "nl" ? `Verborgen klanten (${hiddenClients.length})` : lang === "es" ? `Clientes ocultos (${hiddenClients.length})` : `Hidden clients (${hiddenClients.length})`)}
-          </button>
-        )}
-      </div>
-
-      {/* Waitlist banner — only shown when the feature is enabled AND there
-          are waiting entries. Disabling the feature in Settings hides the
-          banner immediately (existing rows are preserved but ignored). */}
-      {waitlistEnabled && waitlist.filter(w => w.status === "waiting").length > 0 && (
-        <div onClick={() => setShowWaitlist(true)} role="button" tabIndex={0}
-          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowWaitlist(true); } }}
-          style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: `${accent}12`, border: `1px solid ${accent}44`, borderRadius: 12, marginBottom: 12, cursor: "pointer" }}>
-          <NavIcon name="clock" size={14} color={accent} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: accent }}>
-              {(() => {
-                // Count CLIENTS, not rows — one person asking for four dates is
-                // still one client waiting.
-                const n = waitlistGroups.filter(g => g.waitingIds.length > 0).length;
-                return lang === "nl" ? `${n} klant${n === 1 ? "" : "en"} op de wachtlijst` : lang === "es" ? `${n} cliente${n === 1 ? "" : "s"} en la lista de espera` : `${n} client${n === 1 ? "" : "s"} on the waitlist`;
-              })()}
-            </div>
-            <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
-              {lang === "nl" ? "Klik om te bekijken en contact op te nemen." : lang === "es" ? "Haz clic para revisar y contactar." : "Click to review and reach out."}
-            </div>
-          </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-        </div>
-      )}
-
-      {/* Duplicate hint — only shown when phone-based matches surface. */}
-      {dupePairs.length > 0 && (
-        <div onClick={() => setShowDupes(true)} role="button" tabIndex={0}
-          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowDupes(true); } }}
-          style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, marginBottom: 12, cursor: "pointer" }}>
-          <NavIcon name="alerttri" size={14} color={c.warning} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: c.warning }}>
-              {lang === "nl" ? `${dupePairs.length} mogelijke duplicate${dupePairs.length === 1 ? "" : "s"} gevonden` : lang === "es" ? `${dupePairs.length} posible${dupePairs.length === 1 ? "" : "s"} duplicado${dupePairs.length === 1 ? "" : "s"} encontrado${dupePairs.length === 1 ? "" : "s"}` : `${dupePairs.length} possible duplicate${dupePairs.length === 1 ? "" : "s"} found`}
-            </div>
-            <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
-              {lang === "nl" ? "Zelfde naam, of zelfde nummer en voornaam — klik om samen te voegen." : lang === "es" ? "Mismo nombre, o mismo número y nombre de pila — haz clic para combinar." : "Same name, or same number and first name — click to merge."}
-            </div>
-          </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={c.warning} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-        </div>
-      )}
-
-      {filtered.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "48px 0", color: c.textMuted, fontSize: 13 }}>
-          {baseList.length === 0 && !viewingHidden
-            ? (lang === "nl" ? "Nog geen klanten — ze verschijnen hier zodra iemand een afspraak boekt." : lang === "es" ? "Aún no hay clientes — aparecerán aquí cuando alguien reserve una cita." : "No clients yet — they appear here once someone books an appointment.")
-            : (lang === "nl" ? "Geen klant gevonden." : lang === "es" ? "No se encontró ningún cliente." : "No customer found.")}
-        </div>
-      ) : (() => {
-        const shown = filtered.filter((cl, i) => i < clientsShown || (lastAddedClient && cl.name === lastAddedClient));
-        const hidden = filtered.length - shown.length;
-        const open = clientsShown > CLIENTS_FOLD;
-        const box = open && !isMobile;
-        return (<>
-        <div data-client-list className={box ? "vl-scroll" : undefined} style={{ display: "flex", flexDirection: "column", gap: 8, ...(box ? { maxHeight: "clamp(360px, calc(100vh - 330px), 760px)", overflowY: "auto", paddingRight: 6, paddingBottom: 10 } : {}) }}>
-          {shown.map((cl) => (
-            <div key={cl.key} data-client-row role="button" tabIndex={0} onClick={() => setSelected(cl)}
-              onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelected(cl); } }}
-              style={{ display: "flex", alignItems: "center", flexShrink: 0, gap: 14, padding: "12px 14px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, boxShadow: "0 10px 22px -18px rgba(0,0,0,0.35)", cursor: "pointer" }}>
-              <div style={{ width: 42, height: 42, borderRadius: 10, background: `${accent}1a`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, fontSize: 13, flexShrink: 0 }}>{initials(cl.name)}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                {/* Op de telefoon staan de labels onder de naam: naast elkaar
-                    drukten "Zakelijk" + "€ 1.234,56 open" de naam weg tot 0 px
-                    en schoof het label over het WhatsApp-icoon. */}
-                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: isMobile ? "wrap" : "nowrap", rowGap: 3 }}>
-                  <div style={{ fontSize: 14, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: isMobile ? "1 1 100%" : "0 1 auto" }}>{cl.name}</div>
-                  {cl.hidden && <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 6, background: c.inputBg, color: c.textSub, border: `1px solid ${c.border}`, letterSpacing: "0.06em", textTransform: "uppercase", flexShrink: 0 }}>{lang === "nl" ? "Verborgen" : lang === "es" ? "Oculto" : "Hidden"}</span>}
-                  {/* Klantenrekening (25-09-2026): zakelijke klant en wat er nog openstaat. */}
-                  {cl.isBusiness && <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 6, background: `${accent}18`, color: accent, border: `1px solid ${accent}33`, letterSpacing: "0.06em", textTransform: "uppercase", flexShrink: 0 }}>{lang === "nl" ? "Zakelijk" : lang === "es" ? "Empresa" : "Business"}</span>}
-                  {cl.outstanding > 0.005 && <span data-client-open style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 6, background: `${c.warning}1f`, color: c.warning, border: `1px solid ${c.warning}44`, whiteSpace: "nowrap", flexShrink: 0 }}>{fmtAmt(cur, cl.outstanding)} {lang === "nl" ? "open" : lang === "es" ? "pendiente" : "open"}</span>}
-                </div>
-                <div style={{ fontSize: 11, color: cl.next ? accent : c.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {cl.next ? `${lang === "nl" ? "Volgende afspraak" : lang === "es" ? "Próxima cita" : "Next appointment"}: ${fmtNext(cl.next)}` : (lang === "nl" ? "Geen aankomende afspraak" : lang === "es" ? "Sin próximas citas" : "No upcoming appointment")}
-                </div>
-                {/* Stempelkaart-stand in de lijst; details op de kaart zelf. */}
-                {loyalty?.enabled && (() => {
+  const renderLoyaltyLine = (cl) => {
+    if (!loyalty?.enabled) return null;
                   // Alleen gekozen klanten: zonder vinkje geen stand in de lijst.
                   if (loyalty.selectedOnly && !cl.loyaltyOptIn) return null;
                   const need = Math.max(1, parseInt(loyalty.visits) || 10);
@@ -5682,144 +5792,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
                       {cards.map((x) => { const st = stampState(x.visits, need, x.issued, x.code); return `${x.name ? `${x.name} ` : ""}${st.filled}/${need}${x.code ? ` · ${x.code.code}` : ""}`; }).join(" · ")}
                     </div>
                   );
-                })()}
-              </div>
-              {cl.phone && (
-                <a href={getWhatsAppUrl(cl.phone, hiText(cl), countryCode)}
-                  target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                  aria-label="WhatsApp" style={{ flexShrink: 0, width: 38, height: 38, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <svg width="19" height="19" viewBox="0 0 24 24" fill={accent}><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.885 3.488"/></svg>
-                </a>
-              )}
-              {cl.phone && (
-                <a href={`tel:${cl.phone}`} onClick={(e) => e.stopPropagation()} aria-label={lang === "nl" ? "Bellen" : lang === "es" ? "Llamar" : "Call"} style={{ flexShrink: 0, width: 38, height: 38, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: accent }}>
-                  <NavIcon name="phone" size={18} color="currentColor" />
-                </a>
-              )}
-            </div>
-          ))}
-        </div>
-        {(hidden > 0 || open) && (
-          <div data-clients-more-row style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-            {hidden > 0 && (
-              <button type="button" className="btn-ghost" data-clients-more onClick={() => setClientsShown(v => v + CLIENTS_STEP)}
-                style={{ flex: "1 1 160px", fontSize: 11, padding: "11px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-                {lang === "nl" ? `Toon meer (nog ${hidden})` : lang === "es" ? `Mostrar más (quedan ${hidden})` : `Show more (${hidden} left)`}
-              </button>
-            )}
-            {hidden > CLIENTS_STEP && (
-              <button type="button" className="btn-ghost" data-clients-all onClick={() => setClientsShown(filtered.length)}
-                style={{ flex: "0 1 auto", fontSize: 11, padding: "11px 14px" }}>
-                {lang === "nl" ? "Toon alles" : lang === "es" ? "Mostrar todo" : "Show all"}
-              </button>
-            )}
-            {open && (
-              <button type="button" className="btn-ghost" data-clients-less onClick={() => { setClientsShown(CLIENTS_FOLD); setLastAddedClient(null); }}
-                style={{ flex: "0 1 auto", fontSize: 11, padding: "11px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15" /></svg>
-                {lang === "nl" ? "Toon minder" : lang === "es" ? "Mostrar menos" : "Show less"}
-              </button>
-            )}
-          </div>
-        )}
-        </>);
-      })()}
-
-      {/* Detail modal — portal'd to document.body so an ancestor with a
-          transform (the .fade-up container) doesn't scope our
-          position:fixed and push the modal off-center. */}
-      {selected && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => setSelected(null)}>
-          <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 460, width: "100%", maxHeight: "88vh", overflowY: "auto", color: c.text }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 18 }}>
-              <div style={{ width: 52, height: 52, borderRadius: "50%", background: `${accent}1a`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, fontSize: 16, flexShrink: 0 }}>{initials(selected.name)}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400 }}>{selected.name}</div>
-              </div>
-              {/* Samenvoegen zat hier als icoontje, maar dat las als "scan"
-                  (Faisal, 08-09) — nu een benoemde knop onder de contactgegevens. */}
-              <button
-                onClick={() => openEdit(selected)}
-                aria-label={lang === "nl" ? "Bewerk klant" : lang === "es" ? "Editar cliente" : "Edit customer"}
-                title={lang === "nl" ? "Bewerk" : lang === "es" ? "Editar" : "Edit"}
-                style={{ width: 36, height: 36, padding: 0, borderRadius: 10, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-              >
-                <NavIcon name="edit" size={14} color="currentColor" />
-              </button>
-              {/* Zelfde 36px-vierkant als de knoppen ernaast: de oude btn-ghost-pil
-                  centreerde het ×-teken nooit echt (letter-spacing + eigen padding). */}
-              <button aria-label={lang === "nl" ? "Sluiten" : lang === "es" ? "Cerrar" : "Close"} onClick={() => setSelected(null)}
-                style={{ width: 36, height: 36, padding: 0, borderRadius: 10, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <NavIcon name="xmark" size={14} color="currentColor" />
-              </button>
-            </div>
-
-            {/* Verborgen klant: terugzetten in de lijst. */}
-            {selected.hidden && (
-              <div data-client-hidden style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 12px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <div style={{ flex: "1 1 180px", fontSize: 11, color: c.textSub, lineHeight: 1.4 }}>
-                  {lang === "nl" ? "Deze klant is verborgen en staat niet in je klantenlijst." : lang === "es" ? "Este cliente está oculto y no aparece en tu lista de clientes." : "This client is hidden and not shown in your client list."}
-                </div>
-                <button className="btn-ghost" data-client-restore onClick={() => restoreClient(selected)} style={{ width: "auto", fontSize: 11, padding: "8px 12px", color: accent, borderColor: `${accent}55` }}>
-                  {lang === "nl" ? "Terugzetten in de lijst" : lang === "es" ? "Restaurar en la lista" : "Restore to the list"}
-                </button>
-              </div>
-            )}
-
-            {/* Contact */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 18 }}>
-              {selected.email && (
-                <a href={`mailto:${selected.email}`} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: c.text, textDecoration: "none" }}>
-                  <NavIcon name="mail" size={15} color={accent} /> {selected.email}
-                </a>
-              )}
-              {selected.phone && (
-                <a href={`tel:${selected.phone}`} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: c.text, textDecoration: "none" }}>
-                  <NavIcon name="phone" size={15} color={accent} /> {selected.phone}
-                </a>
-              )}
-              {selected.phone && (
-                <a href={getWhatsAppUrl(selected.phone, hiText(selected), countryCode)}
-                  target="_blank" rel="noopener noreferrer"
-                  style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: accent, textDecoration: "none" }}>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill={accent}><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.885 3.488"/></svg> WhatsApp
-                </a>
-              )}
-              {!selected.email && !selected.phone && (
-                <div style={{ fontSize: 12, color: c.textMuted }}>{lang === "nl" ? "Geen contactgegevens" : lang === "es" ? "Sin datos de contacto" : "No contact details"}</div>
-              )}
-              {/* Losse afspraak met alleen een voornaam (los:<id>): die staat
-                  bewust op een eigen kaart, want "Maria" zegt niet wélke Maria. */}
-              {String(selected.key || "").startsWith("los:") && (
-                <div data-client-solo-note style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
-                  {lang === "nl"
-                    ? "Alleen een voornaam, dus deze kaart hoort bij één losse afspraak. Is het dezelfde klant als op een andere kaart? Gebruik Samenvoegen, of vul via Bewerken een achternaam of telefoonnummer in."
-                    : lang === "es"
-                    ? "Solo un nombre, así que esta ficha es de una sola cita. ¿Es el mismo cliente que en otra ficha? Usa Combinar, o añade un apellido o teléfono en Editar."
-                    : "Only a first name, so this card belongs to one single appointment. Same client as on another card? Use Merge, or add a last name or phone number via Edit."}
-                </div>
-              )}
-              {birthdayOn && selected.birthday && (
-                <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: c.text }}>
-                  <NavIcon name="gift" size={15} color={accent} />
-                  {(() => {
-                    const d = new Date(`${selected.birthday}T00:00:00`);
-                    return isNaN(d) ? selected.birthday : d.toLocaleDateString(dateLocale(lang), { day: "numeric", month: "long", year: "numeric" });
-                  })()}
-                  {selected.birthdayOff && (
-                    <span data-client-birthday-off-note style={{ fontSize: 11, color: c.textMuted }}>
-                      · {lang === "nl" ? "geen verjaardagsbericht" : lang === "es" ? "sin felicitación" : "no birthday message"}
-                    </span>
-                  )}
-                </div>
-              )}
-              {selected.notes && (
-                <div style={{ fontSize: 12, color: c.textSub, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 10, padding: "8px 12px", marginTop: 2 }}>{selected.notes}</div>
-              )}
-              {/* Stempelkaart: stand van deze klant + haar open code (kopiëren /
-                  WhatsApp — de mail is al automatisch gegaan). */}
-              {loyalty?.enabled && (() => {
+  };
+  const renderLoyaltyCard = (selected) => {
+    if (!loyalty?.enabled) return null;
                 const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
                 const need = Math.max(1, parseInt(loyalty.visits) || 10);
                 const mail = String(selected.email || "").toLowerCase();
@@ -5944,93 +5919,593 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
                     })}
                   </div>
                 );
-              })()}
+  };
+
+  const renderRow = (cl) => {
+    const f = factsFor(cl);
+    const sub = rowSubline(cl, f);
+    const tags = rowTags(cl, f);
+    const isSel = twoPane && selected?.key === cl.key;
+    return (
+      <div key={cl.key} data-client-row data-client-key={cl.key} role="button" tabIndex={0} aria-current={isSel ? "true" : undefined}
+        onClick={() => openClient(cl)}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openClient(cl); } }}
+        style={{ display: "flex", alignItems: "center", flexShrink: 0, gap: 12, padding: "11px 12px", background: isSel ? `${accent}12` : c.bgCard, border: isSel ? `1.5px solid ${accent}` : `1px solid ${c.border}`, borderRadius: 12, boxShadow: "0 10px 22px -18px rgba(0,0,0,0.35)", cursor: "pointer" }}>
+        <div style={{ width: 40, height: 40, borderRadius: "50%", background: `${accent}1a`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, fontSize: 13, flexShrink: 0 }}>{initials(cl.name)}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {/* Naam en labels op één regel; past het niet, dan gaan de labels
+              eronder (op de telefoon drukten ze de naam anders weg). */}
+          {isMobile ? (<>
+            <div style={{ fontSize: 14, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{cl.name}</div>
+            {tags.length > 0 && <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>{tags.map(tagEl)}</div>}
+          </>) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", rowGap: 3, minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" }}>{cl.name}</div>
+              {tags.map(tagEl)}
             </div>
+          )}
+          <div data-client-sub style={{ fontSize: 11.5, color: sub.accent ? accent : c.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub.text}</div>
+          {/* Stempelkaart-stand in de lijst; details op de klantkaart. */}
+          {renderLoyaltyLine(cl)}
+        </div>
+        {cl.phone && (
+          <a href={getWhatsAppUrl(cl.phone, hiText(cl), countryCode)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+            aria-label="WhatsApp" title="WhatsApp" style={iconBtn}>{waIcon(16)}</a>
+        )}
+        {cl.phone && (
+          <a href={`tel:${cl.phone}`} onClick={(e) => e.stopPropagation()} aria-label={tr("Bellen", "Call", "Llamar")} title={tr("Bellen", "Call", "Llamar")} style={iconBtn}>
+            <NavIcon name="phone" size={15} color="currentColor" />
+          </a>
+        )}
+      </div>
+    );
+  };
 
-            {/* Stats */}
-            <div data-client-stats style={{ display: "grid", gridTemplateColumns: hideMoney ? "1fr 1fr" : "1fr 1fr 1fr", gap: 8, marginBottom: 20 }}>
-              <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
-                <div style={{ fontSize: 18, fontWeight: 600, color: accent }}>{selected.visitCount}</div>
-                <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{lang === "nl" ? "Bezoeken" : lang === "es" ? "Visitas" : "Visits"}</div>
-              </div>
-              {!hideMoney && (
-              <div data-client-spent style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
-                <div style={{ fontSize: 18, fontWeight: 600, color: accent }}>{fmtAmt(cur, selected.totalSpent)}</div>
-                <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{lang === "nl" ? "Besteed" : lang === "es" ? "Gastado" : "Spent"}</div>
-              </div>
-              )}
-              <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: c.text, marginTop: 3 }}>{selected.lastVisit ? fmtDate(selected.lastVisit).replace(/ \d{4}$/, "") : "—"}</div>
-                <div style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.04em", textTransform: "uppercase" }}>{lang === "nl" ? "Laatst" : lang === "es" ? "Última" : "Last"}</div>
-              </div>
-            </div>
-
-            {/* Klantenrekening (25-09-2026): wat deze klant nog moet betalen, met
-                de oudste post. De betaling zelf registreer je onder Facturen →
-                Nog te ontvangen — één plek voor alle open posten. */}
-            {selected.outstanding > 0.005 && (() => {
-              const openSorted = [...selected.openItems].sort((x, y) => x.date.localeCompare(y.date));
-              const oldest = openSorted[0];
-              return (
-                <div data-client-receivable style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
-                  <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
-                    <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.warning }}>{lang === "nl" ? "Nog te ontvangen" : lang === "es" ? "Por cobrar" : "Still to receive"}</div>
-                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, selected.outstanding)}</div>
-                  </div>
-                  <div style={{ fontSize: 11, color: c.textSub, marginTop: 4 }}>
-                    {openSorted.length} {openSorted.length === 1 ? (lang === "nl" ? "post" : lang === "es" ? "partida" : "item") : (lang === "nl" ? "posten" : lang === "es" ? "partidas" : "items")}{oldest ? ` · ${lang === "nl" ? "oudste" : lang === "es" ? "la más antigua" : "oldest"} ${ageLabel(oldest.date, lang)}` : ""}
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
-                    {openSorted.slice(0, 5).map((a) => (
-                      <div key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 11, color: c.textSub }}>
-                        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fmtDate(a.date).replace(/ \d{4}$/, "")} · {a.service_name}</span>
-                        <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, outstandingOf(a))}</span>
-                      </div>
-                    ))}
-                    {openSorted.length > 5 && <div style={{ fontSize: 10, color: c.textMuted }}>{lang === "nl" ? `en nog ${openSorted.length - 5}` : lang === "es" ? `y ${openSorted.length - 5} más` : `and ${openSorted.length - 5} more`}</div>}
-                  </div>
-                  {onOpenReceivables && (
-                    <button className="btn-ghost" data-client-receive onClick={() => onOpenReceivables(selected)} style={{ width: "100%", marginTop: 10, fontSize: 11, padding: "9px 12px", color: c.warning, borderColor: `${c.warning}66` }}>
-                      {lang === "nl" ? "Betaling registreren" : lang === "es" ? "Registrar pago" : "Record payment"}
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Samenvoegen als benoemde knop: het icoontje in de kop las als
-                "scan" (Faisal, 08-09). Twee kaarten van dezelfde klant → één. */}
-            <button className="btn-ghost" data-merge-btn="1" onClick={() => { setMergeSource(selected); setMergeSearch(""); }}
-              style={{ width: "100%", marginTop: -8, marginBottom: 6, fontSize: 11, padding: "10px 14px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block", flexShrink: 0 }}><circle cx="9" cy="12" r="5.5" /><circle cx="15" cy="12" r="5.5" /></svg>
-              {lang === "nl" ? "Samenvoegen met duplicaat" : lang === "es" ? "Combinar con duplicado" : "Merge with duplicate"}
+  // ── Klantkaart ──
+  const renderProfile = (sel) => {
+    const f = factsFor(sel);
+    const isSolo = String(sel.key || "").startsWith("los:");
+    const allergies = allergiesOf(sel);
+    const advice = lastAdviceOf(sel);
+    const rebook = rebookSuggestion(f.lastRow, serviceList, staffList);
+    const groups = historyByYear(sel.appts);
+    const curYear = todayStr.slice(0, 4);
+    const primaryYear = (groups.find((g) => g.year <= curYear) || groups[0])?.year;
+    const headTags = [];
+    if (sel.hidden) headTags.push(["hidden", tr("Verborgen", "Hidden", "Oculto")]);
+    if (sel.isBusiness) headTags.push(["business", tr("Zakelijk", "Business", "Empresa")]);
+    if (f.isNew) headTags.push(["new", tr("Nieuw", "New", "Nuevo")]);
+    else if (f.isRegular) headTags.push(["regular", tr("Vaste klant", "Regular", "Habitual")]);
+    if (f.due) headTags.push(["due", overdueText(f.due.overdue)]);
+    if (f.interval) headTags.push(["rhythm", capFirst(rhythmText(f.interval))]);
+    if (f.bdayIn != null && f.bdayIn <= BIRTHDAY_TAG_DAYS) headTags.push(["birthday", bdayLabel(f.bdayIn)]);
+    const contactBits = [sel.phone && <a key="p" href={`tel:${sel.phone}`} style={{ color: c.textSub, textDecoration: "none" }}>{sel.phone}</a>, sel.email && <a key="e" href={`mailto:${sel.email}`} style={{ color: c.textSub, textDecoration: "none", wordBreak: "break-all" }}>{sel.email}</a>].filter(Boolean);
+    const avg = sel.visitCount > 0 ? sel.totalSpent / sel.visitCount : null;
+    const tiles = hideMoney
+      ? [["visits", sel.visitCount, tr("Bezoeken", "Visits", "Visitas")], ["last", sel.lastVisit ? fmtDay(sel.lastVisit) : "—", tr("Laatst", "Last", "Última")], ["noshow", f.noShows, tr("No-shows", "No-shows", "Ausencias")]]
+      : [["visits", sel.visitCount, tr("Bezoeken", "Visits", "Visitas")], ["spent", fmtWhole(sel.totalSpent), tr("Besteed", "Spent", "Gastado")], ["avg", avg == null ? "—" : fmtWhole(avg), tr("Gemiddeld", "Average", "Promedio")], ["noshow", f.noShows, tr("No-shows", "No-shows", "Ausencias")]];
+    const next = sel.next;
+    const nextWord = next ? (next.date === todayStr ? tr("Vandaag", "Today", "Hoy") : next.date === addDaysStr(1) ? tr("Morgen", "Tomorrow", "Mañana") : null) : null;
+    const hasNotes = !!(sel.notes || allergies || advice || (birthdayOn && sel.birthday));
+    return (
+      <div data-client-profile style={{ color: c.text }}>
+        {!twoPane && (
+          <button type="button" data-client-back onClick={closeClient}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "4px 0", marginBottom: 12, fontSize: 13, color: accent, cursor: "pointer", fontFamily: "inherit" }}>
+            {chevron("left", 14)} {tr("Klanten", "Clients", "Clientes")}
+          </button>
+        )}
+        {/* Kop: naam, labels, bewerken */}
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
+          <div style={{ width: 54, height: 54, borderRadius: "50%", background: `${accent}1a`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, fontSize: 17, flexShrink: 0 }}>{initials(sel.name)}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 400, lineHeight: 1.1, overflowWrap: "anywhere" }}>{sel.name}</div>
+            {headTags.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 7 }}>{headTags.map(tagEl)}</div>}
+          </div>
+          <button type="button" data-client-edit onClick={() => openEdit(sel)} aria-label={tr("Bewerk klant", "Edit client", "Editar cliente")} title={tr("Bewerk", "Edit", "Editar")}
+            style={{ ...iconBtn, color: c.textSub, borderColor: c.inputBorder }}>
+            <NavIcon name="edit" size={14} color="currentColor" />
+          </button>
+          {twoPane && (
+            <button type="button" data-client-close onClick={closeClient} aria-label={tr("Sluiten", "Close", "Cerrar")} title={tr("Sluiten", "Close", "Cerrar")}
+              style={{ ...iconBtn, color: c.textSub, borderColor: c.inputBorder }}>
+              <NavIcon name="xmark" size={14} color="currentColor" />
             </button>
-            <div style={{ fontSize: 10, color: c.textMuted, textAlign: "center", marginBottom: 20, lineHeight: 1.4 }}>
-              {lang === "nl" ? "Staat deze klant dubbel in je lijst? Kies de kaart die moet blijven; afspraken en notities gaan mee." : lang === "es" ? "¿Este cliente aparece dos veces? Elige la ficha que se conserva; las citas y notas se trasladan." : "Is this client listed twice? Pick the card that stays; appointments and notes move along."}
+          )}
+        </div>
+        {/* Contact */}
+        <div style={{ fontSize: 12.5, color: c.textSub, marginTop: 10, display: "flex", flexWrap: "wrap", columnGap: 6, rowGap: 2, lineHeight: 1.5 }}>
+          {contactBits.length ? contactBits.flatMap((b, i) => (i ? [<span key={`s${i}`} aria-hidden="true">·</span>, b] : [b])) : <span style={{ color: c.textMuted }}>{tr("Geen contactgegevens", "No contact details", "Sin datos de contacto")}</span>}
+          {sel.isBusiness && sel.contactName && <span style={{ flexBasis: "100%", color: c.textMuted }}>{tr("Contactpersoon", "Contact person", "Contacto")}: {sel.contactName}</span>}
+        </div>
+        {/* Verborgen klant: terugzetten in de lijst. */}
+        {sel.hidden && (
+          <div data-client-hidden style={{ ...cardBox, marginTop: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ flex: "1 1 180px", fontSize: 12, color: c.textSub, lineHeight: 1.4 }}>
+              {tr("Deze klant is verborgen en staat niet in je klantenlijst.", "This client is hidden and not shown in your client list.", "Este cliente está oculto y no aparece en tu lista de clientes.")}
             </div>
-
-            {/* History */}
-            <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, fontWeight: 600, marginBottom: 10 }}>{lang === "nl" ? "Geschiedenis" : lang === "es" ? "Historial" : "History"}</div>
-            {selected.appts.length === 0 ? (
-              <div style={{ fontSize: 12, color: c.textMuted, fontStyle: "italic", padding: "8px 0" }}>{lang === "nl" ? "Nog geen afspraken." : lang === "es" ? "Aún no hay citas." : "No appointments yet."}</div>
-            ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-              {selected.appts.map((a, i) => {
-                const b = statusBadge(a);
-                return (
-                  <div key={a.id} style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "11px 0", borderTop: i === 0 ? "none" : `1px solid ${c.border}` }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: c.text, width: 52, flexShrink: 0 }}>{fmtDate(a.date).replace(/ \d{4}$/, "")}</div>
-                    <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: c.textSub }}>{a.service_name}</div>
-                    <span style={{ fontSize: 9, fontWeight: 600, padding: "3px 8px", borderRadius: 6, background: b.bg, color: b.color, whiteSpace: "nowrap", flexShrink: 0 }}>{b.label}</span>
+            <button className="btn-ghost" data-client-restore onClick={() => restoreClient(sel)} style={{ width: "auto", fontSize: 11, padding: "8px 12px", color: accent, borderColor: `${accent}55` }}>
+              {tr("Terugzetten in de lijst", "Restore to the list", "Restaurar en la lista")}
+            </button>
+          </div>
+        )}
+        {/* Losse afspraak met alleen een voornaam (los:<id>): die staat bewust
+            op een eigen kaart, want "Maria" zegt niet wélke Maria. */}
+        {isSolo && (
+          <div data-client-solo-note style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5, marginTop: 10 }}>
+            {tr("Alleen een voornaam, dus deze kaart hoort bij één losse afspraak. Is het dezelfde klant als op een andere kaart? Gebruik Samenvoegen, of vul via Bewerken een achternaam of telefoonnummer in.",
+              "Only a first name, so this card belongs to one single appointment. Same client as on another card? Use Merge, or add a last name or phone number via Edit.",
+              "Solo un nombre, así que esta ficha es de una sola cita. ¿Es el mismo cliente que en otra ficha? Usa Combinar, o añade un apellido o teléfono en Editar.")}
+          </div>
+        )}
+        {/* Acties: opnieuw boeken (dienst en stylist van vorige keer), WhatsApp, bellen */}
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          {onBookAgain && (
+            <button type="button" className="btn-primary" data-client-book
+              onClick={() => onBookAgain({ name: sel.name === "—" ? "" : sel.name, email: sel.email || "", phone: sel.phone || "", allergies, serviceId: rebook.serviceId, staffId: rebook.staffId })}
+              style={{ flex: 1, minWidth: 0, padding: "9px 12px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, minHeight: 46 }}>
+              <span>{f.lastRow ? tr("Opnieuw boeken", "Book again", "Reservar de nuevo") : tr("Afspraak maken", "Book appointment", "Reservar cita")}</span>
+              {rebook.label && (
+                <span style={{ fontSize: 10, letterSpacing: "0.02em", textTransform: "none", fontWeight: 400, opacity: 0.85, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {rebook.staffName ? tr(`${rebook.label} bij ${rebook.staffName}`, `${rebook.label} with ${rebook.staffName}`, `${rebook.label} con ${rebook.staffName}`) : rebook.label}
+                </span>
+              )}
+            </button>
+          )}
+          {sel.phone && (
+            <a data-client-wa href={getWhatsAppUrl(sel.phone, hiText(sel), countryCode)} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="WhatsApp"
+              style={{ ...iconBtn, width: twoPane ? "auto" : 46, height: 46, padding: twoPane ? "0 14px" : 0, gap: 8, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+              {waIcon(17)}{twoPane && "WhatsApp"}
+            </a>
+          )}
+          {sel.phone && (
+            <a data-client-call href={`tel:${sel.phone}`} aria-label={tr("Bellen", "Call", "Llamar")} title={tr("Bellen", "Call", "Llamar")}
+              style={{ ...iconBtn, width: twoPane ? "auto" : 46, height: 46, padding: twoPane ? "0 14px" : 0, gap: 8, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+              <NavIcon name="phone" size={16} color="currentColor" />{twoPane && tr("Bellen", "Call", "Llamar")}
+            </a>
+          )}
+          {!sel.phone && sel.email && (
+            <a data-client-mail href={`mailto:${sel.email}`} aria-label={tr("Mailen", "Email", "Correo")} title={tr("Mailen", "Email", "Correo")} style={{ ...iconBtn, width: 46, height: 46 }}>
+              <NavIcon name="mail" size={16} color="currentColor" />
+            </a>
+          )}
+        </div>
+        {/* Cijfers */}
+        <div data-client-stats style={{ display: "grid", gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 6, marginTop: 14 }}>
+          {tiles.map(([k, v, l]) => (
+            <div key={k} data-client-stat={k} style={{ border: `1px solid ${c.border}`, borderRadius: 10, padding: "9px 4px", textAlign: "center", minWidth: 0 }}>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400, lineHeight: 1, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontVariantNumeric: "lining-nums tabular-nums" }}>{v}</div>
+              <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginTop: 5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l}</div>
+            </div>
+          ))}
+        </div>
+        {/* Klantenrekening (25-09-2026): wat deze klant nog moet betalen, met
+            de oudste post. De betaling zelf registreer je onder Facturen →
+            Nog te ontvangen — één plek voor alle open posten. */}
+        {sel.outstanding > 0.005 && (() => {
+          const openSorted = [...sel.openItems].sort((x, y) => x.date.localeCompare(y.date));
+          const oldest = openSorted[0];
+          return (
+            <div data-client-receivable style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "12px 14px", marginTop: 12 }}>
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.warning }}>{tr("Nog te ontvangen", "Still to receive", "Por cobrar")}</div>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, sel.outstanding)}</div>
+              </div>
+              <div style={{ fontSize: 11, color: c.textSub, marginTop: 4 }}>
+                {openSorted.length} {openSorted.length === 1 ? tr("post", "item", "partida") : tr("posten", "items", "partidas")}{oldest ? ` · ${tr("oudste", "oldest", "la más antigua")} ${ageLabel(oldest.date, lang)}` : ""}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+                {openSorted.slice(0, 5).map((a) => (
+                  <div key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 11, color: c.textSub }}>
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fmtDay(a.date)} · {a.service_name}</span>
+                    <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, outstandingOf(a))}</span>
                   </div>
-                );
-              })}
+                ))}
+                {openSorted.length > 5 && <div style={{ fontSize: 10, color: c.textMuted }}>{tr(`en nog ${openSorted.length - 5}`, `and ${openSorted.length - 5} more`, `y ${openSorted.length - 5} más`)}</div>}
+              </div>
+              {onOpenReceivables && (
+                <button className="btn-ghost" data-client-receive onClick={() => onOpenReceivables(sel)} style={{ width: "100%", marginTop: 10, fontSize: 11, padding: "9px 12px", color: c.warning, borderColor: `${c.warning}66` }}>
+                  {tr("Betaling registreren", "Record payment", "Registrar pago")}
+                </button>
+              )}
             </div>
+          );
+        })()}
+        {/* Volgende afspraak: tik = die dag in de agenda */}
+        {next && (
+          <div data-client-next role={onOpenAgendaDay ? "button" : undefined} tabIndex={onOpenAgendaDay ? 0 : undefined}
+            onClick={onOpenAgendaDay ? () => onOpenAgendaDay(next.date) : undefined}
+            onKeyDown={onOpenAgendaDay ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenAgendaDay(next.date); } } : undefined}
+            style={{ ...cardBox, marginTop: 12, display: "flex", alignItems: "center", gap: 10, cursor: onOpenAgendaDay ? "pointer" : "default" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={label10}>{tr("Volgende afspraak", "Next appointment", "Próxima cita")}</div>
+              <div style={{ fontSize: 14, fontWeight: 500, marginTop: 4 }}>{nextWord ? `${nextWord} ${fmtDay(next.date)}` : fmtNextShort(next).replace(/ · .*$/, "")}{next.time ? ` · ${fmtTime(next.time)}` : ""}</div>
+              <div style={{ fontSize: 12, color: c.textSub, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {[next.service_name, ...staffNamesOf(next, staffList), !hideMoney && clientPriceOf(next) > 0 ? fmtAmt(cur, clientPriceOf(next)) : null].filter(Boolean).join(" · ")}
+              </div>
+            </div>
+            {onOpenAgendaDay && <span style={{ color: accent, flexShrink: 0 }}>{chevron("right", 14)}</span>}
+          </div>
+        )}
+        {/* Notities: notitie, allergieën, advies van vorige keer, verjaardag */}
+        {hasNotes ? (
+          <div data-client-notes style={{ ...cardBox, marginTop: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <div style={label10}>{tr("Notities", "Notes", "Notas")}</div>
+              <button type="button" onClick={() => openEdit(sel)} style={{ background: "none", border: "none", padding: 0, fontSize: 11.5, color: accent, cursor: "pointer", fontFamily: "inherit" }}>{tr("Bewerk", "Edit", "Editar")}</button>
+            </div>
+            {allergies && (
+              <div data-client-allergies style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 7, fontSize: 12.5, color: c.danger, lineHeight: 1.45 }}>
+                <span style={{ flexShrink: 0, marginTop: 1 }}><NavIcon name="alerttri" size={13} color="currentColor" /></span>
+                <span><strong style={{ fontWeight: 600 }}>{tr("Allergieën", "Allergies", "Alergias")}:</strong> {allergies}</span>
+              </div>
+            )}
+            {sel.notes && <div style={{ fontSize: 13, marginTop: 7, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{sel.notes}</div>}
+            {advice && (
+              <div data-client-advice style={{ fontSize: 12, color: c.textSub, marginTop: 8, paddingTop: 8, borderTop: `1px solid ${c.border}`, lineHeight: 1.45 }}>
+                {tr(`Advies na ${fmtDay(advice.date)}`, `Advice after ${fmtDay(advice.date)}`, `Consejo tras ${fmtDay(advice.date)}`)}: {advice.text}
+                {advice.followed === true && <span style={{ color: c.success }}> · {tr("Opgevolgd", "Followed", "Lo siguió")}</span>}
+                {advice.followed === false && <span style={{ color: c.danger }}> · {tr("Niet opgevolgd", "Not followed", "No lo siguió")}</span>}
+              </div>
+            )}
+            {birthdayOn && sel.birthday && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: c.textSub, marginTop: 8 }}>
+                <NavIcon name="gift" size={13} color={accent} />
+                {(() => { const d = new Date(`${sel.birthday}T00:00:00`); return isNaN(d) ? sel.birthday : d.toLocaleDateString(dateLocale(lang), { day: "numeric", month: "long", year: "numeric" }); })()}
+                {sel.birthdayOff && <span data-client-birthday-off-note style={{ fontSize: 11, color: c.textMuted }}>· {tr("geen verjaardagsbericht", "no birthday message", "sin felicitación")}</span>}
+              </div>
             )}
           </div>
+        ) : (
+          <button type="button" data-client-add-note onClick={() => openEdit(sel)}
+            style={{ width: "100%", marginTop: 12, padding: "11px 14px", borderRadius: 12, border: `1px dashed ${c.inputBorder}`, background: "transparent", color: c.textMuted, fontSize: 12, textAlign: "left", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 8 }}>
+            <NavIcon name="note" size={13} color="currentColor" /> {tr("Notitie toevoegen (bijv. allergie, voorkeur)", "Add a note (e.g. allergy, preference)", "Añadir una nota (p. ej. alergia, preferencia)")}
+          </button>
+        )}
+        {/* Stempelkaart: stand van deze klant + haar open code (kopiëren /
+            WhatsApp — de mail is al automatisch gegaan). */}
+        {loyalty?.enabled && <div style={{ marginTop: 12 }}>{renderLoyaltyCard(sel)}</div>}
+        {/* Geschiedenis per jaar: dit jaar eerst 5 rijen, oudere jaren dicht. */}
+        <div data-client-history style={{ ...cardBox, marginTop: 12 }}>
+          <div style={label10}>{tr("Geschiedenis", "History", "Historial")}</div>
+          {groups.length === 0 && <div style={{ fontSize: 12, color: c.textMuted, fontStyle: "italic", padding: "8px 0 2px" }}>{tr("Nog geen afspraken.", "No appointments yet.", "Aún no hay citas.")}</div>}
+          {groups.map((g, gi) => {
+            const yKey = `${sel.key}|${g.year}`;
+            // Dit jaar (of, zonder bezoeken dit jaar, het nieuwste jaar tot nu)
+            // staat open met eerst 5 rijen. Een volgend jaar (al geboekt in
+            // december) staat er los boven en klapt dit jaar niet dicht.
+            const future = g.year > curYear;
+            const first = g.year === primaryYear;
+            const fixed = first || future;
+            const open = !!openYears[yKey];
+            const rows = future ? g.rows : first ? (open ? g.rows : g.rows.slice(0, 5)) : (open ? g.rows : []);
+            const rest = first ? g.rows.length - rows.length : 0;
+            const booked = g.rows.filter((a) => !["cancelled", "no_show"].includes(a.status)).length;
+            const toggle = () => setOpenYears((s) => ({ ...s, [yKey]: !s[yKey] }));
+            return (
+              <div key={g.year} style={{ marginTop: gi === 0 ? 8 : 12 }}>
+                <button type="button" data-client-year={g.year} onClick={fixed ? undefined : toggle} disabled={fixed}
+                  style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: "none", border: "none", borderBottom: `1px solid ${c.border}`, padding: "0 0 6px", cursor: fixed ? "default" : "pointer", fontFamily: "inherit", color: c.textLabel, fontSize: 10.5, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+                  <span>{g.year} · {future && g.visits === 0 && booked > 0 ? `${booked} ${tr("gepland", "booked", booked === 1 ? "reservada" : "reservadas")}` : `${g.visits} ${g.visits === 1 ? tr("bezoek", "visit", "visita") : tr("bezoeken", "visits", "visitas")}`}</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    {!hideMoney && g.total > 0 && <span style={{ letterSpacing: 0, textTransform: "none", fontSize: 11.5, color: c.textSub }}>{fmtWhole(g.total)}</span>}
+                    {!fixed && <span style={{ color: accent, display: "inline-flex", alignItems: "center", gap: 4, letterSpacing: "0.06em" }}>{open ? tr("Verberg", "Hide", "Ocultar") : tr("Toon", "Show", "Ver")} {chevron(open ? "up" : "down", 10)}</span>}
+                  </span>
+                </button>
+                {rows.map((a) => {
+                  const sale = isSaleRow(a);
+                  const b = statusBadge(a);
+                  const names = staffNamesOf(a, staffList);
+                  const showPrice = a.status === "completed" && !hideMoney;
+                  return (
+                    <div key={a.id} data-client-visit style={{ display: "grid", gridTemplateColumns: "54px minmax(0, 1fr) auto", gap: 8, alignItems: "start", padding: "9px 0", borderBottom: `1px solid ${c.border}` }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: c.text }}>{fmtDay(a.date, false)}</div>
+                      <div style={{ minWidth: 0, fontSize: 13, color: c.text }}>
+                        <div style={{ overflowWrap: "anywhere" }}>{a.service_name || "—"}</div>
+                        {(names.length > 0 || a.time) && <div style={{ fontSize: 11, color: c.textMuted, marginTop: 1 }}>{[a.time && !sale ? fmtTime(a.time) : null, ...names].filter(Boolean).join(" · ")}</div>}
+                        {a.visit_advice && <div style={{ fontSize: 11, color: c.textSub, marginTop: 3, fontStyle: "italic", overflowWrap: "anywhere" }}>{tr("Advies", "Advice", "Consejo")}: {a.visit_advice}</div>}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+                        {showPrice && <span style={{ fontSize: 12.5, color: c.textSub, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmtAmt(cur, clientPriceOf(a))}</span>}
+                        {sale && <span style={tagStyle("rhythm")}>{tr("Verkoop", "Sale", "Venta")}</span>}
+                        {!showPrice && !sale && <span style={{ fontSize: 9, fontWeight: 600, padding: "3px 8px", borderRadius: 6, background: b.bg, color: b.color, whiteSpace: "nowrap" }}>{b.label}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+                {rest > 0 && (
+                  <button type="button" data-client-year-more onClick={toggle}
+                    style={{ background: "none", border: "none", padding: "8px 0 0", fontSize: 12, color: accent, cursor: "pointer", fontFamily: "inherit" }}>
+                    {tr(`Nog ${rest} in ${g.year}`, `${rest} more in ${g.year}`, `${rest} más en ${g.year}`)}
+                  </button>
+                )}
+                {first && open && g.rows.length > 5 && (
+                  <button type="button" onClick={toggle} style={{ background: "none", border: "none", padding: "8px 0 0", fontSize: 12, color: accent, cursor: "pointer", fontFamily: "inherit" }}>
+                    {tr("Toon minder", "Show less", "Mostrar menos")}
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
-      ), document.body)}
+        {/* Samenvoegen en bewerken onderaan: wel te vinden, niet in de weg.
+            (Verwijderen zit in Bewerken, zoals voorheen.) */}
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: twoPane ? "flex-start" : "center", gap: 18, marginTop: 16, fontSize: 12.5 }}>
+          <button type="button" data-merge-btn="1" onClick={() => { setMergeSource(sel); setMergeSearch(""); }}
+            title={tr("Staat deze klant dubbel in je lijst? Kies de kaart die moet blijven; afspraken en notities gaan mee.", "Is this client listed twice? Pick the card that stays; appointments and notes move along.", "¿Este cliente aparece dos veces? Elige la ficha que se conserva; las citas y notas se trasladan.")}
+            style={{ background: "none", border: "none", padding: 0, color: accent, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="9" cy="12" r="5.5" /><circle cx="15" cy="12" r="5.5" /></svg>
+            {tr("Samenvoegen met duplicaat", "Merge with duplicate", "Combinar con duplicado")}
+          </button>
+          <button type="button" onClick={() => openEdit(sel)} style={{ background: "none", border: "none", padding: 0, color: accent, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <NavIcon name="edit" size={13} color="currentColor" /> {tr("Klant bewerken", "Edit client", "Editar cliente")}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
+  if (loading) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: "60px 0" }}>
+        <div style={{ width: 32, height: 32, border: `2px solid ${c.border}`, borderTopColor: accent, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+      </div>
+    );
+  }
+
+  // Filterchips: Alle, Aan de beurt, Nieuw, Vaste klanten altijd; de rest
+  // alleen als er iemand in valt.
+  const chipDefs = [
+    ["all", tr("Alle", "All", "Todos"), clients.length],
+    ["due", tr("Aan de beurt", "Due", "Toca volver"), filterCount.due],
+    ["new", tr("Nieuw", "New", "Nuevos"), filterCount.new],
+    ["regular", tr("Vaste klanten", "Regulars", "Habituales"), filterCount.regular],
+    // De actieve chip blijft staan, ook als hij op 0 komt (anders stond er een
+    // leeg filter zonder zichtbare reden).
+    ...(filterCount.open > 0 || clientFilter === "open" ? [["open", tr("Open bedrag", "Open balance", "Pendiente"), filterCount.open]] : []),
+    ...((birthdayOn && filterCount.birthday > 0) || clientFilter === "birthday" ? [["birthday", tr("Jarig", "Birthdays", "Cumpleaños"), filterCount.birthday]] : []),
+    ...(filterCount.business > 0 || clientFilter === "business" ? [["business", tr("Zakelijk", "Business", "Empresa"), filterCount.business]] : []),
+  ];
+  const sortDefs = [
+    ["recent", tr("Laatste bezoek", "Last visit", "Última visita")],
+    ["az", tr("Naam A-Z", "Name A-Z", "Nombre A-Z")],
+    ["visits", tr("Meeste bezoeken", "Most visits", "Más visitas")],
+    ...(hideMoney ? [] : [["spent", tr("Meest besteed", "Most spent", "Más gastado")]]),
+  ];
+  const filterEmptyText = {
+    due: tr("Niemand is nu aan de beurt: wie gewoonlijk terugkomt, heeft al iets geboekt of is nog niet over tijd.", "Nobody is due right now: regular clients have booked or aren't past their usual time yet.", "Nadie tiene que volver ahora: las clientas habituales ya reservaron o aún no pasó su tiempo habitual."),
+    new: tr("Geen nieuwe klanten in de laatste 30 dagen.", "No new clients in the last 30 days.", "No hay clientes nuevos en los últimos 30 días."),
+    regular: tr("Nog geen vaste klanten (minstens 4 bezoeken in een jaar).", "No regulars yet (at least 4 visits in a year).", "Aún no hay clientas habituales (al menos 4 visitas en un año)."),
+  };
+  const showProfilePage = !!selected && !twoPane;
+  // Laden mislukt en nog niets binnen: alleen de foutmelding, geen lege
+  // filters of "0 klanten".
+  const nothingLoaded = loadError && baseList.length === 0;
+
+  const listColumn = (
+    <>
+      {/* Filters */}
+      {!viewingHidden && !nothingLoaded && (
+        <div data-clients-filters style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+          {chipDefs.map(([k, l, n]) => {
+            const on = activeFilter === k;
+            return (
+              <button key={k} type="button" data-clients-filter={k} aria-pressed={on}
+                onClick={() => { setClientFilter(k); setClientsShown(CLIENTS_FOLD); setLastAddedClient(null); }}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, padding: "6px 10px", borderRadius: 8, border: `1px solid ${on ? accent : c.inputBorder}`, background: on ? accent : "transparent", color: on ? c.bg : c.textSub, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                {l} <span style={{ fontSize: 11, fontWeight: 600, opacity: on ? 0.85 : 0.7, fontVariantNumeric: "tabular-nums" }}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {/* Aantal + verborgen klanten + sortering */}
+      {!nothingLoaded && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12, color: c.textMuted, marginBottom: 10 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          {/* Laden mislukt en nog niets binnen: geen "0 klanten" naast de foutmelding. */}
+          <span data-clients-count>
+            {filtered.length} {viewingHidden
+              ? (filtered.length === 1 ? tr("verborgen klant", "hidden client", "cliente oculto") : tr("verborgen klanten", "hidden clients", "clientes ocultos"))
+              : (filtered.length === 1 ? tr("klant", "client", "cliente") : tr("klanten", "clients", "clientes"))}
+          </span>
+          {/* Verborgen klanten ("Klant verwijderen" bij een klant met afspraken)
+              zijn hier terug te zien en terug te zetten. */}
+          {hiddenClients.length > 0 && (
+            <button type="button" data-clients-hidden-toggle onClick={() => { setShowHidden((v) => !v); setClientsShown(CLIENTS_FOLD); }}
+              style={{ background: "none", border: "none", padding: 0, fontSize: 12, color: accent, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2, fontFamily: "inherit" }}>
+              {viewingHidden ? tr("Terug naar alle klanten", "Back to all clients", "Volver a todos los clientes") : tr(`Verborgen klanten (${hiddenClients.length})`, `Hidden clients (${hiddenClients.length})`, `Clientes ocultos (${hiddenClients.length})`)}
+            </button>
+          )}
+        </span>
+        {/* Eigen knop (zelfde grootte als "Sorteer:"); de echte keuzelijst ligt
+            er onzichtbaar overheen, zodat de telefoon haar eigen kiezer toont.
+            Lettergrootte 16 op de lijst zelf: anders zoomt iOS in. */}
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: c.textMuted, marginLeft: "auto" }}>
+          {tr("Sorteer", "Sort", "Ordenar")}:
+          <span style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 3, color: accent, fontWeight: 500, padding: "2px 4px", margin: "0 -4px", borderRadius: 6, outline: sortFocus ? `2px solid ${accent}` : "none", outlineOffset: 1 }}>
+            {(sortDefs.find(([k]) => k === effectiveSort) || sortDefs[0])[1]}
+            {chevron("down", 11)}
+            <select data-clients-sort value={effectiveSort} aria-label={tr("Sorteer", "Sort", "Ordenar")}
+              onFocus={(e) => { let v = true; try { v = e.target.matches(":focus-visible"); } catch { /* oude browser */ } setSortFocus(v); }} onBlur={() => setSortFocus(false)}
+              onChange={(e) => { setClientSort(e.target.value); setClientsShown(CLIENTS_FOLD); }}
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 16, border: "none", appearance: "none", WebkitAppearance: "none" }}>
+              {sortDefs.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </span>
+        </label>
+      </div>}
+
+      {/* Waitlist banner — only shown when the feature is enabled AND there
+          are waiting entries. Disabling the feature in Settings hides the
+          banner immediately (existing rows are preserved but ignored). */}
+      {waitlistEnabled && waitlist.filter(w => w.status === "waiting").length > 0 && (
+        <div data-clients-waitlist onClick={() => setShowWaitlist(true)} role="button" tabIndex={0}
+          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowWaitlist(true); } }}
+          style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", background: `${accent}12`, border: `1px solid ${accent}44`, borderRadius: 10, marginBottom: 8, cursor: "pointer" }}>
+          <NavIcon name="clock" size={14} color={accent} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: accent }}>
+            {(() => {
+              // Count CLIENTS, not rows — one person asking for four dates is
+              // still one client waiting.
+              const n = waitlistGroups.filter(g => g.waitingIds.length > 0).length;
+              return <><strong style={{ fontWeight: 600 }}>{tr(`${n} op de wachtlijst`, `${n} on the waitlist`, `${n} en la lista de espera`)}</strong> · {tr("tik om contact op te nemen", "tap to reach out", "toca para contactar")}</>;
+            })()}
+          </div>
+          <span style={{ color: accent, display: "flex" }}>{chevron("right", 13)}</span>
+        </div>
+      )}
+
+      {/* Duplicate hint — only shown when phone-based matches surface. */}
+      {dupePairs.length > 0 && (
+        <div data-clients-dupes onClick={() => setShowDupes(true)} role="button" tabIndex={0}
+          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowDupes(true); } }}
+          style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 10, marginBottom: 8, cursor: "pointer" }}>
+          <NavIcon name="alerttri" size={14} color={c.warning} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: c.warning }}>
+            <strong style={{ fontWeight: 600 }}>{tr(`${dupePairs.length} ${dupePairs.length === 1 ? "mogelijke dubbele klant" : "mogelijke dubbele klanten"}`, `${dupePairs.length} possible duplicate${dupePairs.length === 1 ? "" : "s"}`, `${dupePairs.length} posible${dupePairs.length === 1 ? "" : "s"} duplicado${dupePairs.length === 1 ? "" : "s"}`)}</strong>
+            {" · "}{tr("zelfde naam, of zelfde nummer en voornaam; tik om samen te voegen", "same name, or same number and first name; tap to merge", "mismo nombre, o mismo número y nombre de pila; toca para combinar")}
+          </div>
+          <span style={{ color: c.warning, display: "flex" }}>{chevron("right", 13)}</span>
+        </div>
+      )}
+
+      {loadError && baseList.length === 0 ? null : filtered.length === 0 ? (
+        <div data-clients-empty style={{ textAlign: "center", padding: "40px 12px", color: c.textMuted, fontSize: 13, lineHeight: 1.5 }}>
+          {baseList.length === 0 && !viewingHidden
+            ? (<>
+                {tr("Nog geen klanten. Ze verschijnen hier zodra iemand boekt, of zet je bestaande klantenlijst erin.", "No clients yet. They appear here once someone books, or bring in your existing client list.", "Aún no hay clientes. Aparecen aquí cuando alguien reserva, o importa tu lista de clientes.")}
+                <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14, flexWrap: "wrap" }}>
+                  <button type="button" className="btn-ghost" onClick={() => fileInputRef.current?.click()} style={{ width: "auto", fontSize: 11, padding: "9px 14px", color: accent, borderColor: `${accent}55`, display: "inline-flex", alignItems: "center", gap: 6 }}><NavIcon name="download" size={13} color="currentColor" /> {tr("Importeer", "Import", "Importar")}</button>
+                  <button type="button" className="btn-primary" onClick={() => setAddOpen(true)} style={{ width: "auto", fontSize: 11, padding: "9px 14px", display: "inline-flex", alignItems: "center", gap: 6 }}><NavIcon name="plus" size={13} color="currentColor" /> {tr("Klant toevoegen", "Add client", "Añadir cliente")}</button>
+                </div>
+              </>)
+            : q
+            ? tr("Geen klant gevonden.", "No client found.", "No se encontró ningún cliente.")
+            : (filterEmptyText[activeFilter] || tr("Geen klanten in dit filter.", "No clients in this filter.", "No hay clientes en este filtro."))}
+        </div>
+      ) : (() => {
+        const shown = filtered.filter((cl, i) => i < clientsShown || (lastAddedClient && cl.name === lastAddedClient));
+        const hidden = filtered.length - shown.length;
+        const open = clientsShown > CLIENTS_FOLD;
+        // Uitgeklapt op de computer: binnen een vak met een zichtbare
+        // schuifbalk (Faisal 21-09); op de telefoon gewoon de pagina.
+        const box = open && !isMobile;
+        return (<>
+          <div data-client-list className={box ? "vl-scroll" : undefined} style={{ display: "flex", flexDirection: "column", gap: 7, ...(box ? { maxHeight: "clamp(360px, calc(100vh - 330px), 760px)", overflowY: "auto", paddingRight: 6, paddingBottom: 10 } : {}) }}>
+            {shown.map(renderRow)}
+          </div>
+          {(hidden > 0 || open) && (
+            <div data-clients-more-row style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              {hidden > 0 && (
+                <button type="button" className="btn-ghost" data-clients-more onClick={() => setClientsShown(v => v + CLIENTS_STEP)}
+                  style={{ flex: "1 1 160px", fontSize: 11, padding: "11px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  {chevron("down", 12)}
+                  {tr(`Toon meer (nog ${hidden})`, `Show more (${hidden} left)`, `Mostrar más (quedan ${hidden})`)}
+                </button>
+              )}
+              {hidden > CLIENTS_STEP && (
+                <button type="button" className="btn-ghost" data-clients-all onClick={() => setClientsShown(filtered.length)}
+                  style={{ flex: "0 1 auto", fontSize: 11, padding: "11px 14px" }}>
+                  {tr("Toon alles", "Show all", "Mostrar todo")}
+                </button>
+              )}
+              {open && (
+                <button type="button" className="btn-ghost" data-clients-less onClick={() => { setClientsShown(CLIENTS_FOLD); setLastAddedClient(null); }}
+                  style={{ flex: "0 1 auto", fontSize: 11, padding: "11px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  {chevron("up", 12)}
+                  {tr("Toon minder", "Show less", "Mostrar menos")}
+                </button>
+              )}
+            </div>
+          )}
+        </>);
+      })()}
+    </>
+  );
+
+  return (
+    <div className="fade-up" style={{ maxWidth: twoPane ? "none" : 720, margin: "0 auto" }}>
+      {showProfilePage ? renderProfile(selected) : (<>
+        {isMobile && <PTitle sub={tr("Bekijk en beheer je klanten.", "View and manage your clients.", "Consulta y gestiona tus clientes.")}>{tr("Klanten", "Clients", "Clientes")}</PTitle>}
+
+        {/* Zoeken + importeren + toevoegen */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, alignItems: "stretch" }}>
+          <div style={{ position: "relative", flex: "1 1 auto", minWidth: 0 }}>
+            <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: c.textMuted, display: "flex", pointerEvents: "none" }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg>
+            </span>
+            <input
+              className="input-field"
+              data-clients-search
+              type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              placeholder={isMobile ? tr("Zoek klant", "Search clients", "Buscar cliente") : tr("Zoek op naam, e-mail of telefoon", "Search name, email or phone", "Busca por nombre, correo o teléfono")}
+              aria-label={tr("Zoek klant", "Search client", "Buscar cliente")}
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setClientsShown(CLIENTS_FOLD); }}
+              style={{ width: "100%", minWidth: 0, paddingLeft: 36, paddingRight: search ? 38 : undefined }}
+            />
+            {search && (
+              <button type="button" data-clients-search-clear onClick={() => { setSearch(""); setClientsShown(CLIENTS_FOLD); }}
+                aria-label={tr("Zoekveld leegmaken", "Clear search", "Borrar búsqueda")}
+                style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", width: 28, height: 28, borderRadius: 8, border: "none", background: "transparent", color: c.textMuted, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>
+                <NavIcon name="xmark" size={13} color="currentColor" />
+              </button>
+            )}
+          </div>
+          <button
+            className="btn-ghost"
+            data-clients-import
+            onClick={() => fileInputRef.current?.click()}
+            aria-label={tr("Importeer je klantenlijst (Excel of CSV)", "Import your client list (Excel or CSV)", "Importar tu lista de clientes (Excel o CSV)")}
+            title={tr("Importeer je klantenlijst (Excel of CSV)", "Import your client list (Excel or CSV)", "Importar tu lista de clientes (Excel o CSV)")}
+            style={{ width: "auto", padding: isMobile ? "0 12px" : "0 14px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0, color: accent, borderColor: `${accent}55` }}
+          >
+            <NavIcon name="download" size={14} color="currentColor" />{!isMobile && ` ${tr("Importeer", "Import", "Importar")}`}
+          </button>
+          <input ref={fileInputRef} type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={onCSVPicked} style={{ display: "none" }} />
+          <button className="btn-primary" data-clients-add onClick={() => setAddOpen(true)} style={{ width: "auto", padding: "0 14px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <NavIcon name="plus" size={14} color="currentColor" /> {tr("Klant", "Client", "Cliente")}
+          </button>
+        </div>
+
+        {/* Laden mislukt: de vorige lijst blijft staan (als die er is), met
+            de vraag het opnieuw te proberen. */}
+        {loadError && (
+          <div data-clients-error role="alert" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 12px", background: `${c.danger}12`, border: `1px solid ${c.danger}44`, borderRadius: 10, marginBottom: 12, fontSize: 12.5, color: c.danger }}>
+            <NavIcon name="alerttri" size={14} color="currentColor" />
+            <span style={{ flex: "1 1 200px" }}>{nothingLoaded
+              ? tr("Je klanten konden niet geladen worden. Controleer je verbinding.", "Your clients couldn't be loaded. Check your connection.", "No se pudieron cargar tus clientes. Revisa tu conexión.")
+              : tr("Niet alle klantgegevens konden geladen worden. Controleer je verbinding.", "Some client details couldn't be loaded. Check your connection.", "No se pudieron cargar todos los datos de clientes. Revisa tu conexión.")}</span>
+            <button type="button" className="btn-ghost" data-clients-retry onClick={() => setRefreshKey((k) => k + 1)} style={{ width: "auto", fontSize: 11, padding: "7px 12px", color: c.danger, borderColor: `${c.danger}66` }}>
+              {tr("Opnieuw proberen", "Try again", "Reintentar")}
+            </button>
+          </div>
+        )}
+
+        {twoPane ? (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 410px) minmax(0, 1fr)", gap: 22, alignItems: "start" }}>
+            <div style={{ minWidth: 0 }}>{listColumn}</div>
+            <div ref={paneRef} data-client-pane className="vl-scroll" style={{ position: "sticky", top: 16, maxHeight: "calc(100vh - 32px)", overflowY: "auto", border: `1px solid ${c.border}`, borderRadius: 14, padding: 20, background: c.bg, minWidth: 0 }}>
+              {selected ? renderProfile(selected) : (
+                <div data-client-empty-pane style={{ textAlign: "center", padding: "48px 16px", color: c.textMuted, fontSize: 13, lineHeight: 1.55 }}>
+                  <div style={{ width: 52, height: 52, borderRadius: "50%", background: `${accent}14`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}><NavIcon name="user" size={22} color="currentColor" /></div>
+                  {tr("Kies een klant om bezoeken, notities en de stempelkaart te zien.", "Pick a client to see visits, notes and the stamp card.", "Elige un cliente para ver visitas, notas y la tarjeta de sellos.")}
+                  {filterCount.due > 0 && !viewingHidden && (
+                    <div style={{ marginTop: 14 }}>
+                      <button type="button" className="btn-ghost" onClick={() => { setClientFilter("due"); setClientsShown(CLIENTS_FOLD); }} style={{ width: "auto", fontSize: 11, padding: "8px 14px", color: accent, borderColor: `${accent}55` }}>
+                        {tr(`${filterCount.due} aan de beurt bekijken`, `See ${filterCount.due} due for a visit`, `Ver ${filterCount.due} que deberían volver`)}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : listColumn}
+      </>)}
       {/* Add customer modal */}
       {addOpen && createPortal((
         <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => !saving && setAddOpen(false)}>
@@ -7887,6 +8362,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [clientSearch, setClientSearch] = useState("");
   const [showClientDropdown, setShowClientDropdown] = useState(false);
   const [clientMode, setClientMode] = useState("existing"); // "existing" or "new"
+  // Klant die "Opnieuw boeken" (Klanten) in de kiezer moet aanvinken zodra
+  // clientList geladen is (zie openAddApptForClient).
+  const pendingClientPickRef = useRef(null);
   // Exception/blocked days
   const [newException, setNewException] = useState({ date: "", open: "09:00", close: "17:30", staff_id: "" });
   // staff_id "" = hele salon; een id = blokkade voor alleen die medewerker
@@ -9422,6 +9900,57 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // ergens een boeking binnenkomt, met twee extra databasequery's per keer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAddAppt, salonData.owner_id]);
+  // "Opnieuw boeken" vanuit de klantkaart: zodra de kiezerlijst er is, dezelfde
+  // klant aanvinken als een tik in de kiezer. Alleen bij een zekere match:
+  // zelfde e-mailadres (heeft ze er een) of zelfde nummer (heeft ze er geen),
+  // en altijd dezelfde naam. Een gezin deelt soms één adres of nummer; dan
+  // zou anders de moeder worden aangevinkt voor de dochter. Geen zekere match
+  // (of laatste bezoek buiten de geladen 90 dagen)? Dan "Nieuwe klant" met
+  // naam, e-mail, nummer en allergieën al ingevuld (verjaardag niet: die zou
+  // bij opslaan op elke rij met dit e-mailadres komen). Opslaan werkt verder
+  // precies hetzelfde, alleen de kiezer toont haar niet.
+  useEffect(() => { if (!showAddAppt) pendingClientPickRef.current = null; }, [showAddAppt]);
+  useEffect(() => {
+    const want = pendingClientPickRef.current;
+    if (!want) return;
+    pendingClientPickRef.current = null;
+    if (!showAddAppt) return;
+    // Heeft de eigenaar intussen zelf iemand gekozen of "Nieuwe klant"
+    // aangetikt (de lijst kwam traag binnen)? Dan haar keuze laten staan.
+    if (clientMode !== "existing" || selectedClientKey) return;
+    const digits = (s) => String(s || "").replace(/\D/g, "");
+    const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+    const full = (cl) => `${cl.first_name || ""} ${cl.last_name || ""}`.trim();
+    const wantTel = digits(want.phone);
+    // Zelfde nummer in elke schrijfwijze: "795 1501" = "+599 795 1501",
+    // "06 1234 5678" = "+31 6 1234 5678" (laatste cijfers gelijk).
+    const sameTel = (p) => { const d = digits(p); return d.length >= 7 && wantTel.length >= 7 && (d.endsWith(wantTel.slice(-9)) || wantTel.endsWith(d.slice(-9))); };
+    const sameName = (cl) => !!want.name && fold(full(cl)) === fold(want.name);
+    // Precies één kandidaat, anders niet gokken.
+    const only = (arr) => (arr.length === 1 ? arr[0] : null);
+    const hit = want.email
+      ? only(clientList.filter(cl => String(cl.email || "").toLowerCase() === want.email && sameName(cl)))
+      : (wantTel.length >= 7
+          ? only(clientList.filter(cl => !cl.email && sameTel(cl.phone) && sameName(cl)))
+          : only(clientList.filter(cl => !cl.email && !digits(cl.phone) && sameName(cl))));
+    if (hit) {
+      setSelectedClientKey(hit.key || "");
+      setAddApptForm(f => ({
+        ...f,
+        client_name: full(hit),
+        client_email: hit.email || "",
+        client_phone: hit.phone || f.client_phone || "",
+        client_allergies: hit.allergies || f.client_allergies || "",
+        client_birthday: hit.birthday || "",
+        client_lang: langOfClient(hit.email) || defaultApptLang,
+      }));
+      setClientSearch(full(hit));
+    } else {
+      setClientMode("new");
+      setSelectedClientKey("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientList]);
   const [processingApptId, setProcessingApptId] = useState(null);
   // Afspraak-id waarvoor de "Hoe is er betaald?"-kiezer openstaat (Afronden).
   const [completeFor, setCompleteFor] = useState(null);
@@ -13666,6 +14195,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // anders kwam een afspraak die je vanuit "Esther" inplant zonder stylist
   // in de database, en viel hij juist uit dat filter (TTNB 26-11-2026).
   const openAddAppt = () => {
+    // Een nog openstaande "Opnieuw boeken"-keuze hoort niet bij deze opening
+    // (openAddApptForClient zet hem hierna opnieuw).
+    pendingClientPickRef.current = null;
     setShowAddAppt(true); setAddApptDone(false);
     setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: agendaStaff || "" }], date: fmt(salonNow(salonData)), time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true });
     setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false);
@@ -13673,6 +14205,26 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Zelfde formulier, maar met dag en (optioneel) tijd al ingevuld — voor de
   // dagkop-knop en de vrije gaten in de tijdlijn (16-09).
   const openAddApptAt = (date, time) => { openAddAppt(); setAddApptForm(f => ({ ...f, date: date || f.date, time: time || "" })); };
+  // Vanuit de klantkaart (Klanten, december 2026): zelfde formulier, met de
+  // klant en — als die nog bestaan — dienst en stylist van vorige keer al
+  // ingevuld. De klantenkiezer laadt pas na het openen; zodra die lijst er is,
+  // vinkt het effect hieronder dezelfde klant aan, precies zoals een tik in de
+  // kiezer (telefoon, allergieën, verjaardag, taal). Geen zekere match, dan
+  // "Nieuwe klant" met naam, e-mail, nummer en allergieën ingevuld.
+  const openAddApptForClient = ({ name = "", email = "", phone = "", allergies = "", serviceId = "", staffId = "" } = {}) => {
+    openAddAppt();
+    setAddApptForm(f => ({
+      ...f,
+      services: [{ ...(f.services?.[0] || { id: `s_${Date.now()}`, extra_ids: [] }), service_id: serviceId || "", variant_id: "", extra_ids: [], staff_id: staffId || f.services?.[0]?.staff_id || "" }],
+      client_name: name, client_email: email, client_phone: phone,
+      // Geen verjaardag vooraf invullen: bij opslaan gaat een ingevulde
+      // verjaardag naar ALLE klantrijen met dit e-mailadres (gezin op één adres).
+      client_allergies: allergies || "",
+      client_lang: langOfClient(email) || defaultApptLang,
+    }));
+    setClientSearch(name);
+    pendingClientPickRef.current = { email: String(email || "").trim().toLowerCase(), phone: String(phone || "").trim(), name: String(name || "").trim() };
+  };
   const copyLink = () => {
     navigator.clipboard.writeText(`vellu.cc/${salonData.id}`).catch(() => {});
     setCopied(true);
@@ -16747,6 +17299,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             <CustomersView ownerId={salonData.owner_id} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast} staffList={salonData.staff || []} serviceList={salonData.services || []} cur={cur} birthdayOn={!!salonData.birthday_feature_enabled} countryCode={salonData.country_code} timezone={salonData.timezone}
               onOpenReceivables={(cl) => { setInvoiceFilter("receivable"); setInvoiceSearch(cl.email || cl.name || ""); setInvoicesShown(INVOICES_FOLD); setView("facturen"); }}
               hideMoney={pcLocked}
+              // Klantkaart (december 2026): "Opnieuw boeken" opent + Afspraak met
+              // deze klant, dienst en stylist van vorige keer ingevuld; de
+              // volgende afspraak opent die dag in de agenda; een nieuwe of
+              // verwijderde afspraak ververst de lijst stil.
+              onBookAgain={openAddApptForClient}
+              onOpenAgendaDay={(d) => { setCalDate(d); setCalViewMode("day"); setCalWeekOffset(0); setView("agenda"); }}
+              apptsStamp={(salonData.appointments || []).length}
               loyalty={salonData.loyalty_enabled ? { enabled: true, perStaff: !!salonData.loyalty_per_staff, selectedOnly: salonData.loyalty_scope === "selected", visits: salonData.loyalty_visits, pct: salonData.loyalty_discount_pct, since: salonData.loyalty_since || null, salonName: salonData.name, slug: salonData.id, countryCode: salonData.country_code } : null} />
           )}
 
@@ -27381,7 +27940,10 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                             const filtered = clientList.filter(cl => {
                               if (!clientSearch) return true;
                               const q = clientSearch.toLowerCase();
-                              return (cl.first_name || "").toLowerCase().includes(q) || (cl.last_name || "").toLowerCase().includes(q) || (cl.email || "").toLowerCase().includes(q) || (cl.phone || "").includes(q);
+                              // Ook op de hele naam: na een keuze staat "Lisa Jansen" in het
+                              // zoekveld, en dan moet zij zichtbaar (aangevinkt) blijven
+                              // in plaats van "Geen klanten gevonden".
+                              return `${cl.first_name || ""} ${cl.last_name || ""}`.trim().toLowerCase().includes(q) || (cl.email || "").toLowerCase().includes(q) || (cl.phone || "").includes(q);
                             }).slice(0, 10);
                             if (filtered.length === 0) return (
                               <div style={{ textAlign: "center", padding: "20px 0", color: c.textMuted, fontSize: 12 }}>

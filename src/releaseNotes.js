@@ -14,6 +14,40 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: Klanten opnieuw opgebouwd: filters + sortering, rijen met
+    // labels en volgende/laatste bezoek, klantkaart als eigen pagina (telefoon)
+    // of naast de lijst (computer), Opnieuw boeken, geschiedenis per jaar.
+    id: "2026-12-10l",
+    date: "2026-12-10",
+    title: { nl: "Nieuwe Klanten", en: "New Clients screen", es: "Nueva pantalla de Clientes" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Filter je klanten op Aan de beurt, Nieuw, Vaste klanten, Open bedrag, Jarig of Zakelijk, en sorteer op laatste bezoek, naam, bezoeken of besteding.",
+          en: "Filter your clients by Due, New, Regulars, Open balance, Birthdays or Business, and sort by last visit, name, visits or amount spent.",
+          es: "Filtra tus clientes por Toca volver, Nuevos, Habituales, Pendiente, Cumpleaños o Empresa, y ordénalos por última visita, nombre, visitas o gasto.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Elke klant heeft nu een eigen kaart: volgende afspraak, notities en allergieën, de stempelkaart en alle bezoeken per jaar. Op de computer staat die kaart naast je lijst.",
+          en: "Every client now has their own card: next appointment, notes and allergies, the stamp card and every visit by year. On a computer the card sits next to your list.",
+          es: "Cada cliente tiene ahora su propia ficha: próxima cita, notas y alergias, la tarjeta de sellos y todas las visitas por año. En el ordenador la ficha aparece junto a tu lista.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Met Opnieuw boeken maak je meteen een afspraak voor deze klant, met de dienst en het teamlid van vorige keer al ingevuld.",
+          en: "Book again creates an appointment for this client right away, with last time's service and team member already filled in.",
+          es: "Con Reservar de nuevo creas al momento una cita para esta clienta, con el servicio y la persona del equipo de la última vez ya elegidos.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: melding "mogelijke duplicates" strenger (src/clientDupes.js).
     id: "2026-12-10k",
     date: "2026-12-10",
