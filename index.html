@@ -180,10 +180,13 @@
 
     <!-- Lettertypen van vellu.cc zelf (11-11-2026; eerst Google Fonts). Alleen
          een salon die een ander lettertype kiest, laadt dat nog via Google
-         (ensurePageFontLoaded in shared.jsx). -->
+         (ensurePageFontLoaded in shared.jsx).
+         /fonts/* mag 30 dagen in de browser blijven (vercel.json). Wijzig je
+         fonts.css, verhoog dan ?v=, anders houden bestaande bezoekers de oude
+         versie (10-12-2026: Oswald/DM Sans ontbraken daardoor in de app). -->
     <link rel="preload" href="/fonts/Jost-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/CormorantGaramond-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="stylesheet" href="/fonts/fonts.css?v=20261210" />
   </head>
   <body>
     <!-- React vervangt dit bij de eerste render door <AppSplash> (shared.jsx),
