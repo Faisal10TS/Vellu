@@ -7551,6 +7551,33 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // het verkoopvenster; de stand blijft staan tot "Toon minder" of herladen.
   const KASSA_FOLD = 6, KASSA_STEP = 24;
   const [kassaShown, setKassaShown] = useState(KASSA_FOLD);
+  // Kassa (december 2026): tab Verkopen/Overzicht, keuze in het productvak
+  // (null = vanzelf: Vaak verkocht als er verkoopgeschiedenis is), en wat er in
+  // het mandje open- of dichtgeklapt staat.
+  const [kassaTab, setKassaTab] = useState("sell");
+  const [kassaFilter, setKassaFilter] = useState(null);
+  const [kassaGiftOpen, setKassaGiftOpen] = useState(false);
+  const [kassaRedeemOpen, setKassaRedeemOpen] = useState(false);
+  const [kassaDiscOpen, setKassaDiscOpen] = useState(false);
+  const [kassaEmailOpen, setKassaEmailOpen] = useState(false);
+  const [kassaCashbookOpen, setKassaCashbookOpen] = useState(false);
+  // Telefoon: de afrekenbalk onderaan verdwijnt zodra het mandje zelf in
+  // beeld is (IntersectionObserver via een callback-ref: het mandje
+  // (de)mount bij het wisselen van weergave of tab).
+  const [kassaCartInView, setKassaCartInView] = useState(false);
+  const kassaCartRef = useRef(null);
+  const kassaCartIoRef = useRef(null);
+  const setKassaCartEl = useCallback((el) => {
+    kassaCartIoRef.current?.disconnect();
+    kassaCartIoRef.current = null;
+    kassaCartRef.current = el;
+    if (el && typeof IntersectionObserver !== "undefined") {
+      const io = new IntersectionObserver(([e]) => setKassaCartInView(e.isIntersecting), { threshold: 0.05 });
+      io.observe(el);
+      kassaCartIoRef.current = io;
+    } else setKassaCartInView(false);
+  }, []);
+
   const kassaMatchesNow = () => (salonData.products || []).filter(p => p.active).filter(p => {
     if (!kassaSearch.trim()) return true;
     return `${p.name_nl || ""} ${p.name_en || ""} ${p.name_es || ""} ${p.supplier || ""} ${p.barcode || ""}`.toLowerCase().includes(kassaSearch.trim().toLowerCase());
@@ -12282,6 +12309,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       if (isOpenReceivable(data)) setReceivables(r => [...r.filter(x => x.id !== data.id), data]);
       if (onAccount) toast.show(`${lang === "nl" ? "Op rekening gezet" : lang === "es" ? "Puesto a cuenta" : "Put on account"} · ${fmtAmt(cur, netTotal)}`);
       setProductSaleFor(null); setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaVoucher(""); setRedeemVoucher(null); setRedeemCode(""); setKassaDiscount(""); setKassaDiscountPct(false);
+      setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false);
       // Bevestiging in beeld houden: bedrag, betaalwijze en knoppen voor de bon.
       setLastSale(data);
       // Met auto-print aan rolt de bon direct uit de printer terwijl de
@@ -16057,7 +16085,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       // Verse verkoop: ook korting, een gekoppelde kadobon en de
                       // bevestiging van de vorige klant weg — anders betaalde
                       // klant B met de kadobon van een afgebroken verkoop van A.
-                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setView("kassa"); } }] : []),
+                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false); setView("kassa"); } }] : []),
                     { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open je boekingspagina in een nieuw tabblad", "Open your booking page in a new tab", "Abre tu página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer") },
                     { key: "copy", icon: copied ? "check" : "link", label: copied ? t.copied : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar je boekingspagina", "Copy the link to your booking page", "Copiar el enlace a tu página de reservas"), onClick: copyLink },
                     ...(heeftExport ? [{ key: "export", icon: "download", label: isMobile ? "Export" : t.exportCalendar,
@@ -16083,26 +16111,89 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             </div>
           )}
 
-          {/* KASSA — volwaardig verkooppunt (Professional): producten
-              aantikken of scannen, kadobon verkopen, klant/medewerker/
-              betaalwijze kiezen en afrekenen. Deelt alle state en de
-              verkoop-motor (completeWalkinSale) met de walk-in flow. */}
-          {view === "kassa" && (
-            <div className="fade-up" style={{ maxWidth: 960, margin: "0 auto" }}>
-              {isMobile && <PTitle sub={lang === "nl" ? "Verkoop producten en kadobonnen" : lang === "es" ? "Vende productos y tarjetas regalo" : "Sell products and gift cards"}>{lang === "nl" ? "Kassa" : lang === "es" ? "Caja" : "Sales"}</PTitle>}
-              {salonData.plan !== "professional" ? (
-                <UpgradeCard feature={lang === "nl" ? "Kassa" : lang === "es" ? "Caja" : "Sales"}
-                  desc={lang === "nl" ? "Verkoop producten en kadobonnen, los aan de balie of bij een afspraak. Houd je voorraad bij en tel aan het eind van de dag je kas met het kasboek."
-                    : lang === "es" ? "Vende productos y tarjetas regalo, en el mostrador o junto a una cita. Lleva tu inventario y cuadra la caja al final del día con el libro de caja."
-                    : "Sell products and gift cards, at the desk or with an appointment. Keep track of your stock and count your till at the end of the day with the cash book."}
-                  lang={lang} c={c} accent={accent} onUpgrade={goUpgrade} />
-              ) : (
-              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.4fr 1fr", gap: 14, alignItems: "start" }}>
-                {/* Links: zoeken/scannen + product-grid */}
-                <div className="vl-card" style={{ padding: 16 }}>
-                  <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+          {/* KASSA (december 2026): twee tabs.
+              - Verkopen: zoeken/scannen, keuze Vaak verkocht / Alles / Bijna
+                op, de kadobon als eerste tegel, en rechts (telefoon: eronder,
+                met een vaste balk onderaan) het mandje. Kadobon inwisselen en
+                korting klappen pas open als je ze nodig hebt; het e-mailveld
+                verschijnt bij betaalverzoek, op rekening of "Factuur mailen".
+              - Overzicht: alles wat niet aan de balie gebeurt — dagkeuze,
+                dagcijfers, verkopen van die dag, voorraad, kadobonnen beheren,
+                het kasboek (ingeklapt) en de verkooprapporten.
+              Deelt alle state en de verkoop-motor (completeWalkinSale) met de
+              walk-in flow, zoals voorheen. */}
+          {view === "kassa" && (() => {
+            const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+            const activeProducts = (salonData.products || []).filter(p => p.active);
+            // ── Mandje (gedeeld door het mandje en de balk op de telefoon) ──
+            const sel = Object.entries(productSaleSel).filter(([, q]) => q > 0);
+            const voucherAmt = parseFloat(kassaVoucher) || 0;
+            const items = sel.map(([pid, qty]) => { const p = activeProducts.find(x => x.id === pid) || (salonData.products || []).find(x => x.id === pid); return p ? { p, qty } : null; }).filter(Boolean);
+            const gross = items.reduce((s, it) => s + (parseFloat(it.p.price) || 0) * it.qty, 0) + voucherAmt;
+            // Kortingpreview: zelfde regels als completeWalkinSaleInner —
+            // alleen over het productdeel, % afgerond op centen, gemaximeerd.
+            const prodSub = gross - voucherAmt;
+            const rawK = parseFloat(kassaDiscount) || 0;
+            const discountPreview = +Math.min(Math.max(0, kassaDiscountPct ? Math.round(prodSub * rawK) / 100 : rawK), prodSub).toFixed(2);
+            // Een ingewisselde kadobon betaalt hooguit het hele (gekorte) mandje.
+            const redeemPreview = redeemVoucher ? Math.min(redeemVoucher.remaining, gross - discountPreview) : 0;
+            const tot = +(gross - discountPreview - redeemPreview).toFixed(2);
+            const cartCount = items.reduce((s, it) => s + it.qty, 0) + (voucherAmt > 0 ? 1 : 0);
+            // ── Voorraad ──
+            const lowOf = (p) => p.stock != null && p.stock > 0 && p.stock <= (p.min_stock != null ? p.min_stock : 2);
+            const soldOutN = activeProducts.filter(p => p.stock === 0).length;
+            const lowN = activeProducts.filter(lowOf).length;
+            // ── Vaak verkocht: wat er de laatste 90 dagen echt over de toonbank
+            // ging (losse verkoop én bij afspraken). Vast tijdens het aantikken:
+            // tegels mogen niet onder je vinger verspringen.
+            const soldCount = {};
+            for (const a of salonData.appointments || []) {
+              if (a.status === "cancelled" || a.status === "no_show" || !Array.isArray(a.products)) continue;
+              for (const it of a.products) if (it && it.id && !it.kind) soldCount[it.id] = (soldCount[it.id] || 0) + (parseInt(it.qty) || 1);
+            }
+            const hasTop = activeProducts.some(p => soldCount[p.id]);
+            const filter = kassaFilter || (hasTop ? "top" : "all");
+            const searching = !!kassaSearch.trim();
+            const addProduct = async (p) => {
+              if (p.stock === 0) {
+                const ok = await showConfirm(L(`${prodName(p)} is volgens je voorraad uitverkocht. Toch verkopen?`, `${prodName(p)} is sold out according to your stock. Sell it anyway?`, `${prodName(p)} está agotado según tu inventario. ¿Venderlo de todos modos?`), { tone: "primary" });
+                if (!ok) return;
+              }
+              if (lastSale) setLastSale(null);
+              setProductSaleSel(s => ({ ...s, [p.id]: Math.min(20, (s[p.id] || 0) + 1) }));
+            };
+            const chip = (on) => ({
+              padding: "6px 12px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
+              letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", transition: "all 0.2s",
+              background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub, border: `1px solid ${on ? accent : c.inputBorder}`,
+            });
+            const linkBtn = { background: "none", border: "none", padding: 0, cursor: "pointer", color: accent, fontSize: 11, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 5 };
+            const plusIco = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>;
+
+            // ── Tab Verkopen: productvak ──
+            const productsCard = (() => {
+              let list = kassaMatchesNow();
+              if (!searching) {
+                if (filter === "low") list = list.filter(lowOf);
+                else {
+                  const pos = new Map(list.map((p, i) => [p.id, i]));
+                  list = [...list].sort((a, b) => {
+                    const so = (a.stock === 0 ? 1 : 0) - (b.stock === 0 ? 1 : 0);
+                    if (so) return so;
+                    if (filter === "top") { const d = (soldCount[b.id] || 0) - (soldCount[a.id] || 0); if (d) return d; }
+                    return pos.get(a.id) - pos.get(b.id);
+                  });
+                }
+              }
+              // Kadobon is de eerste tegel; daarnaast 7 producten = twee volle rijen.
+              const limit = kassaShown === KASSA_FOLD ? 7 : kassaShown;
+              const shown = list.filter((p, i) => i < limit || (productSaleSel[p.id] || 0) > 0);
+              const tileBase = { position: "relative", cursor: "pointer", padding: 10, borderRadius: 14, textAlign: "center", transition: "all 0.15s", fontFamily: "inherit", color: c.text };
+              return (
+                <div className="vl-card" data-kassa-products style={{ padding: 16 }}>
+                  <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                     <input className="input-field" autoFocus={!isMobile} value={kassaSearch}
-                      placeholder={lang === "nl" ? "Zoek of scan barcode…" : lang === "es" ? "Busca o escanea…" : "Search or scan barcode…"}
+                      placeholder={L("Zoek of scan barcode…", "Search or scan barcode…", "Busca o escanea…")}
                       onChange={e => setKassaSearch(e.target.value)}
                       onKeyDown={e => {
                         if (e.key !== "Enter") return;
@@ -16110,23 +16201,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         const q = kassaSearch.trim();
                         if (!q) return;
                         // Exacte barcode (USB-scanner typt code + Enter) gaat via
-                        // handleKassaCode; anders telt de naamzoekopdracht van het
-                        // raster. "Onbekende barcode" alleen als er helemaal niets
-                        // past — een zoekopdracht als "shampoo" gaf die fout eerst
-                        // altijd, vóór de naam-match.
-                        const exact = (salonData.products || []).some(p => p.active && (p.barcode || "").trim() === q);
+                        // handleKassaCode; anders telt de naamzoekopdracht. "Onbekende
+                        // barcode" alleen als er helemaal niets past.
+                        const exact = activeProducts.some(p => (p.barcode || "").trim() === q);
                         const matches = kassaMatchesNow();
                         if (exact) { handleKassaCode(q); return; }
                         if (matches.length === 0) {
-                          // Lijkt het op een code (cijfers, geen spatie), dan de
-                          // barcodemelding; een naam als "shampo" krijgt "geen product".
                           if (/\d/.test(q) && !/\s/.test(q)) { handleKassaCode(q); return; }
-                          toast.show(lang === "nl" ? `Geen product gevonden: ${q}` : lang === "es" ? `Ningún producto encontrado: ${q}` : `No product found: ${q}`, "error");
+                          toast.show(L(`Geen product gevonden: ${q}`, `No product found: ${q}`, `Ningún producto encontrado: ${q}`), "error");
                           return;
                         }
                         if (matches.length === 1) {
-                          // Net als tikken en scannen: de bevestiging van de vorige
-                          // klant gaat weg, anders zat het artikel onzichtbaar in het mandje.
                           setLastSale(null);
                           setProductSaleSel(s => ({ ...s, [matches[0].id]: Math.min(20, (s[matches[0].id] || 0) + 1) }));
                           setKassaSearch("");
@@ -16134,562 +16219,560 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         }
                       }}
                       style={{ flex: 1, fontSize: 12 }} />
-                    <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={lang === "nl" ? "Scan met camera" : lang === "es" ? "Escanear con la cámara" : "Scan with camera"} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                    <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={L("Scan met camera", "Scan with camera", "Escanear con la cámara")} aria-label={L("Scan met camera", "Scan with camera", "Escanear con la cámara")} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
                   </div>
-                  {(salonData.products || []).filter(p => p.active).length === 0 ? (
-                    <div style={{ fontSize: 12, color: c.textMuted, textAlign: "center", padding: "18px 0" }}>
-                      {lang === "nl" ? "Nog geen producten — voeg ze toe bij Instellingen > Diensten." : lang === "es" ? "Aún no hay productos — añádelos en Ajustes." : "No products yet — add them in Settings > Services."}
-                    </div>
-                  ) : (() => {
-                    // Eerst 6, daarna "Toon meer" onderaan (zie KASSA_FOLD).
-                    const matches = kassaMatchesNow();
-                    const shown = kassaShownOf(matches);
-                    return (<>
-                    {/* Uitgeklapt schuift het raster binnen een vast vak met een
-                        zichtbare schuifbalk (Faisal: "add a scroll bar too"):
-                        afrekenen, kadobon en dagoverzicht blijven zo in beeld,
-                        ook met honderden producten. Ingeklapt (6) valt er
-                        niets te schuiven en groeit het vak gewoon mee. */}
-                    <div data-kassa-grid className={kassaShown > KASSA_FOLD ? "vl-scroll" : undefined} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 8, ...(kassaShown > KASSA_FOLD ? { maxHeight: isMobile ? "58vh" : 440, overflowY: "auto", paddingRight: 6, alignContent: "start" } : {}) }}>
-                      {shown.map(p => {
-                        const qty = productSaleSel[p.id] || 0;
-                        return (
-                          <div key={p.id} data-kassa-tile onClick={() => { if (lastSale) setLastSale(null); setProductSaleSel(s => ({ ...s, [p.id]: Math.min(20, (s[p.id] || 0) + 1) })); }}
-                            style={{ position: "relative", cursor: "pointer", padding: 10, borderRadius: 14, background: qty > 0 ? `${accent}10` : c.bg, border: `1.5px solid ${qty > 0 ? accent : c.border}`, textAlign: "center", transition: "all 0.15s" }}>
-                            {qty > 0 && <div style={{ position: "absolute", top: 6, right: 6, minWidth: 20, height: 20, borderRadius: 10, background: accent, color: c.btnOnDark, fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px" }}>{qty}</div>}
-                            {p.photo_url
-                              ? <img src={p.photo_url} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover", marginBottom: 6 }} />
-                              : <div style={{ width: 44, height: 44, borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 6 }}><NavIcon name="bag" size={18} color={c.textMuted} /></div>}
-                            <div style={{ fontSize: 11, fontWeight: 500, color: c.text, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{prodName(p)}</div>
-                            <div style={{ fontSize: 11, color: accent, marginTop: 3 }}>{fmtAmt(cur, parseFloat(p.price))}</div>
-                            {p.stock != null && <div style={{ fontSize: 8.5, color: p.stock === 0 ? c.danger : c.textMuted, marginTop: 2 }}>{p.stock === 0 ? (lang === "nl" ? "uitverkocht" : lang === "es" ? "agotado" : "sold out") : `${lang === "nl" ? "voorraad" : lang === "es" ? "existencias" : "stock"}: ${p.stock}`}</div>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {renderKassaMore(matches, shown)}
-                    </>);
-                  })()}
-                  {/* Kadobon verkopen — gecentreerd blok (Faisal 16-09): label +
-                      bedrag op één regel, de uitleg eronder, en de beheerknop
-                      symmetrisch daaronder in plaats van rechts uitgelijnd. */}
-                  <div data-kassa-gift style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${c.border}`, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-                    <div data-kassa-gift-row style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
-                      <span style={{ fontSize: 12, color: c.text, display: "inline-flex", alignItems: "center", gap: 6 }}><NavIcon name="gift" size={14} color="currentColor" />{lang === "nl" ? "Kadobon" : lang === "es" ? "Tarjeta regalo" : "Gift card"}</span>
-                      <input className="input-field" type="number" min="0" value={kassaVoucher} onChange={e => setKassaVoucher(e.target.value)} placeholder={`${cur} ${lang === "nl" ? "bedrag" : lang === "es" ? "importe" : "amount"}`} style={{ width: 110, fontSize: 12 }} />
-                    </div>
-                    <span style={{ fontSize: 10, color: c.textMuted, textAlign: "center" }}>{lang === "nl" ? "Krijgt automatisch een unieke code (op de factuur)." : lang === "es" ? "Recibe un código único automáticamente (en la factura)." : "Gets a unique code automatically (on the invoice)."}</span>
-                    <button type="button" data-kassa-gift-manage className="btn-ghost" style={{ padding: "7px 14px", fontSize: 10, marginTop: 2 }} onClick={async () => {
-                      setShowVouchers(true); setVouchers(null);
-                      const { data } = await supabase.from("gift_vouchers").select("*").eq("owner_id", salonData.owner_id).order("created_at", { ascending: false }).limit(100);
-                      setVouchers(data || []);
-                    }}>{lang === "nl" ? "Kadobonnen beheren" : lang === "es" ? "Gestionar tarjetas" : "Manage gift cards"}</button>
-                  </div>
-                  {/* Verkopen per dag: dagoverzicht + PDF-rapport. Dit is waar
-                      een verkoop landt — NIET in de agenda. Standaard vandaag,
-                      maar bladerbaar naar eerdere dagen zodat een dubbel
-                      geboekte verkoop van gisteren ook terug te vinden (en te
-                      verwijderen) is. */}
-                  {(() => {
-                    // Vandaag op de klok van de salon; de dagkeuze kan nooit in de
-                    // toekomst liggen (een apparaat dat voorloopt startte er wel).
-                    const today = fmt(salonNow(salonData));
-                    const day = kassaDay && kassaDay <= today ? kassaDay : today;
-                    const isToday = day === today;
-                    // Zelfde ondergrens als het fetch-effect hierboven: dagen
-                    // vóór het geladen 90-dagen-venster komen uit kassaDayExtra.
-                    const loadedFrom = loadedWindowFrom();
-                    const outOfRange = day < loadedFrom;
-                    const extraReady = !!(kassaDayExtra && kassaDayExtra.day === day);
-                    // Buiten het venster passen we hetzelfde filter toe als
-                    // kassaSalesBetween: alléén echte verkopen. Afspraken met
-                    // producten horen in de agenda, niet in deze lijst — daar
-                    // zou "Verwijderen" de hele afspraak wissen.
-                    const rows = (outOfRange
-                      ? (extraReady ? kassaDayExtra.rows : []).filter(a =>
-                          a.status !== "cancelled" && a.status !== "no_show" &&
-                          Array.isArray(a.products) && a.products.length > 0 &&
-                          isSaleRow(a))
-                      : kassaSalesBetween(day, day))
-                      .sort((a, b) => (b.time || "").localeCompare(a.time || ""));
-                    const dayLoading = outOfRange && (kassaDayLoading || !extraReady);
-                    const dayTotal = rows.reduce((sum, a) => sum + (Array.isArray(a.products) ? a.products.reduce((x, it) => x + (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1), 0) : 0), 0);
-                    const payLabel = (pm) => pm === "cash" ? (lang === "nl" ? "Contant" : lang === "es" ? "Efectivo" : "Cash")
-                      : pm === "pin" ? (lang === "nl" ? "Pin" : lang === "es" ? "Tarjeta" : "Card")
-                      : pm === "transfer" ? (lang === "nl" ? "Overschrijving" : lang === "es" ? "Transferencia" : "Bank transfer")
-                      : pm === "online" ? (lang === "nl" ? "Betaalverzoek" : lang === "es" ? "Sol. de pago" : "Pay request")
-                      : pm === "account" ? (lang === "nl" ? "Op rekening" : lang === "es" ? "A cuenta" : "On account")
-                      : (lang === "nl" ? "In de salon" : lang === "es" ? "En el salón" : "In salon");
-                    // Een dag bladeren; vooruit klemt op vandaag (geen toekomst).
-                    const shiftDay = (delta) => {
-                      const d = parseDate(day);
-                      d.setDate(d.getDate() + delta);
-                      const next = fmt(d);
-                      setKassaDay(next > today ? today : next);
-                    };
-                    const dObj = parseDate(day);
-                    // Korte datum met de bestaande maandafkortingen; jaartal
-                    // alleen als het niet het lopende jaar is.
-                    const dayLabel = `${dObj.getDate()} ${(lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN)[dObj.getMonth()]}${day.slice(0, 4) !== today.slice(0, 4) ? ` ${dObj.getFullYear()}` : ""}`;
-                    // Kasboek: alles wat die dag contant in de la kwam — kassa-
-                    // verkopen én afspraken die contant zijn afgerekend. Zelfde
-                    // dagbron als de verkooplijst (kassaDayExtra buiten het venster).
-                    const cashRows = [
-                      ...withPaymentsDeducted((outOfRange
-                        ? (extraReady ? kassaDayExtra.rows : [])
-                        : (salonData.appointments || []).filter(a => a.date === day))
-                        .filter(a => a.payment_method === "cash" && a.status === "completed"), clientPayments),
-                      // Klantenrekening: contante (deel)betalingen op open posten
-                      // tellen in de la op de dag van ontvangst.
-                      ...paymentsAsCashRows(clientPayments.filter(p => p.paid_on === day), lang, tzFor(salonData)),
-                    ];
-                    return (
-                      <div data-kassa-sold style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${c.border}` }}>
-                        {/* Gecentreerd zoals het kadobon-blok (Faisal 16-09): label +
-                            dagkeuze op één regel, het dagtotaal eronder in het midden. */}
-                        <div data-kassa-sold-head style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginBottom: 8 }}>
-                          <div data-kassa-sold-nav style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, flexWrap: "wrap" }}>
-                            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>
-                              {isToday
-                                ? (lang === "nl" ? "Vandaag verkocht" : lang === "es" ? "Vendido hoy" : "Sold today")
-                                : (lang === "nl" ? `${dayLabel} verkocht` : lang === "es" ? `Vendido ${dayLabel}` : `Sold ${dayLabel}`)}
-                            </span>
-                            <button type="button" className="btn-ghost" onClick={() => shiftDay(-1)}
-                              aria-label={lang === "nl" ? "Vorige dag" : lang === "es" ? "Día anterior" : "Previous day"}
-                              style={{ padding: "2px 8px", fontSize: 13, lineHeight: 1.2, display: "inline-flex", alignItems: "center" }}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg></button>
-                            {/* Datumveld: direct naar een willekeurige (oude) dag
-                                springen, nooit voorbij vandaag. */}
-                            <input className="input-field" type="date" value={day} max={today}
-                              onChange={e => { const v = e.target.value; if (v) setKassaDay(v > today ? today : v); }}
-                              aria-label={lang === "nl" ? "Kies een dag" : lang === "es" ? "Elige un día" : "Pick a day"}
-                              style={{ padding: "2px 6px", fontSize: 10, width: "auto" }} />
-                            <button type="button" className="btn-ghost" onClick={() => shiftDay(1)} disabled={isToday}
-                              aria-label={lang === "nl" ? "Volgende dag" : lang === "es" ? "Día siguiente" : "Next day"}
-                              style={{ padding: "2px 8px", fontSize: 13, lineHeight: 1.2, display: "inline-flex", alignItems: "center", opacity: isToday ? 0.35 : 1, cursor: isToday ? "default" : "pointer" }}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg></button>
-                            {!isToday && (
-                              <button type="button" className="btn-ghost" onClick={() => setKassaDay(today)} style={{ padding: "3px 10px", fontSize: 9 }}>
-                                {lang === "nl" ? "Vandaag" : lang === "es" ? "Hoy" : "Today"}
-                              </button>
-                            )}
-                          </div>
-                          {!pcLocked && <span data-kassa-sold-total style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, color: accent, lineHeight: 1 }}>{fmtAmt(cur, dayTotal)}</span>}
-                        </div>
-                        {dayLoading ? (
-                          <div style={{ fontSize: 11, color: c.textMuted, padding: "6px 0 10px", textAlign: "center" }}>
-                            {lang === "nl" ? "Laden…" : lang === "es" ? "Cargando…" : "Loading…"}
-                          </div>
-                        ) : rows.length === 0 ? (
-                          <div data-kassa-sold-empty style={{ fontSize: 11, color: c.textMuted, padding: "6px 0 10px", textAlign: "center" }}>
-                            {isToday
-                              ? (lang === "nl" ? "Nog niets verkocht vandaag." : lang === "es" ? "Aún no hay ventas hoy." : "Nothing sold yet today.")
-                              : (lang === "nl" ? "Niets verkocht op deze dag." : lang === "es" ? "No se vendió nada ese día." : "Nothing sold on this day.")}
-                          </div>
-                        ) : rows.map(a => {
-                          const amt = (a.products || []).reduce((x, it) => x + (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1), 0);
-                          const what = (a.products || []).map(it => (parseInt(it.qty) || 1) > 1 ? `${it.name} ×${it.qty}` : it.name).join(", ");
-                          return (
-                            <div key={a.id} role="button" tabIndex={0}
-                              onClick={() => { setSaleDeleteArm(false); setSaleDetail(a); }}
-                              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSaleDeleteArm(false); setSaleDetail(a); } }}
-                              title={lang === "nl" ? "Openen: bon, factuur of verwijderen" : lang === "es" ? "Abrir: recibo, factura o eliminar" : "Open: receipt, invoice or delete"}
-                              style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "6px 0", borderBottom: `1px solid ${c.border}`, fontSize: 11, cursor: "pointer" }}>
-                              <span style={{ color: c.textMuted, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{fmtTime(a.time)}</span>
-                              <span style={{ flex: 1, minWidth: 0, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{what}</span>
-                              <span style={{ color: c.textMuted, flexShrink: 0, fontSize: 10 }}>{[a.staff_name ? String(a.staff_name).split(",")[0].trim() : "", payLabel(a.payment_method)].filter(Boolean).join(" · ")}</span>
-                              <span style={{ color: accent, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, amt)}</span>
-                            </div>
-                          );
-                        })}
-                        {/* Saloncomputer op slot: geen verkooprapporten voor het team. */}
-                        {!pcLocked && <>
-                        {/* Vier gelijke rapportknoppen onder één kopje: op desktop
-                            vier op een rij, op de telefoon 2×2 (Faisal 16-09:
-                            "symmetrisch" — de wrap gaf 3+1). Volle naam in de tooltip. */}
-                        {/* Kopje + schakelaar PDF/Excel (22-09-2026): de vier
-                            periodeknoppen eronder maken het gekozen formaat, rond
-                            de dag die hierboven getoond wordt (net als het Kasboek):
-                            Dag = die dag, Maand = die maand, enz. Altijd vandaag
-                            maakte een septemberrapport in oktober onmogelijk. */}
-                        <div data-kassa-reports-label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 12, marginBottom: 6 }}>
-                          <span style={{ fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Verkooprapport" : lang === "es" ? "Informe de ventas" : "Sales report"}</span>
-                          <div data-kassa-report-format role="group" aria-label={lang === "nl" ? "Bestandsformaat" : lang === "es" ? "Formato de archivo" : "File format"} style={{ display: "inline-flex", border: `1px solid ${c.inputBorder}`, borderRadius: 8, padding: 2, gap: 2 }}>
-                            {[["pdf", "PDF"], ["xlsx", "Excel"]].map(([k, l]) => (
-                              <button key={k} type="button" onClick={() => setProductReportFormat(k)} aria-pressed={productReportFormat === k}
-                                style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", background: productReportFormat === k ? accent : "transparent", color: productReportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, transition: "all 0.15s" }}>{l}</button>
-                            ))}
-                          </div>
-                        </div>
-                        <div data-kassa-reports style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: 6 }}>
-                          {[
-                            ["day", lang === "nl" ? "Dag" : lang === "es" ? "Día" : "Day", lang === "nl" ? `Dagrapport (${productReportFmtName})` : lang === "es" ? `Informe diario (${productReportFmtName})` : `Daily report (${productReportFmtName})`],
-                            ["month", lang === "nl" ? "Maand" : lang === "es" ? "Mes" : "Month", lang === "nl" ? `Maandrapport (${productReportFmtName})` : lang === "es" ? `Informe mensual (${productReportFmtName})` : `Monthly report (${productReportFmtName})`],
-                            ["quarter", lang === "nl" ? "Kwartaal" : lang === "es" ? "Trimestre" : "Quarter", lang === "nl" ? `Kwartaalrapport (${productReportFmtName})` : lang === "es" ? `Informe trimestral (${productReportFmtName})` : `Quarterly report (${productReportFmtName})`],
-                            ["year", lang === "nl" ? "Jaar" : lang === "es" ? "Año" : "Year", lang === "nl" ? `Jaarrapport (${productReportFmtName})` : lang === "es" ? `Informe anual (${productReportFmtName})` : `Yearly report (${productReportFmtName})`],
-                          ].map(([scope, label, full]) => (
-                            <button key={scope} className="btn-ghost" title={full} aria-label={full} style={{ padding: isMobile ? "8px 4px" : "8px 6px", fontSize: isMobile ? 9.5 : 10, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, overflow: "hidden", opacity: productReportBusy ? 0.5 : 1 }} disabled={productReportBusy} onClick={() => downloadProductReport(scope, productReportFormat, day)}>
-                              <NavIcon name="download" size={11} color="currentColor" />{label}
-                            </button>
-                          ))}
-                        </div>
-                        </>}
-                        {/* Kasboek (22-09-2026): beginsaldo, kas in / kas uit,
-                            telling — volgt de dagkeuze hierboven. Op een
-                            saloncomputer op slot blijft het kasboek (wie afsluit
-                            telt de la), maar zonder export. */}
-                        <Kasboek supabase={supabase} ownerId={salonData.owner_id} day={day} isToday={isToday} dayLabel={dayLabel} cashRows={cashRows}
-                          lang={lang} c={c} accent={accent} cur={cur} toast={toast} showConfirm={showConfirm}
-                          onExport={pcLocked ? null : (scope, format) => exportCashbook(scope, format, day)} />
-                      </div>
-                    );
-                  })()}
-                </div>
-                {/* Rechts: mandje + afrekenen */}
-                <div className="vl-card" style={{ padding: 16, position: isMobile ? "static" : "sticky", top: 16 }}>
-                  <SL>{lang === "nl" ? "Afrekenen" : lang === "es" ? "Cobrar" : "Checkout"}</SL>
-                  {(() => {
-                    // Net afgerekend? Dan wordt dit vak de bevestiging: bedrag,
-                    // betaalstatus, de regels en een bon voor de klant. Een toast
-                    // alleen is te weinig om op af te gaan achter de balie.
-                    if (lastSale) {
-                      const sale = (salonData.appointments || []).find(a => a.id === lastSale.id) || lastSale;
-                      const lines = Array.isArray(sale.products) ? sale.products : [];
-                      const payTxt = sale.payment_method === "cash" ? (lang === "nl" ? "Contant" : lang === "es" ? "Efectivo" : "Cash")
-                        : sale.payment_method === "online" ? (lang === "nl" ? "Betaalverzoek" : lang === "es" ? "Solicitud de pago" : "Payment request")
-                        : sale.payment_method === "account" ? (lang === "nl" ? "Op rekening" : lang === "es" ? "A cuenta" : "On account")
-                        : (lang === "nl" ? "Pin" : lang === "es" ? "Tarjeta" : "Card");
-                      return (
-                        <div>
-                          <div style={{ textAlign: "center", padding: "4px 0 12px" }}>
-                            <div style={{ width: 40, height: 40, borderRadius: "50%", background: `${c.success}1a`, border: `1px solid ${c.success}55`, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}>
-                              <NavIcon name="check" size={17} color={c.success} />
-                            </div>
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, color: accent, lineHeight: 1.1 }}>{fmtAmt(cur, (parseFloat(sale.service_price) || 0))}</div>
-                            <div style={{ fontSize: 11, color: sale.paid_at ? c.success : c.warning, marginTop: 3 }}>
-                              {sale.paid_at
-                                ? `${lang === "nl" ? "Betaald" : lang === "es" ? "Pagado" : "Paid"} · ${payTxt} · ${fmtTime(sale.time)}`
-                                : `${lang === "nl" ? "Nog niet betaald" : lang === "es" ? "Pendiente de pago" : "Not paid yet"} · ${payTxt}`}
-                            </div>
-                            {sale.invoice_sent && sale.client_email && (
-                              <div style={{ fontSize: 10, color: c.textMuted, marginTop: 3 }}>{lang === "nl" ? "Factuur gemaild naar" : lang === "es" ? "Factura enviada a" : "Invoice emailed to"} {sale.client_email}</div>
-                            )}
-                            {/* Contant met ingetypt bedrag: het wisselgeld is
-                                op dit moment het enige dat de kassier wil weten. */}
-                            {sale.payment_method === "cash" && sale.cash_received != null && (() => {
-                              const ontvangen = parseFloat(sale.cash_received) || 0;
-                              const terug = Math.max(0, Math.round((ontvangen - (parseFloat(sale.service_price) || 0)) * 100) / 100);
-                              return (
-                                <div data-kassa-change-done style={{ marginTop: 10, padding: "10px 12px", borderRadius: 12, background: `${c.success}12`, border: `1px solid ${c.success}44` }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textSub }}>
-                                    <span>{lang === "nl" ? "Ontvangen (kassa in)" : lang === "es" ? "Recibido" : "Cash received"}</span>
-                                    <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ontvangen)}</span>
-                                  </div>
-                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
-                                    <span style={{ fontSize: 11, fontWeight: 600, color: c.text }}>{lang === "nl" ? "Wisselgeld (kassa uit)" : lang === "es" ? "Cambio a devolver" : "Change to give back"}</span>
-                                    <span data-kassa-change-done-amount style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, terug)}</span>
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </div>
-                          <div style={{ borderTop: `1px solid ${c.border}`, paddingTop: 9 }}>
-                            {lines.map((it, i) => (
-                              <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, padding: "3px 0", color: (parseFloat(it.price) || 0) < 0 ? c.success : c.textSub }}>
-                                <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(parseInt(it.qty) || 1) > 1 ? `${it.qty}× ` : ""}{it.name}</span>
-                                <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ((parseFloat(it.price) || 0) * (parseInt(it.qty) || 1)))}</span>
-                              </div>
-                            ))}
-                          </div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 14 }}>
-                            {/* Printen staat vooraan: dat is wat de klant aan de
-                                balie meekrijgt. De PDF is voor mailen/bewaren. */}
-                            <div style={{ display: "flex", gap: 7 }}>
-                              <button className="btn-ghost" style={{ flex: 2, padding: "11px 12px", fontSize: 11, color: accent, borderColor: `${accent}55`, opacity: receiptBusy ? 0.5 : 1 }} disabled={receiptBusy} onClick={() => downloadReceipt(sale, "print")}>
-                                <NavIcon name="printer" size={13} color="currentColor" /> {lang === "nl" ? "Bon printen" : lang === "es" ? "Imprimir recibo" : "Print receipt"}
-                              </button>
-                              <button className="btn-ghost" style={{ flex: 1, padding: "11px 12px", fontSize: 11, opacity: receiptBusy ? 0.5 : 1 }} disabled={receiptBusy} onClick={() => downloadReceipt(sale, "save")} title={lang === "nl" ? "Bon downloaden als PDF" : lang === "es" ? "Descargar el recibo en PDF" : "Download receipt as PDF"}>
-                                <NavIcon name="download" size={12} color="currentColor" /> PDF
-                              </button>
-                            </div>
-                            <button className="btn-ghost" style={{ padding: "11px 14px", fontSize: 11 }} onClick={() => { setSaleDeleteArm(false); setSaleDetail(sale); }}>
-                              <NavIcon name="note" size={12} color="currentColor" /> {lang === "nl" ? "Details, factuur of corrigeren" : lang === "es" ? "Detalles, factura o corregir" : "Details, invoice or fix"}
-                            </button>
-                            <button className="btn-primary" style={{ padding: "12px 14px", fontSize: 12 }} onClick={() => setLastSale(null)}>
-                              {lang === "nl" ? "Volgende klant" : lang === "es" ? "Siguiente cliente" : "Next customer"}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    }
-                    const sel = Object.entries(productSaleSel).filter(([, q]) => q > 0);
-                    const voucherAmt = parseFloat(kassaVoucher) || 0;
-                    const items = sel.map(([pid, qty]) => { const p = (salonData.products || []).find(x => x.id === pid); return p ? { p, qty } : null; }).filter(Boolean);
-                    const gross = items.reduce((s, it) => s + (parseFloat(it.p.price) || 0) * it.qty, 0) + voucherAmt;
-                    // Kortingpreview: zelfde regels als completeWalkinSaleInner —
-                    // alleen over het productdeel, % afgerond op centen, gemaximeerd.
-                    const prodSub = gross - voucherAmt;
-                    const rawK = parseFloat(kassaDiscount) || 0;
-                    const discountPreview = +Math.min(Math.max(0, kassaDiscountPct ? Math.round(prodSub * rawK) / 100 : rawK), prodSub).toFixed(2);
-                    // Een ingewisselde kadobon betaalt hooguit het hele (gekorte) mandje.
-                    const redeemPreview = redeemVoucher ? Math.min(redeemVoucher.remaining, gross - discountPreview) : 0;
-                    const tot = +(gross - discountPreview - redeemPreview).toFixed(2);
-                    return (<>
-                      {items.length === 0 && voucherAmt <= 0 && (
-                        <div style={{ fontSize: 11, color: c.textMuted, padding: "10px 0" }}>{lang === "nl" ? "Tik producten aan of scan ze — ze verschijnen hier." : lang === "es" ? "Toca o escanea productos — aparecen aquí." : "Tap or scan products — they show up here."}</div>
-                      )}
-                      {items.map(({ p, qty }) => (
-                        <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: `1px solid ${c.border}` }}>
-                          <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prodName(p)}</div>
-                          <button type="button" onClick={() => setProductSaleSel(s => ({ ...s, [p.id]: Math.max(0, qty - 1) }))} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>−</button>
-                          <span style={{ minWidth: 14, textAlign: "center", fontSize: 12, fontWeight: 600 }}>{qty}</span>
-                          <button type="button" onClick={() => setProductSaleSel(s => ({ ...s, [p.id]: Math.min(20, qty + 1) }))} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>+</button>
-                          <span style={{ width: 58, textAlign: "right", fontSize: 12, color: accent, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ((parseFloat(p.price) || 0) * qty))}</span>
-                        </div>
+                  {activeProducts.length > 0 && !searching && (
+                    <div data-kassa-filter role="group" style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
+                      {[
+                        ...(hasTop ? [["top", L("Vaak verkocht", "Best sellers", "Más vendidos")]] : []),
+                        ["all", L("Alles", "All", "Todo")],
+                        ...(lowN > 0 ? [["low", `${L("Bijna op", "Running low", "Casi agotado")} · ${lowN}`]] : []),
+                      ].map(([k, label]) => (
+                        <button key={k} type="button" aria-pressed={filter === k} onClick={() => { setKassaFilter(k); setKassaShown(KASSA_FOLD); }} style={chip(filter === k)}>{label}</button>
                       ))}
-                      {voucherAmt > 0 && (
-                        <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: `1px solid ${c.border}`, fontSize: 12 }}>
-                          <span><NavIcon name="gift" size={14} color="currentColor" /> {lang === "nl" ? "Kadobon" : lang === "es" ? "Tarjeta regalo" : "Gift card"}</span>
-                          <span style={{ color: accent }}>{fmtAmt(cur, voucherAmt)}</span>
-                        </div>
-                      )}
-                      {/* Kadobon INWISSELEN. Het saldo gaat hier al van het
-                          totaal af; pas bij Afrekenen wordt het echt afgeboekt,
-                          zodat een afgebroken verkoop geen saldo opsnoept. */}
-                      {(items.length > 0 || voucherAmt > 0) && (
-                        <div style={{ marginTop: 10 }}>
-                          {redeemVoucher ? (
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, background: `${c.success}0f`, border: `1px solid ${c.success}44` }}>
-                              <NavIcon name="gift" size={13} color={c.success} />
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontSize: 11, fontWeight: 600, color: c.text }}>{redeemVoucher.code}</div>
-                                <div style={{ fontSize: 9.5, color: c.textMuted }}>
-                                  {lang === "nl" ? "saldo" : lang === "es" ? "saldo" : "balance"} {fmtAmt(cur, redeemVoucher.remaining)}
-                                  {redeemPreview < redeemVoucher.remaining ? ` · ${lang === "nl" ? "blijft over" : lang === "es" ? "queda" : "left over"} ${fmtAmt(cur, (redeemVoucher.remaining - redeemPreview))}` : ""}
-                                </div>
-                              </div>
-                              <span style={{ fontSize: 12, color: c.success, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{"−"}{fmtAmt(cur, redeemPreview)}</span>
-                              <button type="button" aria-label={lang === "nl" ? "Kadobon loskoppelen" : lang === "es" ? "Quitar la tarjeta regalo" : "Remove gift card"} onClick={() => setRedeemVoucher(null)} style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}>{"×"}</button>
-                            </div>
-                          ) : (
-                            <div style={{ display: "flex", gap: 6 }}>
-                              <input className="input-field" value={redeemCode}
-                                onChange={e => setRedeemCode(e.target.value.toUpperCase())}
-                                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); lookupVoucher(redeemCode); } }}
-                                placeholder={lang === "nl" ? "Kadobon inwisselen (code)" : lang === "es" ? "Canjear tarjeta (código)" : "Redeem gift card (code)"}
-                                style={{ flex: 1, fontSize: 11 }} />
-                              <button type="button" className="btn-ghost" disabled={!redeemCode.trim() || redeemBusy} onClick={() => lookupVoucher(redeemCode)}
-                                style={{ padding: "0 12px", fontSize: 10, flexShrink: 0, opacity: (!redeemCode.trim() || redeemBusy) ? 0.45 : 1 }}>
-                                {lang === "nl" ? "Toepassen" : lang === "es" ? "Aplicar" : "Apply"}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      {/* Kassakorting — zelfde €/%-schakelaar als bij Bewerk afspraak. */}
-                      {items.length > 0 && (
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
-                          <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, flex: 1 }}>{lang === "nl" ? "Korting" : lang === "es" ? "Descuento" : "Discount"}</span>
-                          {[[false, cur], [true, "%"]].map(([pct, sym]) => (
-                            <span key={sym} onClick={() => setKassaDiscountPct(pct)}
-                              style={{ padding: "2px 9px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 700,
-                                background: kassaDiscountPct === pct ? `${accent}18` : "transparent",
-                                border: `1px solid ${kassaDiscountPct === pct ? accent : c.inputBorder}`,
-                                color: kassaDiscountPct === pct ? accent : c.textMuted }}>{sym}</span>
-                          ))}
-                          {/* Inline padding wint van de mobiele .input-field-regel
-                              (14px padding maakte dit veldje onnodig log); de
-                              16px-font blijft — dat is de iOS-zoomrem. */}
-                          <input className="input-field" type="number" min="0" step="0.01" max={kassaDiscountPct ? 100 : undefined} value={kassaDiscount} onChange={e => setKassaDiscount(e.target.value)} placeholder="0" style={{ width: 74, fontSize: 12, padding: "7px 10px", borderRadius: 10, textAlign: "right" }} />
-                        </div>
-                      )}
-                      {(redeemPreview > 0 || discountPreview > 0) && (
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textMuted, marginTop: 12 }}>
-                          <span>{lang === "nl" ? "Subtotaal" : "Subtotal"}</span>
-                          <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, gross)}</span>
-                        </div>
-                      )}
-                      {discountPreview > 0 && (
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textMuted, marginTop: 2 }}>
-                          <span>{lang === "nl" ? "Korting" : lang === "es" ? "Descuento" : "Discount"}{kassaDiscountPct && rawK > 0 ? ` (${rawK}%)` : ""}</span>
-                          <span style={{ fontVariantNumeric: "tabular-nums" }}>−{fmtAmt(cur, discountPreview)}</span>
-                        </div>
-                      )}
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: (redeemPreview > 0 || discountPreview > 0) ? "2px 0 12px" : "12px 0" }}>
-                        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{redeemPreview > 0 ? (lang === "nl" ? "Nog te betalen" : lang === "es" ? "A pagar" : "Left to pay") : (lang === "nl" ? "Totaal" : "Total")}</span>
-                        <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: accent }}>{fmtAmt(cur, tot)}</span>
+                    </div>
+                  )}
+                  <div data-kassa-grid className={kassaShown > KASSA_FOLD ? "vl-scroll" : undefined} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 130 : 110}px, 1fr))`, gap: 8, ...(kassaShown > KASSA_FOLD ? { maxHeight: isMobile ? "58vh" : 440, overflowY: "auto", paddingRight: 6, alignContent: "start" } : {}) }}>
+                    {!searching && (
+                      <button type="button" data-kassa-gift-tile aria-expanded={kassaGiftOpen} onClick={() => setKassaGiftOpen(o => !o)}
+                        style={{ ...tileBase, background: voucherAmt > 0 || kassaGiftOpen ? `${accent}10` : "transparent", border: `1.5px dashed ${voucherAmt > 0 || kassaGiftOpen ? accent : c.inputBorder}` }}>
+                        {voucherAmt > 0 && <div style={{ position: "absolute", top: 6, right: 6, minWidth: 20, height: 20, borderRadius: 10, background: accent, color: c.btnOnDark, fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px" }}>1</div>}
+                        <div style={{ width: 44, height: 44, borderRadius: 10, background: `${accent}14`, color: accent, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 6 }}><NavIcon name="gift" size={18} color="currentColor" /></div>
+                        <div style={{ fontSize: 11, fontWeight: 500, lineHeight: 1.3 }}>{L("Kadobon", "Gift card", "Tarjeta regalo")}</div>
+                        <div style={{ fontSize: 11, color: accent, marginTop: 3 }}>{voucherAmt > 0 ? fmtAmt(cur, voucherAmt) : L("kies bedrag", "pick amount", "elige importe")}</div>
+                      </button>
+                    )}
+                    {shown.map(p => {
+                      const qty = productSaleSel[p.id] || 0;
+                      const out = p.stock === 0;
+                      return (
+                        <button type="button" key={p.id} data-kassa-tile onClick={() => addProduct(p)}
+                          style={{ ...tileBase, opacity: out && !qty ? 0.55 : 1, background: qty > 0 ? `${accent}10` : c.bg, border: `1.5px solid ${qty > 0 ? accent : c.border}` }}>
+                          {qty > 0 && <div style={{ position: "absolute", top: 6, right: 6, minWidth: 20, height: 20, borderRadius: 10, background: accent, color: c.btnOnDark, fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px" }}>{qty}</div>}
+                          {p.photo_url
+                            ? <img src={p.photo_url} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover", marginBottom: 6 }} />
+                            : <div style={{ width: 44, height: 44, borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 6 }}><NavIcon name="bag" size={18} color={c.textMuted} /></div>}
+                          <div style={{ fontSize: 11, fontWeight: 500, color: c.text, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{prodName(p)}</div>
+                          <div style={{ fontSize: 11, color: accent, marginTop: 3 }}>{fmtAmt(cur, parseFloat(p.price))}</div>
+                          {p.stock != null && (out || lowOf(p)) && <div style={{ fontSize: 9, color: out ? c.danger : c.warning, marginTop: 2 }}>{out ? L("uitverkocht", "sold out", "agotado") : L(`nog ${p.stock}`, `${p.stock} left`, `quedan ${p.stock}`)}</div>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {activeProducts.length === 0 && (
+                    <div style={{ fontSize: 12, color: c.textMuted, textAlign: "center", padding: "14px 0 4px" }}>
+                      {L("Nog geen producten. Voeg ze toe bij Instellingen > Diensten.", "No products yet. Add them in Settings > Services.", "Aún no hay productos. Añádelos en Ajustes > Servicios.")}
+                    </div>
+                  )}
+                  {activeProducts.length > 0 && !searching && filter === "low" && list.length === 0 && (
+                    <div style={{ fontSize: 12, color: c.textMuted, textAlign: "center", padding: "14px 0 4px" }}>{L("Niets bijna op.", "Nothing running low.", "Nada casi agotado.")}</div>
+                  )}
+                  {renderKassaMore(list, shown)}
+                  {/* Kadobon verkopen: bedrag kiezen; komt als regel in het mandje. */}
+                  {kassaGiftOpen && !searching && (
+                    <div data-kassa-gift-pick style={{ marginTop: 12, padding: "12px 14px", borderRadius: 12, background: c.inputBg, border: `1px solid ${c.inputBorder}` }}>
+                      <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 8 }}>{L("Kadobon verkopen", "Sell a gift card", "Vender tarjeta regalo")}</div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {[25, 50, 75, 100].map(v => (
+                          <button key={v} type="button" onClick={() => { if (lastSale) setLastSale(null); setKassaVoucher(String(v)); }} aria-pressed={voucherAmt === v} style={chip(voucherAmt === v)}>{fmtAmt(cur, v).replace(/[.,]00$/, "")}</button>
+                        ))}
+                        <input className="input-field" type="number" min="0" inputMode="decimal" value={kassaVoucher} onChange={e => { if (lastSale) setLastSale(null); setKassaVoucher(e.target.value); }} placeholder={L("eigen bedrag", "own amount", "otro importe")} style={{ width: 120, fontSize: 12, padding: "7px 10px" }} />
                       </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {/* Klantkiezer (klantenrekening, 25-09-2026): typen zoekt in
-                            de bestaande klanten; kiezen vult naam én e-mail. Vrij
-                            typen blijft kunnen voor een losse klant. */}
-                        <div style={{ position: "relative" }}>
-                          <input className="input-field" data-kassa-client autoComplete="off" placeholder={lang === "nl" ? "Naam klant (optioneel)" : lang === "es" ? "Nombre (opcional)" : "Client name (optional)"} value={walkinName}
-                            onChange={e => { setWalkinName(e.target.value); setKassaClientOpen(true); }} onFocus={() => setKassaClientOpen(true)} onBlur={() => setTimeout(() => setKassaClientOpen(false), 150)} style={{ fontSize: 12, width: "100%" }} />
-                          {kassaClientOpen && walkinName.trim().length >= 1 && (() => {
-                            const q = walkinName.trim().toLowerCase();
-                            const hits = (kassaClients || []).filter(k => k.name.toLowerCase().includes(q) || k.email.includes(q) || (k.contactName || "").toLowerCase().includes(q)).slice(0, 8);
-                            if (!hits.length) return null;
-                            // selectBg is dekkend (bgCard is 3% doorschijnend en liet de
-                            // velden eronder doorschemeren — Faisal 25-09).
+                      <div style={{ fontSize: 10, color: c.textMuted, marginTop: 8 }}>{L("Krijgt automatisch een unieke code (op de factuur).", "Gets a unique code automatically (on the invoice).", "Recibe un código único automáticamente (en la factura).")}</div>
+                    </div>
+                  )}
+                </div>
+              );
+            })();
+
+            // ── Tab Verkopen: het mandje ──
+            const cartCard = (
+              <div ref={setKassaCartEl} data-kassa-cart className="vl-card" style={{ padding: 16, position: isMobile ? "static" : "sticky", top: 16, scrollMarginTop: 12 }}>
+                <SL>{L("Afrekenen", "Checkout", "Cobrar")}</SL>
+                {(() => {
+                  // Net afgerekend? Dan wordt dit vak de bevestiging: bedrag,
+                  // betaalstatus, de regels en een bon voor de klant.
+                  if (lastSale) {
+                    const sale = (salonData.appointments || []).find(a => a.id === lastSale.id) || lastSale;
+                    const lines = Array.isArray(sale.products) ? sale.products : [];
+                    const payTxt = sale.payment_method === "cash" ? L("Contant", "Cash", "Efectivo")
+                      : sale.payment_method === "online" ? L("Betaalverzoek", "Payment request", "Solicitud de pago")
+                      : sale.payment_method === "account" ? L("Op rekening", "On account", "A cuenta")
+                      : L("Pin", "Card", "Tarjeta");
+                    return (
+                      <div>
+                        <div style={{ textAlign: "center", padding: "4px 0 12px" }}>
+                          <div style={{ width: 40, height: 40, borderRadius: "50%", background: `${c.success}1a`, border: `1px solid ${c.success}55`, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}>
+                            <NavIcon name="check" size={17} color={c.success} />
+                          </div>
+                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, color: accent, lineHeight: 1.1 }}>{fmtAmt(cur, (parseFloat(sale.service_price) || 0))}</div>
+                          <div style={{ fontSize: 11, color: sale.paid_at ? c.success : c.warning, marginTop: 3 }}>
+                            {sale.paid_at ? `${L("Betaald", "Paid", "Pagado")} · ${payTxt} · ${fmtTime(sale.time)}` : `${L("Nog niet betaald", "Not paid yet", "Pendiente de pago")} · ${payTxt}`}
+                          </div>
+                          {sale.invoice_sent && sale.client_email && (
+                            <div style={{ fontSize: 10, color: c.textMuted, marginTop: 3 }}>{L("Factuur gemaild naar", "Invoice emailed to", "Factura enviada a")} {sale.client_email}</div>
+                          )}
+                          {sale.payment_method === "cash" && sale.cash_received != null && (() => {
+                            const ontvangen = parseFloat(sale.cash_received) || 0;
+                            const terug = Math.max(0, Math.round((ontvangen - (parseFloat(sale.service_price) || 0)) * 100) / 100);
                             return (
-                              <div data-kassa-client-list style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 20, marginTop: 4, background: c.selectBg, border: `1px solid ${c.border}`, borderRadius: 10, boxShadow: "0 12px 28px -12px rgba(0,0,0,0.45)", overflow: "hidden" }}>
-                                {hits.map(k => (
-                                  <button key={k.key} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setWalkinName(k.name); setWalkinEmail(k.email || ""); setKassaClientOpen(false); }}
-                                    style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 10px", background: "transparent", border: "none", borderBottom: `1px solid ${c.border}`, cursor: "pointer", color: c.text, fontSize: 12, fontFamily: "inherit" }}>
-                                    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                      {k.name}{k.contactName ? <span style={{ color: c.textMuted }}> · {k.contactName}</span> : null}
-                                      <span style={{ display: "block", fontSize: 10, color: c.textMuted }}>{k.email || (lang === "nl" ? "geen e-mail" : lang === "es" ? "sin correo" : "no email")}</span>
-                                    </span>
-                                    {k.isBusiness && <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 6, background: `${accent}18`, color: accent, border: `1px solid ${accent}33`, letterSpacing: "0.06em", textTransform: "uppercase", flexShrink: 0 }}>{lang === "nl" ? "Zakelijk" : lang === "es" ? "Empresa" : "Business"}</span>}
-                                  </button>
-                                ))}
+                              <div data-kassa-change-done style={{ marginTop: 10, padding: "10px 12px", borderRadius: 12, background: `${c.success}12`, border: `1px solid ${c.success}44` }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textSub }}>
+                                  <span>{L("Ontvangen (kassa in)", "Cash received", "Recibido")}</span>
+                                  <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ontvangen)}</span>
+                                </div>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
+                                  <span style={{ fontSize: 11, fontWeight: 600, color: c.text }}>{L("Wisselgeld (kassa uit)", "Change to give back", "Cambio a devolver")}</span>
+                                  <span data-kassa-change-done-amount style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, terug)}</span>
+                                </div>
                               </div>
                             );
                           })()}
                         </div>
-                        <input className="input-field" type="email" placeholder={lang === "nl" ? "E-mail (optioneel — factuur gaat direct mee)" : lang === "es" ? "Correo (opcional)" : "Email (optional — invoice sent instantly)"} value={walkinEmail} onChange={e => setWalkinEmail(e.target.value)} style={{ fontSize: 12 }} />
-                        <EmailTypoHint value={walkinEmail} onFix={v => setWalkinEmail(v)} lang={lang} c={c} accent={accent} style={{ margin: "-2px 0 0" }} />
-                        {(salonData.staff || []).length > 0 && (
-                          <select className="input-field" value={walkinStaff} onChange={e => setWalkinStaff(e.target.value)} style={{ fontSize: 12, color: walkinStaff ? c.text : c.textMuted }}>
-                            <option value="">{lang === "nl" ? "Verkocht door (optioneel)" : lang === "es" ? "Vendido por (opcional)" : "Sold by (optional)"}</option>
-                            {(salonData.staff || []).filter(s => s.active !== false || s.id === walkinStaff).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                          </select>
-                        )}
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {[["pin", lang === "nl" ? "Pin" : lang === "es" ? "Tarjeta" : "Card"], ["cash", lang === "nl" ? "Contant" : lang === "es" ? "Efectivo" : "Cash"], ["request", lang === "nl" ? "Betaalverzoek" : lang === "es" ? "Sol. de pago" : "Pay request"], ["account", lang === "nl" ? "Op rekening" : lang === "es" ? "A cuenta" : "On account"]].map(([val, label]) => (
-                            <button key={val} type="button" data-kassa-pay={val} onClick={() => { setWalkinPay(val); if (val !== "cash") setKassaCashIn(""); }}
-                              style={{ flex: 1, padding: "9px 6px", borderRadius: 10, fontSize: 10, fontWeight: 600, cursor: "pointer", border: `1.5px solid ${walkinPay === val ? accent : c.inputBorder}`, background: walkinPay === val ? `${accent}14` : "transparent", color: walkinPay === val ? accent : c.textSub }}>
-                              {label}
-                            </button>
+                        <div style={{ borderTop: `1px solid ${c.border}`, paddingTop: 9 }}>
+                          {lines.map((it, i) => (
+                            <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, padding: "3px 0", color: (parseFloat(it.price) || 0) < 0 ? c.success : c.textSub }}>
+                              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(parseInt(it.qty) || 1) > 1 ? `${it.qty}× ` : ""}{it.name}</span>
+                              <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ((parseFloat(it.price) || 0) * (parseInt(it.qty) || 1)))}</span>
+                            </div>
                           ))}
                         </div>
-                        {walkinPay === "request" && !walkinEmail.trim() && (
-                          <div style={{ fontSize: 10, color: c.warning }}>{lang === "nl" ? "Vul een e-mailadres in — het betaalverzoek gaat via de factuur-mail." : lang === "es" ? "Introduce un correo electrónico — la solicitud de pago viaja en el correo de la factura." : "Add an email — the payment request travels in the invoice email."}</div>
-                        )}
-                        {/* Op rekening (klantenrekening, 25-09-2026): de klant betaalt
-                            later; de post blijft open op naam van de klant. */}
-                        {walkinPay === "account" && !walkinEmail.trim() && (
-                          <div data-kassa-account-warn style={{ fontSize: 10, color: c.warning }}>{lang === "nl" ? "Kies een klant met e-mailadres — de post komt op naam van de klant te staan en de factuur gaat direct mee." : lang === "es" ? "Elige un cliente con correo — la partida queda a nombre del cliente y la factura sale al momento." : "Pick a client with an email address — the item is booked in the client's name and the invoice goes out right away."}</div>
-                        )}
-                        {walkinPay === "account" && (
-                          <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.45 }}>
-                            {lang === "nl" ? "Op rekening: de klant betaalt later. Tot die tijd staat de verkoop onder Facturen > Nog te ontvangen; daar registreer je ook deelbetalingen."
-                              : lang === "es" ? "A cuenta: el cliente paga después. Hasta entonces la venta está en Facturas > Por cobrar; allí registras también pagos parciales."
-                              : "On account: the client pays later. Until then the sale sits under Invoices > Still to receive, where you also record partial payments."}
+                        <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 14 }}>
+                          <div style={{ display: "flex", gap: 7 }}>
+                            <button className="btn-ghost" style={{ flex: 2, padding: "11px 12px", fontSize: 11, color: accent, borderColor: `${accent}55`, opacity: receiptBusy ? 0.5 : 1 }} disabled={receiptBusy} onClick={() => downloadReceipt(sale, "print")}>
+                              <NavIcon name="printer" size={13} color="currentColor" /> {L("Bon printen", "Print receipt", "Imprimir recibo")}
+                            </button>
+                            <button className="btn-ghost" style={{ flex: 1, padding: "11px 12px", fontSize: 11, opacity: receiptBusy ? 0.5 : 1 }} disabled={receiptBusy} onClick={() => downloadReceipt(sale, "save")} title={L("Bon downloaden als PDF", "Download receipt as PDF", "Descargar el recibo en PDF")}>
+                              <NavIcon name="download" size={12} color="currentColor" /> PDF
+                            </button>
                           </div>
-                        )}
-                        {/* Vellu verwerkt zelf geen kaartbetalingen: de klant
-                            pint op de eigen betaalautomaat van de salon en hier
-                            leg je alleen vast HOE er betaald is. Alleen het
-                            betaalverzoek loopt echt via Vellu (link in de mail). */}
-                        {walkinPay !== "request" && walkinPay !== "account" && (
-                          <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.45 }}>
-                            {walkinPay === "pin"
-                              ? (lang === "nl" ? "De klant pint op je eigen betaalautomaat; Vellu legt de betaalwijze vast voor je kasoverzicht."
-                                 : lang === "es" ? "El cliente paga en tu propio datáfono; Vellu solo registra el método de pago."
-                                 : "The client pays on your own card terminal; Vellu records the payment method for your cash-up.")
-                              : (lang === "nl" ? "Contant aangenomen — Vellu legt het vast voor je kasoverzicht."
-                                 : lang === "es" ? "Efectivo recibido — Vellu lo registra para tu caja."
-                                 : "Cash taken — Vellu records it for your cash-up.")}
-                          </div>
-                        )}
-                        {/* Contant: kassa in / kassa uit (22-09-2026). Wat geeft de
-                            klant, wat gaat er terug. Snelknoppen: gepast en de
-                            eerstvolgende ronde bedragen boven het totaal. Leeg
-                            laten = gepast betaald. */}
-                        {walkinPay === "cash" && tot > 0 && (() => {
-                          const ingevuld = kassaCashIn.trim() !== "";
-                          const ontvangen = ingevuld ? Math.round((parseFloat(kassaCashIn) || 0) * 100) / 100 : tot;
-                          const verschil = Math.round((ontvangen - tot) * 100) / 100;
-                          const teWeinig = ingevuld && verschil < 0;
-                          const coupures = cur === "$" ? [1, 5, 10, 20, 50, 100] : [5, 10, 20, 50, 100];
-                          const snel = [...new Set(coupures.map(n => Math.ceil(tot / n) * n).filter(v => v > tot + 0.004))].sort((a, b) => a - b).slice(0, 3);
-                          const knop = (label, val, actief) => (
-                            <button key={label} type="button" onClick={() => setKassaCashIn(val)}
-                              style={{ flex: "1 0 auto", padding: "7px 8px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "'Jost',sans-serif", border: `1px solid ${actief ? accent : c.inputBorder}`, background: actief ? `${accent}14` : "transparent", color: actief ? accent : c.textSub, whiteSpace: "nowrap" }}>{label}</button>
-                          );
-                          return (
-                            <div data-kassa-cash style={{ padding: "10px 12px", borderRadius: 12, background: c.inputBg, border: `1px solid ${c.inputBorder}` }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                                <span style={{ flex: 1, fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Contant ontvangen (kassa in)" : lang === "es" ? "Efectivo recibido" : "Cash received"}</span>
-                                <input data-kassa-cash-in className="input-field" type="number" inputMode="decimal" min="0" step="0.01" value={kassaCashIn} onChange={e => setKassaCashIn(e.target.value)} placeholder={tot.toFixed(2)}
-                                  style={{ width: 96, fontSize: 13, padding: "7px 10px", borderRadius: 10, textAlign: "right", borderColor: teWeinig ? c.danger : undefined }} />
-                              </div>
-                              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                                {knop(lang === "nl" ? "Gepast" : lang === "es" ? "Exacto" : "Exact", tot.toFixed(2), ingevuld && Math.abs(ontvangen - tot) < 0.005)}
-                                {snel.map(v => knop(fmtAmt(cur, v).slice(0, -3), String(v), ingevuld && Math.abs(ontvangen - v) < 0.005))}
-                              </div>
-                              <div data-kassa-change style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 10 }}>
-                                <span style={{ fontSize: 11, fontWeight: 600, color: teWeinig ? c.danger : c.text }}>
-                                  {teWeinig
-                                    ? (lang === "nl" ? "Nog te ontvangen" : lang === "es" ? "Falta por recibir" : "Still to receive")
-                                    : (lang === "nl" ? "Wisselgeld (kassa uit)" : lang === "es" ? "Cambio a devolver" : "Change to give back")}
-                                </span>
-                                <span data-kassa-change-amount style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: teWeinig ? c.danger : c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, Math.abs(verschil))}</span>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                        <button className="btn-primary" data-kassa-checkout style={{ width: "100%", padding: "13px 16px", fontSize: 12, opacity: kassaCheckoutBusy ? 0.6 : 1 }}
-                          disabled={(items.length === 0 && voucherAmt <= 0) || ((walkinPay === "request" || walkinPay === "account") && !walkinEmail.trim()) || !!processingApptId || kassaCheckoutBusy || (walkinPay === "cash" && kassaCashIn.trim() !== "" && (Math.round((parseFloat(kassaCashIn) || 0) * 100) / 100) + 0.005 < tot)}
-                          onClick={() => { setProductSaleFor(null); completeWalkinSale(); }}>
-                          {kassaCheckoutBusy
-                            ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Procesando…" : "Working…")
-                            : <>{walkinPay === "account" ? (lang === "nl" ? "Op rekening zetten" : lang === "es" ? "Poner a cuenta" : "Put on account") : (lang === "nl" ? "Afrekenen" : lang === "es" ? "Cobrar" : "Check out")}{tot > 0 ? ` · ${fmtAmt(cur, tot)}` : ""}</>}
-                        </button>
-                        {/* Een browser kan niet rechtstreeks met een printer koppelen;
-                            de brug is het printvenster. De eerste print vraagt éénmalig
-                            welke printer, daarna onthoudt de browser die keuze — met
-                            deze schakelaar aan is afrekenen dus meteen printen. */}
-                        <div onClick={toggleKassaAutoPrint} role="switch" aria-checked={kassaAutoPrint} tabIndex={0}
-                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleKassaAutoPrint(); } }}
-                          style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, cursor: "pointer", userSelect: "none" }}>
-                          <div style={{ width: 30, height: 17, borderRadius: 999, background: kassaAutoPrint ? accent : c.inputBorder, position: "relative", transition: "background 0.15s", flexShrink: 0 }}>
-                            <div style={{ position: "absolute", top: 2, left: kassaAutoPrint ? 15 : 2, width: 13, height: 13, borderRadius: "50%", background: "#fff", transition: "left 0.15s" }} />
-                          </div>
-                          <span style={{ fontSize: 10, color: kassaAutoPrint ? c.text : c.textMuted }}>
-                            {lang === "nl" ? "Bon automatisch printen na afrekenen" : lang === "es" ? "Imprimir el recibo automáticamente al cobrar" : "Print receipt automatically after checkout"}
-                          </span>
+                          <button className="btn-ghost" style={{ padding: "11px 14px", fontSize: 11 }} onClick={() => { setSaleDeleteArm(false); setSaleDetail(sale); }}>
+                            <NavIcon name="note" size={12} color="currentColor" /> {L("Details, factuur of corrigeren", "Details, invoice or fix", "Detalles, factura o corregir")}
+                          </button>
+                          <button className="btn-primary" style={{ padding: "12px 14px", fontSize: 12 }} onClick={() => setLastSale(null)}>
+                            {L("Volgende klant", "Next customer", "Siguiente cliente")}
+                          </button>
                         </div>
-                        {kassaAutoPrint && (
-                          <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.45, marginTop: 6 }}>
-                            {lang === "nl" ? "Kies bij de eerste print je bonprinter in het printvenster — je browser onthoudt die keuze daarna. Deze instelling geldt alleen op dit apparaat."
-                              : lang === "es" ? "En la primera impresión elige tu impresora de recibos en la ventana de impresión — el navegador la recordará. Este ajuste solo aplica a este dispositivo."
-                              : "On the first print, pick your receipt printer in the print dialog — your browser remembers it. This setting applies to this device only."}
-                            {/* Nul kliks kan een browser alleen via de kiosk-printing-
-                                opstartvlag van Chrome/Edge: dan slaat hij het print-
-                                venster over en gaat alles naar de standaardprinter.
-                                Dat is een instelling op de kassa-computer zelf, dus de
-                                uitleg hoort hier bij de apparaat-gebonden schakelaar. */}
-                            <div onClick={() => setKioskHelpOpen(o => !o)}
-                              style={{ color: accent, cursor: "pointer", marginTop: 5, userSelect: "none", display: "flex", alignItems: "center", gap: 4 }}>
-                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: kioskHelpOpen ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}><polyline points="9 18 15 12 9 6" /></svg>
-                              <span>{lang === "nl" ? (kioskHelpOpen ? "Bon direct uit de printer, zonder venster" : "Bon direct uit de printer, zonder venster?")
-                                : lang === "es" ? (kioskHelpOpen ? "Recibo directo a la impresora, sin ventana" : "¿Recibo directo a la impresora, sin ventana?")
-                                : (kioskHelpOpen ? "Receipt straight to the printer, no dialog" : "Receipt straight to the printer, no dialog?")}</span>
+                      </div>
+                    );
+                  }
+                  const needsEmail = walkinPay === "request" || walkinPay === "account";
+                  const showEmail = needsEmail || kassaEmailOpen || !!walkinEmail.trim();
+                  const showRedeem = kassaRedeemOpen || !!redeemVoucher;
+                  const showDisc = kassaDiscOpen || rawK > 0;
+                  return (<>
+                    {items.length === 0 && voucherAmt <= 0 && (
+                      <div style={{ fontSize: 11, color: c.textMuted, padding: "10px 0" }}>{L("Tik producten aan of scan ze — ze verschijnen hier.", "Tap or scan products — they show up here.", "Toca o escanea productos — aparecen aquí.")}</div>
+                    )}
+                    {items.map(({ p, qty }) => (
+                      <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: `1px solid ${c.border}` }}>
+                        <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prodName(p)}</div>
+                        <button type="button" aria-label={L("Eén minder", "One less", "Uno menos")} onClick={() => setProductSaleSel(s => ({ ...s, [p.id]: Math.max(0, qty - 1) }))} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>−</button>
+                        <span style={{ minWidth: 14, textAlign: "center", fontSize: 12, fontWeight: 600 }}>{qty}</span>
+                        <button type="button" aria-label={L("Eén meer", "One more", "Uno más")} onClick={() => setProductSaleSel(s => ({ ...s, [p.id]: Math.min(20, qty + 1) }))} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>+</button>
+                        <span style={{ width: 58, textAlign: "right", fontSize: 12, color: accent, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ((parseFloat(p.price) || 0) * qty))}</span>
+                      </div>
+                    ))}
+                    {voucherAmt > 0 && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: `1px solid ${c.border}`, fontSize: 12 }}>
+                        <span style={{ flex: 1, display: "inline-flex", alignItems: "center", gap: 6 }}><NavIcon name="gift" size={14} color="currentColor" /> {L("Kadobon", "Gift card", "Tarjeta regalo")}</span>
+                        <span style={{ color: accent, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, voucherAmt)}</span>
+                        <button type="button" aria-label={L("Kadobon weghalen", "Remove gift card", "Quitar tarjeta")} onClick={() => setKassaVoucher("")} style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "0 2px" }}>{"×"}</button>
+                      </div>
+                    )}
+                    {/* Inwisselen en korting: pas open als je ze nodig hebt. */}
+                    {(items.length > 0 || voucherAmt > 0) && (!showRedeem || (!showDisc && items.length > 0)) && (
+                      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 10 }}>
+                        {!showRedeem && <button type="button" style={linkBtn} onClick={() => setKassaRedeemOpen(true)}>{plusIco}{L("Kadobon inwisselen", "Redeem gift card", "Canjear tarjeta")}</button>}
+                        {!showDisc && items.length > 0 && <button type="button" style={linkBtn} onClick={() => setKassaDiscOpen(true)}>{plusIco}{L("Korting", "Discount", "Descuento")}</button>}
+                      </div>
+                    )}
+                    {(items.length > 0 || voucherAmt > 0) && showRedeem && (
+                      <div style={{ marginTop: 10 }}>
+                        {redeemVoucher ? (
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, background: `${c.success}0f`, border: `1px solid ${c.success}44` }}>
+                            <NavIcon name="gift" size={13} color={c.success} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 11, fontWeight: 600, color: c.text }}>{redeemVoucher.code}</div>
+                              <div style={{ fontSize: 9.5, color: c.textMuted }}>
+                                {L("saldo", "balance", "saldo")} {fmtAmt(cur, redeemVoucher.remaining)}
+                                {redeemPreview < redeemVoucher.remaining ? ` · ${L("blijft over", "left over", "queda")} ${fmtAmt(cur, (redeemVoucher.remaining - redeemPreview))}` : ""}
+                              </div>
                             </div>
-                            {kioskHelpOpen && (
-                              <ol style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 3 }}>
-                                <li>{lang === "nl" ? "Stel je bonprinter in als standaardprinter (Windows: Instellingen > Bluetooth en apparaten > Printers)."
-                                  : lang === "es" ? "Configura tu impresora de recibos como predeterminada (Windows: Configuración > Bluetooth y dispositivos > Impresoras)."
-                                  : "Set your receipt printer as the default printer (Windows: Settings > Bluetooth & devices > Printers)."}</li>
-                                <li>{lang === "nl" ? <>Maak een snelkoppeling van Chrome en zet in het veld Doel, ná de aanhalingstekens, een spatie en <span style={{ fontFamily: "monospace" }}>--kiosk-printing</span>.</>
-                                  : lang === "es" ? <>Crea un acceso directo de Chrome y añade en el campo Destino, tras las comillas, un espacio y <span style={{ fontFamily: "monospace" }}>--kiosk-printing</span>.</>
-                                  : <>Create a Chrome shortcut and add a space plus <span style={{ fontFamily: "monospace" }}>--kiosk-printing</span> after the quotes in the Target field.</>}</li>
-                                <li>{lang === "nl" ? "Open de kassa voortaan via die snelkoppeling: elke bon rolt er dan direct uit, zonder venster."
-                                  : lang === "es" ? "Abre la caja desde ese acceso directo: cada recibo saldrá directo de la impresora, sin ventana."
-                                  : "Open the till via that shortcut from then on: every receipt comes straight out, no dialog."}</li>
-                              </ol>
-                            )}
+                            <span style={{ fontSize: 12, color: c.success, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{"−"}{fmtAmt(cur, redeemPreview)}</span>
+                            <button type="button" aria-label={L("Kadobon loskoppelen", "Remove gift card", "Quitar la tarjeta regalo")} onClick={() => setRedeemVoucher(null)} style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}>{"×"}</button>
+                          </div>
+                        ) : (
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <input className="input-field" value={redeemCode} autoFocus
+                              onChange={e => setRedeemCode(e.target.value.toUpperCase())}
+                              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); lookupVoucher(redeemCode); } }}
+                              placeholder={L("Code van de kadobon", "Gift card code", "Código de la tarjeta")}
+                              style={{ flex: 1, fontSize: 11 }} />
+                            <button type="button" className="btn-ghost" disabled={!redeemCode.trim() || redeemBusy} onClick={() => lookupVoucher(redeemCode)}
+                              style={{ padding: "0 12px", fontSize: 10, flexShrink: 0, opacity: (!redeemCode.trim() || redeemBusy) ? 0.45 : 1 }}>
+                              {L("Toepassen", "Apply", "Aplicar")}
+                            </button>
                           </div>
                         )}
                       </div>
-                    </>);
-                  })()}
-                </div>
+                    )}
+                    {items.length > 0 && showDisc && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
+                        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, flex: 1 }}>{L("Korting", "Discount", "Descuento")}</span>
+                        {[[false, cur], [true, "%"]].map(([pct, sym]) => (
+                          <button type="button" key={sym} onClick={() => setKassaDiscountPct(pct)} aria-pressed={kassaDiscountPct === pct}
+                            style={{ padding: "2px 9px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 700, fontFamily: "inherit",
+                              background: kassaDiscountPct === pct ? `${accent}18` : "transparent",
+                              border: `1px solid ${kassaDiscountPct === pct ? accent : c.inputBorder}`,
+                              color: kassaDiscountPct === pct ? accent : c.textMuted }}>{sym}</button>
+                        ))}
+                        <input className="input-field" type="number" min="0" step="0.01" max={kassaDiscountPct ? 100 : undefined} value={kassaDiscount} onChange={e => setKassaDiscount(e.target.value)} placeholder="0" style={{ width: 74, fontSize: 12, padding: "7px 10px", borderRadius: 10, textAlign: "right" }} />
+                      </div>
+                    )}
+                    {(redeemPreview > 0 || discountPreview > 0) && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textMuted, marginTop: 12 }}>
+                        <span>{L("Subtotaal", "Subtotal", "Subtotal")}</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, gross)}</span>
+                      </div>
+                    )}
+                    {discountPreview > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textMuted, marginTop: 2 }}>
+                        <span>{L("Korting", "Discount", "Descuento")}{kassaDiscountPct && rawK > 0 ? ` (${rawK}%)` : ""}</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums" }}>−{fmtAmt(cur, discountPreview)}</span>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: (redeemPreview > 0 || discountPreview > 0) ? "2px 0 12px" : "12px 0" }}>
+                      <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{redeemPreview > 0 ? L("Nog te betalen", "Left to pay", "A pagar") : L("Totaal", "Total", "Total")}</span>
+                      <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: accent }}>{fmtAmt(cur, tot)}</span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {/* Klantkiezer: typen zoekt in de bestaande klanten; kiezen
+                          vult naam én e-mail. Vrij typen blijft kunnen. */}
+                      <div style={{ position: "relative" }}>
+                        <input className="input-field" data-kassa-client autoComplete="off" placeholder={L("Klant (optioneel)", "Client (optional)", "Cliente (opcional)")} value={walkinName}
+                          onChange={e => { setWalkinName(e.target.value); setKassaClientOpen(true); }} onFocus={() => setKassaClientOpen(true)} onBlur={() => setTimeout(() => setKassaClientOpen(false), 150)} style={{ fontSize: 12, width: "100%" }} />
+                        {kassaClientOpen && walkinName.trim().length >= 1 && (() => {
+                          const q = walkinName.trim().toLowerCase();
+                          const hits = (kassaClients || []).filter(k => k.name.toLowerCase().includes(q) || k.email.includes(q) || (k.contactName || "").toLowerCase().includes(q)).slice(0, 8);
+                          if (!hits.length) return null;
+                          return (
+                            <div data-kassa-client-list style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 20, marginTop: 4, background: c.selectBg, border: `1px solid ${c.border}`, borderRadius: 10, boxShadow: "0 12px 28px -12px rgba(0,0,0,0.45)", overflow: "hidden" }}>
+                              {hits.map(k => (
+                                <button key={k.key} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setWalkinName(k.name); setWalkinEmail(k.email || ""); setKassaClientOpen(false); }}
+                                  style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 10px", background: "transparent", border: "none", borderBottom: `1px solid ${c.border}`, cursor: "pointer", color: c.text, fontSize: 12, fontFamily: "inherit" }}>
+                                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {k.name}{k.contactName ? <span style={{ color: c.textMuted }}> · {k.contactName}</span> : null}
+                                    <span style={{ display: "block", fontSize: 10, color: c.textMuted }}>{k.email || L("geen e-mail", "no email", "sin correo")}</span>
+                                  </span>
+                                  {k.isBusiness && <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 6, background: `${accent}18`, color: accent, border: `1px solid ${accent}33`, letterSpacing: "0.06em", textTransform: "uppercase", flexShrink: 0 }}>{L("Zakelijk", "Business", "Empresa")}</span>}
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                      {showEmail ? (<>
+                        <input className="input-field" type="email" placeholder={L("E-mail — de factuur gaat direct mee", "Email — the invoice goes out right away", "Correo — la factura sale al momento")} value={walkinEmail} onChange={e => setWalkinEmail(e.target.value)} style={{ fontSize: 12 }} />
+                        <EmailTypoHint value={walkinEmail} onFix={v => setWalkinEmail(v)} lang={lang} c={c} accent={accent} style={{ margin: "-2px 0 0" }} />
+                      </>) : (
+                        <button type="button" style={{ ...linkBtn, alignSelf: "flex-start" }} onClick={() => setKassaEmailOpen(true)}>{plusIco}{L("Factuur mailen", "Email the invoice", "Enviar factura")}</button>
+                      )}
+                      {(salonData.staff || []).filter(s => s.active !== false).length > 0 && (
+                        <div data-kassa-staff style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ fontSize: 10, color: c.textMuted, marginRight: 2 }}>{L("Verkocht door", "Sold by", "Vendido por")}</span>
+                          {(salonData.staff || []).filter(s => s.active !== false || s.id === walkinStaff).map(s => (
+                            <button key={s.id} type="button" aria-pressed={walkinStaff === s.id} onClick={() => setWalkinStaff(v => (v === s.id ? "" : s.id))} style={chip(walkinStaff === s.id)}>{s.name}</button>
+                          ))}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {[["pin", L("Pin", "Card", "Tarjeta")], ["cash", L("Contant", "Cash", "Efectivo")], ["request", L("Betaalverzoek", "Pay request", "Sol. de pago")], ["account", L("Op rekening", "On account", "A cuenta")]].map(([val, label]) => (
+                          <button key={val} type="button" data-kassa-pay={val} aria-pressed={walkinPay === val} onClick={() => { setWalkinPay(val); if (val !== "cash") setKassaCashIn(""); }}
+                            style={{ flex: 1, padding: "9px 6px", borderRadius: 10, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${walkinPay === val ? accent : c.inputBorder}`, background: walkinPay === val ? `${accent}14` : "transparent", color: walkinPay === val ? accent : c.textSub }}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {walkinPay === "request" && !walkinEmail.trim() && (
+                        <div style={{ fontSize: 10, color: c.warning }}>{L("Vul een e-mailadres in — het betaalverzoek gaat via de factuur-mail.", "Add an email — the payment request travels in the invoice email.", "Introduce un correo electrónico — la solicitud de pago viaja en el correo de la factura.")}</div>
+                      )}
+                      {walkinPay === "account" && !walkinEmail.trim() && (
+                        <div data-kassa-account-warn style={{ fontSize: 10, color: c.warning }}>{L("Kies een klant met e-mailadres — de post komt op naam van de klant te staan en de factuur gaat direct mee.", "Pick a client with an email address — the item is booked in the client's name and the invoice goes out right away.", "Elige un cliente con correo — la partida queda a nombre del cliente y la factura sale al momento.")}</div>
+                      )}
+                      {walkinPay === "account" && (
+                        <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.45 }}>
+                          {L("Op rekening: de klant betaalt later. Tot die tijd staat de verkoop onder Facturen > Nog te ontvangen.", "On account: the client pays later. Until then the sale sits under Invoices > Still to receive.", "A cuenta: el cliente paga después. Hasta entonces la venta está en Facturas > Por cobrar.")}
+                        </div>
+                      )}
+                      {walkinPay === "pin" && (
+                        <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.45 }}>
+                          {L("De klant pint op je eigen betaalautomaat; Vellu legt de betaalwijze vast.", "The client pays on your own card terminal; Vellu records the payment method.", "El cliente paga en tu propio datáfono; Vellu solo registra el método de pago.")}
+                        </div>
+                      )}
+                      {/* Contant: wat geeft de klant, wat gaat er terug. Leeg = gepast. */}
+                      {walkinPay === "cash" && tot > 0 && (() => {
+                        const ingevuld = kassaCashIn.trim() !== "";
+                        const ontvangen = ingevuld ? Math.round((parseFloat(kassaCashIn) || 0) * 100) / 100 : tot;
+                        const verschil = Math.round((ontvangen - tot) * 100) / 100;
+                        const teWeinig = ingevuld && verschil < 0;
+                        const coupures = cur === "$" ? [1, 5, 10, 20, 50, 100] : [5, 10, 20, 50, 100];
+                        const snel = [...new Set(coupures.map(n => Math.ceil(tot / n) * n).filter(v => v > tot + 0.004))].sort((a, b) => a - b).slice(0, 3);
+                        const knop = (label, val, actief) => (
+                          <button key={label} type="button" onClick={() => setKassaCashIn(val)}
+                            style={{ flex: "1 0 auto", padding: "7px 8px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "'Jost',sans-serif", border: `1px solid ${actief ? accent : c.inputBorder}`, background: actief ? `${accent}14` : "transparent", color: actief ? accent : c.textSub, whiteSpace: "nowrap" }}>{label}</button>
+                        );
+                        return (
+                          <div data-kassa-cash style={{ padding: "10px 12px", borderRadius: 12, background: c.inputBg, border: `1px solid ${c.inputBorder}` }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span style={{ flex: 1, fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel }}>{L("Contant ontvangen", "Cash received", "Efectivo recibido")}</span>
+                              <input data-kassa-cash-in className="input-field" type="number" inputMode="decimal" min="0" step="0.01" value={kassaCashIn} onChange={e => setKassaCashIn(e.target.value)} placeholder={tot.toFixed(2)}
+                                style={{ width: 96, fontSize: 13, padding: "7px 10px", borderRadius: 10, textAlign: "right", borderColor: teWeinig ? c.danger : undefined }} />
+                            </div>
+                            <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                              {knop(L("Gepast", "Exact", "Exacto"), tot.toFixed(2), ingevuld && Math.abs(ontvangen - tot) < 0.005)}
+                              {snel.map(v => knop(fmtAmt(cur, v).slice(0, -3), String(v), ingevuld && Math.abs(ontvangen - v) < 0.005))}
+                            </div>
+                            <div data-kassa-change style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 10 }}>
+                              <span style={{ fontSize: 11, fontWeight: 600, color: teWeinig ? c.danger : c.text }}>
+                                {teWeinig ? L("Nog te ontvangen", "Still to receive", "Falta por recibir") : L("Wisselgeld", "Change to give back", "Cambio a devolver")}
+                              </span>
+                              <span data-kassa-change-amount style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: teWeinig ? c.danger : c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, Math.abs(verschil))}</span>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      <button className="btn-primary" data-kassa-checkout style={{ width: "100%", padding: "13px 16px", fontSize: 12, opacity: kassaCheckoutBusy ? 0.6 : 1 }}
+                        disabled={(items.length === 0 && voucherAmt <= 0) || (needsEmail && !walkinEmail.trim()) || !!processingApptId || kassaCheckoutBusy || (walkinPay === "cash" && kassaCashIn.trim() !== "" && (Math.round((parseFloat(kassaCashIn) || 0) * 100) / 100) + 0.005 < tot)}
+                        onClick={() => { setProductSaleFor(null); completeWalkinSale(); }}>
+                        {kassaCheckoutBusy
+                          ? L("Bezig…", "Working…", "Procesando…")
+                          : <>{walkinPay === "account" ? L("Op rekening zetten", "Put on account", "Poner a cuenta") : L("Afrekenen", "Check out", "Cobrar")}{tot > 0 ? ` · ${fmtAmt(cur, tot)}` : ""}</>}
+                      </button>
+                      <div onClick={toggleKassaAutoPrint} role="switch" aria-checked={kassaAutoPrint} tabIndex={0}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleKassaAutoPrint(); } }}
+                        style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, cursor: "pointer", userSelect: "none" }}>
+                        <div style={{ width: 30, height: 17, borderRadius: 999, background: kassaAutoPrint ? accent : c.inputBorder, position: "relative", transition: "background 0.15s", flexShrink: 0 }}>
+                          <div style={{ position: "absolute", top: 2, left: kassaAutoPrint ? 15 : 2, width: 13, height: 13, borderRadius: "50%", background: "#fff", transition: "left 0.15s" }} />
+                        </div>
+                        <span style={{ fontSize: 10, color: kassaAutoPrint ? c.text : c.textMuted }}>{L("Bon automatisch printen na afrekenen", "Print receipt automatically after checkout", "Imprimir el recibo automáticamente al cobrar")}</span>
+                      </div>
+                      {kassaAutoPrint && (
+                        <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.45 }}>
+                          {L("Kies bij de eerste print je bonprinter in het printvenster — je browser onthoudt die keuze daarna. Deze instelling geldt alleen op dit apparaat.", "On the first print, pick your receipt printer in the print dialog — your browser remembers it. This setting applies to this device only.", "En la primera impresión elige tu impresora de recibos en la ventana de impresión — el navegador la recordará. Este ajuste solo aplica a este dispositivo.")}
+                          <div onClick={() => setKioskHelpOpen(o => !o)} style={{ color: accent, cursor: "pointer", marginTop: 5, userSelect: "none", display: "flex", alignItems: "center", gap: 4 }}>
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: kioskHelpOpen ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}><polyline points="9 18 15 12 9 6" /></svg>
+                            <span>{kioskHelpOpen ? L("Bon direct uit de printer, zonder venster", "Receipt straight to the printer, no dialog", "Recibo directo a la impresora, sin ventana") : L("Bon direct uit de printer, zonder venster?", "Receipt straight to the printer, no dialog?", "¿Recibo directo a la impresora, sin ventana?")}</span>
+                          </div>
+                          {kioskHelpOpen && (
+                            <ol style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 3 }}>
+                              <li>{L("Stel je bonprinter in als standaardprinter (Windows: Instellingen > Bluetooth en apparaten > Printers).", "Set your receipt printer as the default printer (Windows: Settings > Bluetooth & devices > Printers).", "Configura tu impresora de recibos como predeterminada (Windows: Configuración > Bluetooth y dispositivos > Impresoras).")}</li>
+                              <li>{lang === "nl" ? <>Maak een snelkoppeling van Chrome en zet in het veld Doel, ná de aanhalingstekens, een spatie en <span style={{ fontFamily: "monospace" }}>--kiosk-printing</span>.</>
+                                : lang === "es" ? <>Crea un acceso directo de Chrome y añade en el campo Destino, tras las comillas, un espacio y <span style={{ fontFamily: "monospace" }}>--kiosk-printing</span>.</>
+                                : <>Create a Chrome shortcut and add a space plus <span style={{ fontFamily: "monospace" }}>--kiosk-printing</span> after the quotes in the Target field.</>}</li>
+                              <li>{L("Open de kassa voortaan via die snelkoppeling: elke bon rolt er dan direct uit, zonder venster.", "Open the till via that shortcut from then on: every receipt comes straight out, no dialog.", "Abre la caja desde ese acceso directo: cada recibo saldrá directo de la impresora, sin ventana.")}</li>
+                            </ol>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>);
+                })()}
               </div>
-              )}
-            </div>
-          )}
+            );
+
+            // ── Tab Overzicht ──
+            const overview = (() => {
+              // Vandaag op de klok van de salon; de dagkeuze kan nooit in de toekomst liggen.
+              const today = fmt(salonNow(salonData));
+              const day = kassaDay && kassaDay <= today ? kassaDay : today;
+              const isToday = day === today;
+              // Dagen vóór het geladen 90-dagen-venster komen uit kassaDayExtra.
+              const loadedFrom = loadedWindowFrom();
+              const outOfRange = day < loadedFrom;
+              const extraReady = !!(kassaDayExtra && kassaDayExtra.day === day);
+              const dayAll = outOfRange ? (extraReady ? kassaDayExtra.rows : []) : (salonData.appointments || []).filter(a => a.date === day);
+              // Alleen echte verkopen in de lijst (afspraken met producten horen
+              // in de agenda — daar zou "Verwijderen" de hele afspraak wissen).
+              const rows = (outOfRange
+                ? dayAll.filter(a => a.status !== "cancelled" && a.status !== "no_show" && Array.isArray(a.products) && a.products.length > 0 && isSaleRow(a))
+                : kassaSalesBetween(day, day))
+                .sort((a, b) => (b.time || "").localeCompare(a.time || ""));
+              const dayLoading = outOfRange && (kassaDayLoading || !extraReady);
+              const linesSum = (a) => (Array.isArray(a.products) ? a.products.reduce((x, it) => x + (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1), 0) : 0);
+              const dayTotal = rows.reduce((sum, a) => sum + linesSum(a), 0);
+              const cashSum = rows.filter(a => a.payment_method === "cash").reduce((s, a) => s + linesSum(a), 0);
+              const withAppt = dayAll.filter(a => !isSaleRow(a) && a.status === "completed" && Array.isArray(a.products) && a.products.length > 0);
+              const withApptSum = withAppt.reduce((s, a) => s + a.products.filter(it => !it.kind).reduce((x, it) => x + (parseFloat(it.price) || 0) * (parseInt(it.qty) || 1), 0), 0);
+              const payLabel = (pm) => pm === "cash" ? L("Contant", "Cash", "Efectivo")
+                : pm === "pin" ? L("Pin", "Card", "Tarjeta")
+                : pm === "transfer" ? L("Overschrijving", "Bank transfer", "Transferencia")
+                : pm === "online" ? L("Betaalverzoek", "Pay request", "Sol. de pago")
+                : pm === "account" ? L("Op rekening", "On account", "A cuenta")
+                : L("In de salon", "In salon", "En el salón");
+              const shiftDay = (delta) => {
+                const d = parseDate(day);
+                d.setDate(d.getDate() + delta);
+                const next = fmt(d);
+                setKassaDay(next > today ? today : next);
+              };
+              const dObj = parseDate(day);
+              const dayLabel = `${dObj.getDate()} ${(lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN)[dObj.getMonth()]}${day.slice(0, 4) !== today.slice(0, 4) ? ` ${dObj.getFullYear()}` : ""}`;
+              // Kasboek: alles wat die dag contant in de la kwam.
+              const cashRows = [
+                ...withPaymentsDeducted(dayAll.filter(a => a.payment_method === "cash" && a.status === "completed"), clientPayments),
+                ...paymentsAsCashRows(clientPayments.filter(p => p.paid_on === day), lang, tzFor(salonData)),
+              ];
+              const arrow = (pts) => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points={pts} /></svg>;
+              const stat = (label, value, sub) => (
+                <div style={{ padding: "12px 14px", borderRadius: 12, background: c.inputBg, border: `1px solid ${c.border}`, minWidth: 0 }}>
+                  <div style={{ fontSize: 9.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>{label}</div>
+                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.text, lineHeight: 1 }}>{value}</div>
+                  {sub && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 5 }}>{sub}</div>}
+                </div>
+              );
+              const tool = (key, icon, title, sub, onClick, open) => (
+                <button key={key} type="button" onClick={onClick} aria-expanded={open}
+                  style={{ display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "12px 14px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit", color: c.text, background: open ? `${accent}0d` : "transparent", border: `1px solid ${open ? `${accent}66` : c.border}`, minWidth: 0 }}>
+                  <span style={{ width: 34, height: 34, borderRadius: 8, background: c.inputBg, color: c.textSub, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><NavIcon name={icon} size={16} color="currentColor" /></span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: 13 }}>{title}</span>
+                    <span style={{ display: "block", fontSize: 10.5, color: c.textMuted, marginTop: 2 }}>{sub}</span>
+                  </span>
+                </button>
+              );
+              return (
+                <div className="vl-card" data-kassa-overview style={{ padding: isMobile ? 14 : 20 }}>
+                  <div data-kassa-sold-nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+                    <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.text }}>
+                      {isToday ? L("Vandaag", "Today", "Hoy") : dayLabel}
+                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                      <button type="button" className="btn-ghost" onClick={() => shiftDay(-1)} aria-label={L("Vorige dag", "Previous day", "Día anterior")} style={{ padding: "5px 9px", display: "inline-flex", alignItems: "center" }}>{arrow("15 18 9 12 15 6")}</button>
+                      <input className="input-field" type="date" value={day} max={today} onChange={e => { const v = e.target.value; if (v) setKassaDay(v > today ? today : v); }} aria-label={L("Kies een dag", "Pick a day", "Elige un día")} style={{ padding: "5px 8px", fontSize: 11, width: "auto" }} />
+                      <button type="button" className="btn-ghost" onClick={() => shiftDay(1)} disabled={isToday} aria-label={L("Volgende dag", "Next day", "Día siguiente")} style={{ padding: "5px 9px", display: "inline-flex", alignItems: "center", opacity: isToday ? 0.35 : 1, cursor: isToday ? "default" : "pointer" }}>{arrow("9 18 15 12 9 6")}</button>
+                      {!isToday && <button type="button" className="btn-ghost" onClick={() => setKassaDay(today)} style={{ padding: "5px 10px", fontSize: 9 }}>{L("Vandaag", "Today", "Hoy")}</button>}
+                    </span>
+                  </div>
+                  {!pcLocked && (
+                    <div data-kassa-day-stats style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: 8, marginBottom: 14 }}>
+                      {stat(L("Verkocht", "Sold", "Vendido"), fmtAmt(cur, dayTotal), L(rows.length === 1 ? "1 verkoop" : `${rows.length} verkopen`, rows.length === 1 ? "1 sale" : `${rows.length} sales`, rows.length === 1 ? "1 venta" : `${rows.length} ventas`))}
+                      {stat(L("Contant", "Cash", "Efectivo"), fmtAmt(cur, cashSum), `${L("pin en overig", "card and other", "tarjeta y otros")} ${fmtAmt(cur, dayTotal - cashSum)}`)}
+                      {stat(L("Bij afspraken", "With appointments", "Con citas"), fmtAmt(cur, withApptSum), L(withAppt.length === 1 ? "1 afspraak" : `${withAppt.length} afspraken`, withAppt.length === 1 ? "1 appointment" : `${withAppt.length} appointments`, withAppt.length === 1 ? "1 cita" : `${withAppt.length} citas`))}
+                      {stat(L("Samen", "Together", "Total"), fmtAmt(cur, dayTotal + withApptSum), L("producten en kadobonnen", "products and gift cards", "productos y tarjetas"))}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{L("Losse verkopen", "Counter sales", "Ventas sueltas")}</div>
+                  {dayLoading ? (
+                    <div style={{ fontSize: 11, color: c.textMuted, padding: "8px 0 10px" }}>{L("Laden…", "Loading…", "Cargando…")}</div>
+                  ) : rows.length === 0 ? (
+                    <div data-kassa-sold-empty style={{ fontSize: 11, color: c.textMuted, padding: "8px 0 10px" }}>
+                      {isToday ? L("Nog niets verkocht vandaag.", "Nothing sold yet today.", "Aún no hay ventas hoy.") : L("Niets verkocht op deze dag.", "Nothing sold on this day.", "No se vendió nada ese día.")}
+                    </div>
+                  ) : rows.map(a => {
+                    const amt = linesSum(a);
+                    const what = (a.products || []).map(it => (parseInt(it.qty) || 1) > 1 ? `${it.name} ×${it.qty}` : it.name).join(", ");
+                    return (
+                      <div key={a.id} role="button" tabIndex={0}
+                        onClick={() => { setSaleDeleteArm(false); setSaleDetail(a); }}
+                        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSaleDeleteArm(false); setSaleDetail(a); } }}
+                        title={L("Openen: bon, factuur of verwijderen", "Open: receipt, invoice or delete", "Abrir: recibo, factura o eliminar")}
+                        style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "9px 0", borderBottom: `1px solid ${c.border}`, fontSize: 12, cursor: "pointer" }}>
+                        <span style={{ color: c.textMuted, fontVariantNumeric: "tabular-nums", flexShrink: 0, width: 42 }}>{fmtTime(a.time)}</span>
+                        <span style={{ flex: 1, minWidth: 0, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{what}</span>
+                        <span style={{ color: c.textMuted, flexShrink: 0, fontSize: 10.5 }}>{[a.staff_name ? String(a.staff_name).split(",")[0].trim() : "", payLabel(a.payment_method)].filter(Boolean).join(" · ")}</span>
+                        <span style={{ color: accent, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, amt)}</span>
+                      </div>
+                    );
+                  })}
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: 8, marginTop: 16 }}>
+                    {tool("stock", "bag", L("Voorraad", "Stock", "Inventario"),
+                      activeProducts.some(p => p.stock != null)
+                        ? (soldOutN || lowN ? L(`${soldOutN} uitverkocht · ${lowN} bijna op`, `${soldOutN} sold out · ${lowN} running low`, `${soldOutN} agotados · ${lowN} casi agotados`) : L("Alles op voorraad", "Everything in stock", "Todo en existencia"))
+                        : L("Voorraad bijhouden in Instellingen", "Track stock in Settings", "Controla el inventario en Ajustes"),
+                      () => { setView("instellingen"); setSettingsTab("diensten"); })}
+                    {tool("gift", "gift", L("Kadobonnen", "Gift cards", "Tarjetas regalo"), L("Beheren en saldo opzoeken", "Manage and look up balances", "Gestionar y consultar saldo"), async () => {
+                      setShowVouchers(true); setVouchers(null);
+                      const { data } = await supabase.from("gift_vouchers").select("*").eq("owner_id", salonData.owner_id).order("created_at", { ascending: false }).limit(100);
+                      setVouchers(data || []);
+                    })}
+                    {tool("cashbook", "kassa", L("Kasboek", "Cash book", "Libro de caja"), L("Beginsaldo, kas in en uit, tellen", "Opening float, cash in and out, count", "Saldo inicial, entradas y salidas, arqueo"), () => setKassaCashbookOpen(o => !o), kassaCashbookOpen)}
+                  </div>
+                  {kassaCashbookOpen && (
+                    <div style={{ marginTop: 4 }}>
+                      <Kasboek supabase={supabase} ownerId={salonData.owner_id} day={day} isToday={isToday} dayLabel={dayLabel} cashRows={cashRows}
+                        lang={lang} c={c} accent={accent} cur={cur} toast={toast} showConfirm={showConfirm}
+                        onExport={pcLocked ? null : (scope, format) => exportCashbook(scope, format, day)} />
+                    </div>
+                  )}
+                  {/* Saloncomputer op slot: geen verkooprapporten voor het team. */}
+                  {!pcLocked && (
+                    <div data-kassa-reports-row style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 16, paddingTop: 14, borderTop: `1px solid ${c.border}` }}>
+                      <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginRight: 4 }}>{L("Verkooprapport", "Sales report", "Informe de ventas")}</span>
+                      <div data-kassa-report-format role="group" aria-label={L("Bestandsformaat", "File format", "Formato de archivo")} style={{ display: "inline-flex", border: `1px solid ${c.inputBorder}`, borderRadius: 8, padding: 2, gap: 2 }}>
+                        {[["pdf", "PDF"], ["xlsx", "Excel"]].map(([k, l]) => (
+                          <button key={k} type="button" onClick={() => setProductReportFormat(k)} aria-pressed={productReportFormat === k}
+                            style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", background: productReportFormat === k ? accent : "transparent", color: productReportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, transition: "all 0.15s" }}>{l}</button>
+                        ))}
+                      </div>
+                      <span style={{ flex: 1 }} />
+                      <div data-kassa-reports style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, ...(isMobile ? { width: "100%" } : {}) }}>
+                        {[
+                          ["day", L("Dag", "Day", "Día"), L(`Dagrapport (${productReportFmtName})`, `Daily report (${productReportFmtName})`, `Informe diario (${productReportFmtName})`)],
+                          ["month", L("Maand", "Month", "Mes"), L(`Maandrapport (${productReportFmtName})`, `Monthly report (${productReportFmtName})`, `Informe mensual (${productReportFmtName})`)],
+                          ["quarter", L("Kwartaal", "Quarter", "Trimestre"), L(`Kwartaalrapport (${productReportFmtName})`, `Quarterly report (${productReportFmtName})`, `Informe trimestral (${productReportFmtName})`)],
+                          ["year", L("Jaar", "Year", "Año"), L(`Jaarrapport (${productReportFmtName})`, `Yearly report (${productReportFmtName})`, `Informe anual (${productReportFmtName})`)],
+                        ].map(([scope, label, full]) => (
+                          <button key={scope} type="button" className="btn-ghost" title={full} aria-label={full} style={{ padding: "8px 10px", fontSize: 10, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, overflow: "hidden", opacity: productReportBusy ? 0.5 : 1 }} disabled={productReportBusy} onClick={() => downloadProductReport(scope, productReportFormat, day)}>
+                            <NavIcon name="download" size={11} color="currentColor" />{label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })();
+
+            return (
+              <div className="fade-up" style={{ maxWidth: 960, margin: "0 auto" }}>
+                {isMobile && <PTitle sub={L("Verkoop producten en kadobonnen", "Sell products and gift cards", "Vende productos y tarjetas regalo")}>{L("Kassa", "Sales", "Caja")}</PTitle>}
+                {salonData.plan !== "professional" ? (
+                  <UpgradeCard feature={L("Kassa", "Sales", "Caja")}
+                    desc={L("Verkoop producten en kadobonnen, los aan de balie of bij een afspraak. Houd je voorraad bij en tel aan het eind van de dag je kas met het kasboek.",
+                      "Sell products and gift cards, at the desk or with an appointment. Keep track of your stock and count your till at the end of the day with the cash book.",
+                      "Vende productos y tarjetas regalo, en el mostrador o junto a una cita. Lleva tu inventario y cuadra la caja al final del día con el libro de caja.")}
+                    lang={lang} c={c} accent={accent} onUpgrade={goUpgrade} />
+                ) : (<>
+                  <div data-kassa-tabs role="tablist" style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+                    {[["sell", L("Verkopen", "Sell", "Vender")], ["overview", L("Overzicht", "Overview", "Resumen")]].map(([k, label]) => (
+                      <button key={k} type="button" role="tab" aria-selected={kassaTab === k} onClick={() => setKassaTab(k)} style={chip(kassaTab === k)}>{label}</button>
+                    ))}
+                  </div>
+                  {kassaTab === "overview" ? overview : (<>
+                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.4fr 1fr", gap: 14, alignItems: "start" }}>
+                      {productsCard}
+                      {cartCard}
+                    </div>
+                    {/* Telefoon: het mandje staat onder de producten; deze balk
+                        blijft onderaan staan tot het mandje zelf in beeld is.
+                        Rechts blijft ruimte vrij voor de chatknop (52px op 20px
+                        van de rand). */}
+                    {isMobile && !lastSale && cartCount > 0 && !kassaCartInView && (
+                      <div data-kassa-bar style={{ position: "sticky", bottom: 10, zIndex: 5, marginTop: 12, marginRight: 60 }}>
+                        <button type="button" className="btn-primary" onClick={() => kassaCartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                          style={{ width: "100%", padding: "14px 16px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, borderRadius: 12, boxShadow: "0 10px 26px -10px rgba(0,0,0,0.45)" }}>
+                          <span style={{ flex: 1, textAlign: "left", textTransform: "none", letterSpacing: "0.02em" }}>{L(cartCount === 1 ? "1 artikel" : `${cartCount} artikelen`, cartCount === 1 ? "1 item" : `${cartCount} items`, cartCount === 1 ? "1 artículo" : `${cartCount} artículos`)} · {fmtAmt(cur, tot)}</span>
+                          <span>{L("Afrekenen", "Check out", "Cobrar")}</span>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+                        </button>
+                      </div>
+                    )}
+                  </>)}
+                </>)}
+              </div>
+            );
+          })()}
 
           {/* CUSTOMERS */}
           {view === "klanten" && (
@@ -17986,7 +18069,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {salonData.plan === "professional" && (salonData.products || []).some(p => p.active) && (
                     <button className="btn-ghost" style={{ flexShrink: 0, padding: "12px 16px", borderStyle: "dashed", borderColor: `${accent}44`, color: accent, display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center" }}
                       title={lang === "nl" ? "Product verkopen zonder afspraak (walk-in)" : lang === "es" ? "Vender producto sin cita (walk-in)" : "Sell a product without an appointment (walk-in)"}
-                      onClick={() => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setView("kassa"); }}>
+                      onClick={() => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false); setView("kassa"); }}>
                       <NavIcon name="kassa" size={13} color="currentColor" /> {lang === "nl" ? "Verkoop" : lang === "es" ? "Venta" : "Sale"}
                     </button>
                   )}

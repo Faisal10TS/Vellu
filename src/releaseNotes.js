@@ -14,6 +14,40 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: Kassa opnieuw ingedeeld: tabs Verkopen/Overzicht, Vaak
+    // verkocht, kadobon als tegel, mandje met inklapbare extra's, afrekenbalk
+    // op de telefoon.
+    id: "2026-12-10i",
+    date: "2026-12-10",
+    title: { nl: "Nieuwe Kassa", en: "New Sales screen", es: "Nueva Caja" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De Kassa heeft nu twee tabs. Verkopen is alleen voor de balie: je vaakst verkochte producten staan vooraan, de kadobon is een eigen tegel en op je telefoon reken je af via de balk onderaan.",
+          en: "Sales now has two tabs. Sell is just for the counter: your best sellers come first, the gift card has its own tile and on your phone you check out from the bar at the bottom.",
+          es: "La Caja ahora tiene dos pestañas. Vender es solo para el mostrador: tus productos más vendidos salen primero, la tarjeta regalo tiene su propia casilla y en el móvil cobras desde la barra de abajo.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Onder Overzicht zie je per dag wat je verkocht hebt, contant en bij afspraken, met je voorraad, kadobonnen, kasboek en verkooprapporten bij elkaar.",
+          en: "Overview shows what you sold each day, in cash and with appointments, with your stock, gift cards, cash book and sales reports in one place.",
+          es: "En Resumen ves lo que vendiste cada día, en efectivo y con citas, junto con tu inventario, tarjetas regalo, libro de caja e informes de ventas.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Tik je een uitverkocht product aan, dan vraagt de Kassa eerst of je het toch wilt verkopen.",
+          en: "Tap a sold-out product and Sales first asks whether you want to sell it anyway.",
+          es: "Si tocas un producto agotado, la Caja te pregunta primero si quieres venderlo de todos modos.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: Dashboard opnieuw opgebouwd (DashboardView.jsx): Even
     // regelen, Vandaag als tijdlijn, cijferstrook gelijk aan Analytics, alle
     // snelle acties gebleven.
