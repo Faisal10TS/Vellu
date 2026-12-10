@@ -7759,6 +7759,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Instellingen > Planning: blokkades en uitzonderingsdagen die voorbij zijn
   // staan achter een knop (01-12-2026). In de agenda blijven ze gewoon staan.
   const [showPastBlocked, setShowPastBlocked] = useState(false);
+  // Blokkadelijst: "" = alles, anders een staff-id (plus de salonbrede blokkades).
+  const [blockedScope, setBlockedScope] = useState("");
+  const [blockedShowAll, setBlockedShowAll] = useState(false);
   // Tweede herinnering, "Anders": null = geen eigen invoer open, anders de
   // tekst in het urenveld (kan even ongeldig zijn tijdens het typen).
   const [rem2Custom, setRem2Custom] = useState(null);
@@ -25273,16 +25276,51 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       if (it.id) run.ids.push(it.id);
                     }
                   }
-                  all.sort((a, b) => (a.dates[0] < b.dates[0] ? -1 : a.dates[0] > b.dates[0] ? 1 : 0));
+                  // Zelfde dag: hele dag eerst, daarna op begintijd.
+                  const startOf = g => g.v.block_time_start || "";
+                  all.sort((a, b) => (a.dates[0] < b.dates[0] ? -1 : a.dates[0] > b.dates[0] ? 1 : startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0));
                   // Voorbij = de laatste dag ligt vóór vandaag (salontijd). Die
                   // komen achter "Toon eerdere blokkades", nieuwste eerst; zo
                   // groeit de lijst niet eindeloos door. De rijen blijven bestaan
                   // (agenda, bewerken, verwijderen), alleen de lijst is korter.
                   const todayDs = fmt(salonNow(salonData));
-                  const upcoming = all.filter(g => g.dates[g.dates.length - 1] >= todayDs);
-                  const past = all.filter(g => g.dates[g.dates.length - 1] < todayDs).reverse();
-                  // Voor de vraag bij de schakelaar hieronder (zelfde kaart).
-                  pastBlockedListCountRef.current = past.length;
+                  const isPastGroup = g => g.dates[g.dates.length - 1] < todayDs;
+                  // De schakelaar hieronder ruimt ALLE eerdere blokkades op, dus
+                  // hij krijgt de telling zonder teamlid-filter.
+                  pastBlockedListCountRef.current = all.filter(isPastGroup).length;
+                  // Filter per teamlid: een chip alleen voor wie zelf iets
+                  // geblokkeerd heeft (teamvolgorde). Een salonbrede blokkade
+                  // geldt ook voor dat teamlid, dus die staat er altijd bij.
+                  const scopeLabels = new Map();
+                  for (const g of all) {
+                    const s = g.v.staff_id;
+                    if (!s || scopeLabels.has(s)) continue;
+                    scopeLabels.set(s, g.v.staff_name || ((salonData.staff || []).find(m => m.id === s)?.name) || (lang === "nl" ? "Medewerker" : lang === "es" ? "Personal" : "Staff"));
+                  }
+                  const teamIds = (salonData.staff || []).map(m => m.id);
+                  const rankOf = s => (teamIds.indexOf(s) === -1 ? teamIds.length : teamIds.indexOf(s));
+                  const scopes = [...scopeLabels.keys()].sort((a, b) => rankOf(a) - rankOf(b));
+                  // Een gekozen teamlid zonder blokkades meer valt terug op alles.
+                  const scope = scopeLabels.has(blockedScope) ? blockedScope : "";
+                  const inScope = g => !scope || !g.v.staff_id || g.v.staff_id === scope;
+                  const upcoming = all.filter(g => inScope(g) && !isPastGroup(g));
+                  const past = all.filter(g => inScope(g) && isPastGroup(g)).reverse();
+                  const PREVIEW = 5;
+                  const shownUpcoming = blockedShowAll ? upcoming : upcoming.slice(0, PREVIEW);
+                  const chip = (value, label) => {
+                    const on = scope === value;
+                    return (
+                      <button key={value || "all"} type="button" aria-pressed={on}
+                        onClick={() => { setBlockedScope(value); setBlockedShowAll(false); }}
+                        style={{
+                          padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
+                          letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
+                          background: on ? accent : "transparent",
+                          color: on ? c.btnOnDark : c.textSub,
+                          border: `1px solid ${on ? accent : c.inputBorder}`,
+                        }}>{label}</button>
+                    );
+                  };
                   const row = (g, isPast) => {
                   const v = g.v;
                   const date = g.dates[0];
@@ -25360,7 +25398,34 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   );
                   };
                   return (<>
-                    {upcoming.map(g => row(g, false))}
+                    {scopes.length > 1 && (
+                      <div data-blocked-scope-filter style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+                        {chip("", lang === "nl" ? "Alles" : lang === "es" ? "Todo" : "All")}
+                        {scopes.map(s => chip(s, scopeLabels.get(s)))}
+                      </div>
+                    )}
+                    {scope && upcoming.length === 0 && (
+                      <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10 }}>
+                        {lang === "nl" ? `Geen komende blokkades voor ${scopeLabels.get(scope)}.` : lang === "es" ? `No hay bloqueos próximos para ${scopeLabels.get(scope)}.` : `No upcoming blocks for ${scopeLabels.get(scope)}.`}
+                      </div>
+                    )}
+                    {shownUpcoming.map(g => row(g, false))}
+                    {upcoming.length > PREVIEW && (
+                      <button type="button" className="btn-ghost" data-blocked-show-all
+                        onClick={(e) => {
+                          const btn = e.currentTarget;
+                          const collapsing = blockedShowAll;
+                          setBlockedShowAll(v => !v);
+                          // Na inklappen schiet de lijst omhoog; houd de knop in beeld.
+                          if (collapsing) setTimeout(() => btn.scrollIntoView({ block: "nearest" }), 0);
+                        }}
+                        style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: accent, borderColor: `${accent}33` }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points={blockedShowAll ? "6 15 12 9 18 15" : "6 9 12 15 18 9"} /></svg>
+                        {blockedShowAll
+                          ? (lang === "nl" ? "Toon minder" : lang === "es" ? "Mostrar menos" : "Show less")
+                          : (lang === "nl" ? `Toon alle ${upcoming.length} blokkades` : lang === "es" ? `Mostrar los ${upcoming.length} bloqueos` : `Show all ${upcoming.length} blocks`)}
+                      </button>
+                    )}
                     {past.length > 0 && (
                       <button type="button" className="btn-ghost" data-past-blocked-toggle onClick={() => setShowPastBlocked(v => !v)}
                         style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
@@ -25370,7 +25435,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           : (lang === "nl" ? `Toon eerdere blokkades (${past.length})` : lang === "es" ? `Mostrar bloqueos anteriores (${past.length})` : `Show earlier blocks (${past.length})`)}
                       </button>
                     )}
-                    {showPastBlocked && past.length > 0 && (
+                    {showPastBlocked && past.length > 0 && !scope && (
                       <button type="button" className="btn-ghost" data-delete-past-blocks
                         disabled={!!pastPurging || autoDeleteSaving} aria-busy={pastPurging === "blocks" || undefined}
                         onClick={() => purgePastEntries("blocks", { listCount: past.length })}
@@ -25542,6 +25607,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           // De oude versie bleef staan (beide staan nu in de lijst).
                           if (oldLeft) toast.show(lang === "nl" ? "Opgeslagen, maar de oude versie kon niet weg. Verwijder die zelf in de lijst." : lang === "es" ? "Guardado, pero no se pudo quitar la versión anterior. Elimínala tú en la lista." : "Saved, but the old version could not be removed. Delete it from the list yourself.", "error");
                           else toast.show(editingBlocked ? (lang === "nl" ? "Blokkade bijgewerkt" : lang === "es" ? "Bloqueo actualizado" : "Block updated") : (lang === "nl" ? "Blokkade toegevoegd" : lang === "es" ? "Bloqueo añadido" : "Block added"));
+                          // Valt de opgeslagen blokkade buiten het teamlid-filter, dan
+                          // weer alles tonen; anders lijkt hij niet opgeslagen.
+                          if (blockedScope && newBlocked.staff_id && newBlocked.staff_id !== blockedScope) setBlockedScope("");
                           setNewBlocked({ from: "", to: "", reason: "", mode: newBlocked.mode || "day", time_start: "09:00", time_end: "17:30", staff_id: "" });
                           setShowBlockedForm(false);
                           setEditingBlocked(null);
@@ -25554,7 +25622,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   </div>
                 </>) : (
                   <button className="btn-ghost" style={{ width: "100%", marginTop: 8, fontSize: 10, borderStyle: "dashed", borderColor: `${c.danger}33`, color: c.danger }}
-                    onClick={() => { setEditingBlocked(null); setNewBlocked({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: "" }); setShowBlockedForm(true); }}>{t.addBlocked}</button>
+                    onClick={() => { setEditingBlocked(null); setNewBlocked({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: (salonData.staff || []).some(m => m.id === blockedScope) ? blockedScope : "" }); setShowBlockedForm(true); }}>{t.addBlocked}</button>
                 )}
                 {/* Voorbije blokkades automatisch verwijderen (02-12-2026, TTNB).
                     profiles.auto_delete_past_blocks, standaard uit. Slaat direct

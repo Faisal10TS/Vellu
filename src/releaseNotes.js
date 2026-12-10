@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026 (TTNB Den Haag): de lijst "Blokkeer dagen of tijden" werd
+    // met tientallen tijdblokkades van Esther en Lady onoverzichtelijk lang.
+    id: "2026-12-10a",
+    date: "2026-12-10",
+    title: { nl: "Overzichtelijke blokkadelijst", en: "Tidier list of blocked times", es: "Lista de bloqueos más clara" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Bij Blokkeer dagen of tijden zie je eerst de volgende 5 blokkades, de rest met één tik. Kies een teamlid om alleen de blokkades te zien die voor haar of hem gelden.",
+          en: "Under Block days or times you now see the next 5 blocks first, the rest with one tap. Pick a team member to see only the blocks that apply to them.",
+          es: "En Bloquear días u horarios ves primero los 5 próximos bloqueos, el resto con un toque. Elige a alguien del equipo para ver solo los bloqueos que le afectan.",
+        },
+      },
+    ],
+  },
+  {
     // 09-12-2026 (TTNB Den Haag, vervolg op 2026-12-09a): "+ Afspraak" waarschuwt
     // nu als het gekozen teamlid op dat moment niet werkt (Lady werkt op dinsdag
     // alleen 14:00-17:00). Online boeken en verplaatsen weigerden dat al.
