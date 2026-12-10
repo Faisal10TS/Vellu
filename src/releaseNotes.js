@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: saloncomputer op slot: Klanten toont bij een open rekening
+    // geen bedragen meer (label, blok Nog te ontvangen, korting/kadobon in
+    // verkoopnamen); Betaling registreren filtert Facturen pas na de pincode.
+    id: "2026-12-10m",
+    date: "2026-12-10",
+    title: { nl: "Saloncomputer: open bedragen verborgen", en: "Salon computer: open balances hidden", es: "Ordenador del salón: saldos pendientes ocultos" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Staat de saloncomputer op slot, dan toont Klanten bij een open rekening alleen nog \"Open bedrag\" en de posten, zonder bedragen. Betaling registreren vraagt eerst de pincode.",
+          en: "When the salon computer is locked, Clients shows only \"Open balance\" and the items for an unpaid account, without amounts. Record payment asks for the PIN first.",
+          es: "Con el ordenador del salón bloqueado, Clientes muestra solo \"Pendiente\" y las partidas de una cuenta abierta, sin importes. Registrar pago pide primero el PIN.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: Klanten opnieuw opgebouwd: filters + sortering, rijen met
     // labels en volgende/laatste bezoek, klantkaart als eigen pagina (telefoon)
     // of naast de lijst (computer), Opnieuw boeken, geschiedenis per jaar.

@@ -5715,6 +5715,15 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   };
   const tagEl = ([kind, text]) => <span key={kind} data-client-tag={kind} style={tagStyle(kind)}>{text}</span>;
 
+  // Naam van een afspraak/verkoop zoals Klanten hem toont. Een Kassa-verkoop
+  // draagt korting en kadobon in de naam ("Verkoop · Shampoo (korting -€5,00)
+  // (kadobon KB-12 -€25,00)", in de taal van dat moment). Saloncomputer op
+  // slot: alleen het woord laten staan, zonder bedrag of kadoboncode.
+  const apptNameOf = (a) => {
+    const name = a?.service_name || "";
+    if (!hideMoney || !isSaleRow(a)) return name;
+    return name.replace(/\s\((korting|descuento|discount|kadobon|tarjeta|gift card)\b[^()]*-[^()]*\)/gi, " ($1)");
+  };
   // Labels in de lijst: hooguit twee, belangrijkste eerst.
   const rowTags = (cl, f) => {
     const out = [];
@@ -5723,8 +5732,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     if (activeFilter === "birthday" && f.bdayIn != null) out.push(["birthday", bdayLabel(f.bdayIn)]);
     if (cl.hidden) out.push(["hidden", tr("Verborgen", "Hidden", "Oculto")]);
     if (f.todayAppt) out.push(["today", `${tr("Vandaag", "Today", "Hoy")}${f.todayAppt.time ? ` ${fmtTime(f.todayAppt.time)}` : ""}`]);
-    // Klantenrekening (25-09-2026): wat er nog openstaat.
-    if (cl.outstanding > 0.005) out.push(["open", `${fmtAmt(cur, cl.outstanding)} ${tr("open", "open", "pendiente")}`]);
+    // Klantenrekening (25-09-2026): wat er nog openstaat. Saloncomputer op
+    // slot: wel dat er iets openstaat, niet het bedrag.
+    if (cl.outstanding > 0.005) out.push(["open", hideMoney ? tr("Open bedrag", "Open balance", "Pendiente") : `${fmtAmt(cur, cl.outstanding)} ${tr("open", "open", "pendiente")}`]);
     if (f.due) out.push(["due", overdueText(f.due.overdue)]);
     if (activeFilter !== "birthday" && f.bdayIn != null && f.bdayIn <= BIRTHDAY_TAG_DAYS) out.push(["birthday", bdayLabel(f.bdayIn)]);
     if (cl.isBusiness) out.push(["business", tr("Zakelijk", "Business", "Empresa")]);
@@ -6081,7 +6091,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
         </div>
         {/* Klantenrekening (25-09-2026): wat deze klant nog moet betalen, met
             de oudste post. De betaling zelf registreer je onder Facturen →
-            Nog te ontvangen — één plek voor alle open posten. */}
+            Nog te ontvangen — één plek voor alle open posten. Saloncomputer op
+            slot (10-12-2026): zonder bedragen; de knop vraagt de pincode, want
+            Facturen zit achter het slot. */}
         {sel.outstanding > 0.005 && (() => {
           const openSorted = [...sel.openItems].sort((x, y) => x.date.localeCompare(y.date));
           const oldest = openSorted[0];
@@ -6089,7 +6101,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
             <div data-client-receivable style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "12px 14px", marginTop: 12 }}>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
                 <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.warning }}>{tr("Nog te ontvangen", "Still to receive", "Por cobrar")}</div>
-                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, sel.outstanding)}</div>
+                {hideMoney
+                  ? <span data-client-receivable-locked role="img" aria-label={tr("Bedragen achter de pincode", "Amounts behind the PIN", "Importes tras el PIN")} title={tr("Bedragen achter de pincode", "Amounts behind the PIN", "Importes tras el PIN")} style={{ display: "inline-flex", color: c.textMuted }}><LockIcon size={13} /></span>
+                  : <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, sel.outstanding)}</div>}
               </div>
               <div style={{ fontSize: 11, color: c.textSub, marginTop: 4 }}>
                 {openSorted.length} {openSorted.length === 1 ? tr("post", "item", "partida") : tr("posten", "items", "partidas")}{oldest ? ` · ${tr("oudste", "oldest", "la más antigua")} ${ageLabel(oldest.date, lang)}` : ""}
@@ -6097,14 +6111,17 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
               <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
                 {openSorted.slice(0, 5).map((a) => (
                   <div key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 11, color: c.textSub }}>
-                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fmtDay(a.date)} · {a.service_name}</span>
-                    <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, outstandingOf(a))}</span>
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fmtDay(a.date)} · {apptNameOf(a)}</span>
+                    {!hideMoney && <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, outstandingOf(a))}</span>}
                   </div>
                 ))}
                 {openSorted.length > 5 && <div style={{ fontSize: 10, color: c.textMuted }}>{tr(`en nog ${openSorted.length - 5}`, `and ${openSorted.length - 5} more`, `y ${openSorted.length - 5} más`)}</div>}
               </div>
               {onOpenReceivables && (
-                <button className="btn-ghost" data-client-receive onClick={() => onOpenReceivables(sel)} style={{ width: "100%", marginTop: 10, fontSize: 11, padding: "9px 12px", color: c.warning, borderColor: `${c.warning}66` }}>
+                <button className="btn-ghost" data-client-receive onClick={() => onOpenReceivables(sel)}
+                  aria-label={hideMoney ? tr("Betaling registreren (vraagt de pincode)", "Record payment (asks for the PIN)", "Registrar pago (pide el PIN)") : undefined}
+                  style={{ width: "100%", marginTop: 10, fontSize: 11, padding: "9px 12px", color: c.warning, borderColor: `${c.warning}66`, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                  {hideMoney && <LockIcon size={12} />}
                   {tr("Betaling registreren", "Record payment", "Registrar pago")}
                 </button>
               )}
@@ -6201,7 +6218,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
                     <div key={a.id} data-client-visit style={{ display: "grid", gridTemplateColumns: "54px minmax(0, 1fr) auto", gap: 8, alignItems: "start", padding: "9px 0", borderBottom: `1px solid ${c.border}` }}>
                       <div style={{ fontSize: 12.5, fontWeight: 600, color: c.text }}>{fmtDay(a.date, false)}</div>
                       <div style={{ minWidth: 0, fontSize: 13, color: c.text }}>
-                        <div style={{ overflowWrap: "anywhere" }}>{a.service_name || "—"}</div>
+                        <div style={{ overflowWrap: "anywhere" }}>{apptNameOf(a) || "—"}</div>
                         {(names.length > 0 || a.time) && <div style={{ fontSize: 11, color: c.textMuted, marginTop: 1 }}>{[a.time && !sale ? fmtTime(a.time) : null, ...names].filter(Boolean).join(" · ")}</div>}
                         {a.visit_advice && <div style={{ fontSize: 11, color: c.textSub, marginTop: 3, fontStyle: "italic", overflowWrap: "anywhere" }}>{tr("Advies", "Advice", "Consejo")}: {a.visit_advice}</div>}
                       </div>
@@ -9220,6 +9237,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const target = pcDialog?.target;
     pcActivityRef.current = Date.now();
     setPcUnlocked(true);
+    // Klaargezette stap voor na de pincode (bijv. Facturen al gefilterd).
+    try { pcDialog?.onUnlock?.(); } catch { /* niet laten blokkeren */ }
     setPcDialog(null);
     if (target) setViewRaw(target);
   };
@@ -17297,7 +17316,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           {/* CUSTOMERS */}
           {view === "klanten" && (
             <CustomersView ownerId={salonData.owner_id} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast} staffList={salonData.staff || []} serviceList={salonData.services || []} cur={cur} birthdayOn={!!salonData.birthday_feature_enabled} countryCode={salonData.country_code} timezone={salonData.timezone}
-              onOpenReceivables={(cl) => { setInvoiceFilter("receivable"); setInvoiceSearch(cl.email || cl.name || ""); setInvoicesShown(INVOICES_FOLD); setView("facturen"); }}
+              onOpenReceivables={(cl) => {
+                const apply = () => { setInvoiceFilter("receivable"); setInvoiceSearch(cl.email || cl.name || ""); setInvoicesShown(INVOICES_FOLD); };
+                // Saloncomputer op slot: Facturen vraagt de pincode. Pas na de
+                // pincode filteren; bij Annuleren blijft Facturen zoals het was.
+                if (pcLockedRef.current) { setPcDialog({ mode: "unlock", target: "facturen", onUnlock: apply }); return; }
+                apply();
+                setView("facturen");
+              }}
               hideMoney={pcLocked}
               // Klantkaart (december 2026): "Opnieuw boeken" opent + Afspraak met
               // deze klant, dienst en stylist van vorige keer ingevuld; de
