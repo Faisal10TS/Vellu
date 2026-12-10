@@ -19,7 +19,7 @@ import {
   TIMES, genTimes, SLOT_INTERVALS, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
   DEFAULT_HOURS, T, Layout, NavIcon, ServiceIcon, ServiceIconPicker, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable,
   PAGE_FONTS, getPageFont, ensurePageFontLoaded, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, TAX_REGIONS_BY_COUNTRY, taxRuleFor, currencyForCountry, COUNTRIES, salonLangOf, isSaleRow,
-  AT, AT_COLORS, AtelierSkin, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf, staffScopedRow, partLabelOf,
+  AT, AT_COLORS, AtelierSkin, AppSplash, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf, staffScopedRow, partLabelOf,
   paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, isOpenReceivable, receivableKeyOf, ageLabel, getWhatsAppRefundMsg, getWhatsAppNoShowFeeMsg, waDigits, partPricesOf,
   useReferralPromo, rewardLabel, promoEndLabel, REFERRAL_NEW_SALON_DAYS, referralNewSalonDays, referralReferrerDays, newSalonRewardLabel, useDashboardScrollbars, fetchAllRows,
   RESERVED_SLUGS, salonNow, tzFor, localToUtc, US_TIMEZONES, guessUsTimezone,
@@ -14356,18 +14356,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     }
   ];
 
-  // Show loading skeleton while data is being fetched
-  if (!dataLoaded) {
-    return (
-      <Layout accent={accent} rawAccent={salonData.accent}>
-      <PullToRefresh />
-        <div style={{ background: c.bg, height: "100dvh", display: "flex", fontFamily: "'Jost',sans-serif", color: c.text }}>
-    
-          <DashboardSkeleton />
-        </div>
-      </Layout>
-    );
-  }
+  // Eerste keer laden: hetzelfde opstartscherm als bij openen (AppSplash),
+  // zodat opstarten één doorlopend scherm is tot het dashboard er staat
+  // (10-12-2026; eerst een skelet in de app-opmaak, na een donkere spinner).
+  if (!dataLoaded) return <AppSplash />;
 
   // Show onboarding wizard for new salons
   if (showOnboarding) {

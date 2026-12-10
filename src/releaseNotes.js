@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: bij openen/verversen wisselde het scherm tussen licht en
+    // donker (donkere spinner, dan lichte app). Nu één opstartscherm in het
+    // gekozen thema (index.html + AppSplash in shared.jsx).
+    id: "2026-12-10c",
+    date: "2026-12-10",
+    title: { nl: "Rustiger opstarten", en: "Calmer start-up", es: "Inicio más tranquilo" },
+    items: [
+      {
+        kind: "fix", audience: ["owner", "staff"],
+        text: {
+          nl: "Bij het openen en verversen van Vellu flitst het scherm niet meer tussen licht en donker. Je ziet één rustig laadscherm in je eigen thema tot alles klaarstaat.",
+          en: "Opening or refreshing Vellu no longer flashes between light and dark. You see one calm loading screen in your own theme until everything is ready.",
+          es: "Al abrir o actualizar Vellu la pantalla ya no parpadea entre claro y oscuro. Ves una sola pantalla de carga en tu propio tema hasta que todo está listo.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026, vervolg op 2026-12-10a: dezelfde opbouw voor de uitzonderingsdagen.
     id: "2026-12-10b",
     date: "2026-12-10",

@@ -85,6 +85,73 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
 
+    <!-- Opstartscherm. De kleur wordt gekozen vóór de eerste verf, anders
+         wisselt het scherm bij openen tussen licht en donker. Zelfde regel als
+         bootModeFor() in src/shared.jsx; wijzig ze samen.
+         - "atelier": pagina's met de vaste lichte Atelier-huid (home, juridisch,
+           betaal-/beoordeellinks, en inloggen = /owner, /staff, /admin zonder sessie);
+         - anders het app-thema uit localStorage (standaard donker, zoals ThemeProvider);
+         - "plain": salonpagina's tonen geen Vellu-woordmerk. -->
+    <script>
+      (function () {
+        var mode = "dark", plain = false;
+        try {
+          var seg = location.pathname.split("/")[1] || "";
+          var session = false;
+          for (var i = 0; i < localStorage.length; i++) {
+            if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { session = true; break; }
+          }
+          var atelierPage = seg === "" || /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/.test(seg);
+          var appPage = /^(owner|staff|admin)$/.test(seg);
+          plain = !atelierPage && !appPage;
+          var stored = localStorage.getItem("vellu-theme");
+          if (plain) {
+            // Salonpagina: het thema dat deze salon de vorige keer koos (ClientApp).
+            var salonTheme = localStorage.getItem("vellu-boot:" + seg.toLowerCase());
+            if (salonTheme === "light" || salonTheme === "dark") stored = salonTheme;
+          }
+          mode = atelierPage || (appPage && !session) ? "atelier" : stored === "light" ? "light" : "dark";
+        } catch (e) { /* standaard: donker met woordmerk */ }
+        var d = document.documentElement;
+        d.setAttribute("data-boot", mode);
+        if (plain) d.setAttribute("data-boot-plain", "");
+        var bg = mode === "atelier" ? "#F4EFE6" : mode === "light" ? "#faf9f7" : "#0d0b0a";
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", bg);
+      })();
+    </script>
+    <style>
+      html { --vl-boot-bg: #0d0b0a; }
+      html[data-boot="light"] { --vl-boot-bg: #faf9f7; }
+      html[data-boot="atelier"] { --vl-boot-bg: #F4EFE6; }
+      /* Ook de pagina zelf, zodat er vóór het opstartscherm niets wits of
+         donkers doorschemert. ThemeProvider zet daarna het echte thema. */
+      html, body { background: var(--vl-boot-bg); }
+      .vl-boot {
+        --t: #ede8e0; --track: rgba(237,232,224,0.12); --bar: #c9a96e; --b: #0d0b0a;
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 22px; background: var(--b); color: var(--t);
+      }
+      /* Het statische scherm (zonder data-mode) volgt <html data-boot>; dat staat
+         al vóór de eerste verf. De React-versie (AppSplash) zet data-mode zelf. */
+      .vl-boot[data-mode="light"], html[data-boot="light"] .vl-boot:not([data-mode]) { --b: #faf9f7; --t: #1a1714; --track: rgba(13,11,10,0.1); --bar: #8A7356; }
+      .vl-boot[data-mode="atelier"], html[data-boot="atelier"] .vl-boot:not([data-mode]) { --b: #F4EFE6; --t: #5B4C3A; --track: rgba(91,76,58,0.16); --bar: #8A7356; }
+      .vl-boot-mark {
+        font-family: 'Jost', system-ui, sans-serif; font-weight: 300; font-size: 26px; line-height: 1;
+        letter-spacing: 0.22em; padding-left: 0.22em; animation: vl-boot-in 0.5s ease both;
+      }
+      .vl-boot[data-plain] .vl-boot-mark, html[data-boot-plain] .vl-boot:not([data-mode]) .vl-boot-mark { display: none; }
+      .vl-boot-bar { width: 56px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
+      .vl-boot-bar > span { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--bar); animation: vl-boot-slide 1.4s ease-in-out infinite; }
+      @keyframes vl-boot-in { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes vl-boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @keyframes vl-boot-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        .vl-boot-mark { animation: none; }
+        .vl-boot-bar > span { width: 100%; transform: none; animation-name: vl-boot-pulse; }
+      }
+    </style>
+
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -102,7 +169,19 @@
     <link rel="stylesheet" href="/fonts/fonts.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React vervangt dit bij de eerste render door <AppSplash> (shared.jsx),
+         met dezelfde opmaak en dezelfde klok, dus de wissel is onzichtbaar. -->
+    <div id="root"><div class="vl-boot" id="vl-boot-static" aria-busy="true" aria-label="Vellu"><div class="vl-boot-mark">vellu</div><div class="vl-boot-bar"><span></span></div></div></div>
+    <script>
+      (function () {
+        var el = document.getElementById("vl-boot-static");
+        if (!el) return;
+        var now = performance.now();
+        // Animaties lopen op de paginaklok: de React-versie rekent hetzelfde.
+        el.firstChild.style.animationDelay = Math.round(150 - now) + "ms";
+        el.lastChild.firstChild.style.animationDelay = -Math.round(now % 1400) + "ms";
+      })();
+    </script>
     <script>
       // Zelfherstel voor een verouderde app-shell. Na een deploy krijgen alle
       // JS-chunks nieuwe gehashte namen; een gecachte index.html (PWA/Safari/

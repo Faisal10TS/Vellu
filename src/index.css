@@ -6,7 +6,8 @@
 
 html, body, #root {
   min-height: 100vh;
-  background: #0d0b0a;
+  /* Opstartkleur uit index.html; ThemeProvider zet daarna het echte thema. */
+  background: var(--vl-boot-bg, #0d0b0a);
   transition: background 0.2s ease;
 }
 

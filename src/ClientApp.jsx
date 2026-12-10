@@ -1,7 +1,7 @@
 // NOTE: the PWA install prompt (src/InstallAppPrompt.jsx) is deliberately
 // NOT shown on the customer-facing salon page anymore — clients just use the
 // link; the installable app is for salon owners (see OwnerApp).
-import { useState, useEffect, useRef, useMemo, useId } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { salonJsonLd, jsonLdText } from "./salonSchema.js";
@@ -1011,12 +1011,21 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // erom (08-09): de pagina opende donker en licht is overzichtelijker. De
   // bezoeker kan tijdens het bezoek nog wisselen; bij weggaan komt haar eigen
   // (bewaarde) voorkeur terug zodat het dashboard er niets van merkt.
-  useEffect(() => {
+  // useLayoutEffect (10-12-2026): vóór de eerste verf, anders stond de pagina
+  // eerst even in het bewaarde thema en sprong dan om (donker -> licht).
+  useLayoutEffect(() => {
     const pref = initialSalon.booking_theme;
     let wanted = null;
     if (pref === "light" || pref === "dark") wanted = pref;
     else if (pref === "auto") { try { wanted = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch { wanted = null; } }
     if (wanted) setThemeMode(wanted);
+    // Onthouden voor het opstartscherm (index.html + bootModeFor in shared.jsx):
+    // bij verversen staat het laadscherm dan meteen in het thema van de salon.
+    try {
+      const key = `vellu-boot:${String(initialSalon.slug || "").toLowerCase()}`;
+      if (initialSalon.slug && wanted) localStorage.setItem(key, wanted);
+      else if (initialSalon.slug) localStorage.removeItem(key);
+    } catch { /* private mode */ }
     return () => {
       let stored = null; try { stored = localStorage.getItem("vellu-theme"); } catch { stored = null; }
       setThemeMode(stored === "light" || stored === "dark" ? stored : "dark");

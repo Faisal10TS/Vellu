@@ -128,6 +128,47 @@ select option { background-color: ${THEMES[theme].selectBg}; color: ${THEMES[the
 
 function useTheme() { return useContext(ThemeContext); }
 
+// ─── OPSTARTSCHERM ───────────────────────────────────────────
+// Zelfde regel als het inline script in index.html; wijzig ze samen. Hier
+// volgt light/dark het actuele thema (een salonpagina kan dat net hebben gezet).
+function bootModeFor(pathname, theme) {
+  const seg = String(pathname || "/").split("/")[1] || "";
+  let session = false;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { session = true; break; }
+    }
+  } catch { session = false; }
+  const atelierPage = seg === "" || /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/.test(seg);
+  const appPage = /^(owner|staff|admin)$/.test(seg);
+  const plain = !atelierPage && !appPage;
+  let wanted = theme;
+  if (plain) {
+    // Salonpagina: het thema dat deze salon de vorige keer koos (ClientApp).
+    let salonTheme = null;
+    try { salonTheme = localStorage.getItem(`vellu-boot:${seg.toLowerCase()}`); } catch { salonTheme = null; }
+    if (salonTheme === "light" || salonTheme === "dark") wanted = salonTheme;
+  }
+  const mode = atelierPage || (appPage && !session) ? "atelier" : wanted === "light" ? "light" : "dark";
+  return { mode, plain };
+}
+
+// Vervangt het statische opstartscherm uit index.html (stijl staat daar) en
+// toont hetzelfde bij elk laadmoment daarna. De vertragingen worden één keer
+// per mount op de paginaklok gezet, zodat een wissel tussen twee exemplaren
+// de animatie niet laat verspringen.
+function AppSplash() {
+  const { theme } = useTheme();
+  const [now] = useState(() => (typeof performance !== "undefined" ? performance.now() : 0));
+  const { mode, plain } = bootModeFor(typeof window !== "undefined" ? window.location.pathname : "/", theme);
+  return (
+    <div className="vl-boot" data-mode={mode} data-plain={plain ? "" : undefined} aria-busy="true" aria-label="Vellu">
+      <div className="vl-boot-mark" style={{ animationDelay: `${Math.round(150 - now)}ms` }}>vellu</div>
+      <div className="vl-boot-bar"><span style={{ animationDelay: `${-Math.round(now % 1400)}ms` }} /></div>
+    </div>
+  );
+}
+
 // ─── UITNODIGINGSCODE ONTHOUDEN (alleen dit bezoek) ──────────
 // "Powered by Vellu" onderaan elke boekingspagina linkt naar de homepage met
 // de uitnodigingscode van die salon (?ref=CODE, 21-09-2026). De homepage is
@@ -4398,7 +4439,7 @@ function AtelierSkin() {
 }
 
 export {
-  THEMES, ThemeContext, ThemeProvider, useTheme,
+  THEMES, ThemeContext, ThemeProvider, useTheme, AppSplash,
   Skeleton, DashboardSkeleton,
   useToast, ToastContainer,
   useConfirm, ConfirmModal,

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, Component, lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate, useLocation, useNavigationType } from "react-router-dom";
 import { supabase, rememberStaffInviteFromUrl, readStaffInvite, claimStaffInvite, requestPasswordReset } from "./supabase.js";
 import {
-  ThemeProvider, useTheme, useSEO, ACCENT, T, NavIcon, DEFAULT_HOURS, fmt, parseDate, Layout, curSym, fmtAmt,
+  ThemeProvider, useTheme, AppSplash, useSEO, ACCENT, T, NavIcon, DEFAULT_HOURS, fmt, parseDate, Layout, curSym, fmtAmt,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin, salonNow, ToastContainer,
   dateLocale, setFormatRegion, fmtTime, readableAccent, accentTextOn,
 } from "./shared.jsx";
@@ -221,7 +221,6 @@ async function forgetPushOnThisDevice() {
 }
 
 function OwnerEntryPage({ lang, setLang }) {
-  const { colors: c } = useTheme();
   const navigate = useNavigate();
   const [owner, setOwner] = useState(null);
   const [staffUser, setStaffUser] = useState(null); // { staffMember, salonData }
@@ -408,11 +407,10 @@ function OwnerEntryPage({ lang, setLang }) {
     setStaffUser(null);
   };
 
-  if (loading) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg, color: c.textLabel, fontFamily: "'Jost',sans-serif", fontSize: 13, letterSpacing: "0.08em" }}>
-      <div style={{ width: 40, height: 40, border: `2px solid ${c.border}`, borderTopColor: ACCENT, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-    </div>
-  );
+  // Zelfde opstartscherm als index.html en RouteFallback (AppSplash in
+  // shared.jsx): openen en verversen = één scherm in het juiste thema, geen
+  // wissel tussen licht en donker (Faisal 10-12-2026).
+  if (loading) return <AppSplash />;
 
   // Herstel-modus gaat vóór alles, óók vóór een actieve sessie: het hele punt
   // is dat de gebruiker eerst een nieuw wachtwoord kiest voordat hij verder mag.
@@ -650,7 +648,6 @@ function SetPasswordScreen({ lang, c, expired, email, onDone }) {
 
 // ─── STAFF ENTRY PAGE (vellu.cc/staff) ──────────────────────
 function StaffEntryPage({ lang, setLang, staffUser: propStaffUser, onLogout: propOnLogout }) {
-  const { colors: c } = useTheme();
   const navigate = useNavigate();
   const [staffUser, setStaffUser] = useState(propStaffUser || null);
   const [loading, setLoading] = useState(!propStaffUser);
@@ -722,11 +719,7 @@ function StaffEntryPage({ lang, setLang, staffUser: propStaffUser, onLogout: pro
     navigate("/owner");
   });
 
-  if (loading) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg }}>
-      <div style={{ width: 40, height: 40, border: `2px solid ${c.border}`, borderTopColor: ACCENT, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-    </div>
-  );
+  if (loading) return <AppSplash />;
 
   if (!staffUser) return null;
 
@@ -862,7 +855,6 @@ function ArrowLeft({ size = 12 }) {
 
 // ─── SALON ROUTE (vellu.cc/salon-naam) ───────────────────────
 function SalonRoute({ lang, setLang }) {
-  const { colors: c } = useTheme();
   const { slug } = useParams();
   const navigate = useNavigate();
   const [salon, setSalon] = useState(null);
@@ -1137,11 +1129,7 @@ function SalonRoute({ lang, setLang }) {
     return () => { if (created) el.remove(); else el.setAttribute("content", prev || "index, follow"); };
   }, [isDemo]);
 
-  if (loading) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg, color: c.textLabel, fontFamily: "'Jost',sans-serif", fontSize: 13, letterSpacing: "0.08em" }}>
-      <div style={{ width: 40, height: 40, border: `2px solid ${c.border}`, borderTopColor: ACCENT, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-    </div>
-  );
+  if (loading) return <AppSplash />;
 
   if (notFound) return <NotFoundView lang={lang} path={slug} />;
   if (closedName !== null) return <SalonClosedView lang={lang} name={closedName} />;
@@ -1567,16 +1555,12 @@ function AppInner({ lang, setLang }) {
 // meer nodig. De privacyverklaring informeert. Eerder: de homepage op 11-11
 // (edf71a9), salonpagina's in deze ronde.
 
-// Route-level Suspense fallback. This used to be `null`, which renders a
-// completely blank page while a lazy chunk downloads — indistinguishable from
-// a crash on a slow mobile connection, and the reason the PWA looked "dead"
-// rather than "busy". A spinner says the app is alive.
+// Route-level Suspense fallback. Was eerst `null` (leeg scherm = leek een
+// crash), daarna een spinner die altijd donker was, ook bij een licht thema:
+// bij openen flitste het scherm donker-licht-donker (10-12-2026). Nu het
+// gedeelde opstartscherm, dat naadloos aansluit op dat van index.html.
 function RouteFallback() {
-  return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "#0d0b0a" }}>
-      <div style={{ width: 40, height: 40, border: "2px solid rgba(237,232,224,0.12)", borderTopColor: ACCENT, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-    </div>
-  );
+  return <AppSplash />;
 }
 
 class ErrorBoundary extends Component {
