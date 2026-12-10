@@ -14,6 +14,40 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: Dashboard opnieuw opgebouwd (DashboardView.jsx): Even
+    // regelen, Vandaag als tijdlijn, cijferstrook gelijk aan Analytics, alle
+    // snelle acties gebleven.
+    id: "2026-12-10h",
+    date: "2026-12-10",
+    title: { nl: "Nieuw dashboard", en: "New dashboard", es: "Nuevo panel" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Je dashboard laat nu zien wat er vandaag speelt: je dag als tijdlijn met de volgende klant bovenaan en je vrije gaten. Tik op een afspraak voor alle knoppen.",
+          en: "Your dashboard now shows what's happening today: your day as a timeline with the next client highlighted and your free gaps. Tap an appointment for all the buttons.",
+          es: "Tu panel ahora muestra lo que pasa hoy: tu día como línea de tiempo, con la siguiente clienta destacada y tus huecos libres. Toca una cita para ver todos los botones.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Onder 'Even regelen' staat wat nog aandacht vraagt: afspraken die je nog niet hebt afgerond, geld dat nog binnen moet komen, de wachtlijst en klanten die aan de beurt zijn.",
+          en: "'To do' lists what still needs attention: appointments you haven't completed yet, money still to come in, the waitlist and clients who are due for a visit.",
+          es: "En 'Pendiente' ves lo que aún necesita atención: citas que todavía no has completado, dinero por cobrar, la lista de espera y clientes a quienes les toca volver.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "De omzet van deze week en maand op je dashboard telt nu precies zoals in Analytics. Alle grafieken en de populaire diensten vind je in Analytics.",
+          en: "This week's and this month's revenue on your dashboard now count exactly as in Analytics. All charts and your popular services are in Analytics.",
+          es: "Los ingresos de esta semana y este mes en tu panel ahora se calculan igual que en Estadísticas. Todos los gráficos y los servicios más populares están en Estadísticas.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: "Zin toevoegen" bij een nog lege taal zette alleen Vellu's
     // zin in die taal (auranails: Nederlands beleid = één zin). Nu vertaalt
     // Opslaan de eigen tekst en laat Vellu's zinnen letterlijk op hun plek; een

@@ -10,7 +10,7 @@
 // "komt terug" of een jaar vergelijken gaat verder terug.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
-  supabase, fetchAllRows, salonNow, fmt, fmtAmt, fmtTime, dateLocale, formatRegion,
+  supabase, salonNow, fmt, fmtAmt, fmtTime, dateLocale, formatRegion,
   ServiceIcon, serviceIconKeyOf, getWhatsAppUrl, salonLangOf, isSaleRow, tzFor,
 } from "./shared.jsx";
 import {
@@ -18,8 +18,8 @@ import {
   clientMetrics, occupancy, busyGrid, firstVisits, addDays, datesFrom, daysBetween,
   lengthIv, revenueSplit,
 } from "./analyticsData.js";
+import { loadApptHistory, mergeHistory } from "./apptHistory.js";
 
-const HIST_COLS = "id, date, time, status, service_id, service_name, service_price, service_duration, service_breakdown, staff_id, staff_name, staff_assignments, client_name, client_email, client_phone, products, is_sale, created_at, cancellation_reason, rebook_nudge_sent, lang";
 
 const KINDS = ["week", "month", "quarter", "year", "custom"];
 
@@ -502,7 +502,7 @@ function ServiceRow({ s, max, last, svc, c, accent, cur, categories }) {
   );
 }
 
-export default function AnalyticsView({ salonData, appts, lang, c, accent, isMobile, cur, toast, reviews, onOpenClients, onOpenSettings }) {
+export default function AnalyticsView({ salonData, appts, lang, c, accent, isMobile, cur, toast, reviews, onOpenClients, onOpenSettings, initialTab = null, onTabChange }) {
   const tx = TX[lang] || TX.en;
   const loc = dateLocale(lang);
   const ownerId = salonData.owner_id;
@@ -522,7 +522,10 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
   const showTeam = staffAll.length > 0;
   const isPro = salonData.plan === "professional";
 
-  const [tab, setTab] = useState("overview");
+  // initialTab: vanaf het dashboard meteen op Klanten openen ("aan de beurt").
+  const [tab, setTabRaw] = useState(() => (["overview", "agenda", "clients", "team"].includes(initialTab) ? initialTab : "overview"));
+  // De gekozen tab blijft bewaard in OwnerApp: terug naar Analytics = dezelfde tab.
+  const setTab = (k) => { setTabRaw(k); onTabChange?.(k); };
   const [period, setPeriod] = useState({ kind: "month", offset: 0 });
   const [custom, setCustom] = useState(() => ({ from: addDays(today, -29), to: today }));
   const [history, setHistory] = useState(null);
@@ -536,7 +539,8 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
     if (!ownerId) return undefined;
     let off = false;
     (async () => {
-      const { data, error } = await fetchAllRows(() => supabase.from("appointments").select(HIST_COLS).eq("owner_id", ownerId).order("id"));
+      // Eén keer per sessie, gedeeld met het dashboard (apptHistory.js).
+      const { data, error } = await loadApptHistory(ownerId);
       if (off) return;
       if (error) setHistFailed(true);
       setHistory(data || []);
@@ -555,12 +559,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
   }, [ownerId, today, salonData.waitlist_enabled]);
 
   // Geschiedenis + wat de app in het geheugen heeft (dat is actueler: realtime).
-  const rows = useMemo(() => {
-    const m = new Map();
-    for (const a of history || []) m.set(a.id, a);
-    for (const a of appts || []) m.set(a.id, a);
-    return [...m.values()];
-  }, [history, appts]);
+  const rows = useMemo(() => mergeHistory(history, appts), [history, appts]);
   const ready = history !== null;
 
   // ── Periode (Overzicht + Team) ──

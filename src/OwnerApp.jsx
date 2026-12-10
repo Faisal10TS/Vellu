@@ -50,6 +50,7 @@ import PhotoCropEditor from "./PhotoCropEditor.jsx";
 import { BreakChip, BreakLine, BreakRow, dayWithValidBreak, overlapsBreak, breakMinutesOf } from "./staffBreak.jsx";
 import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import AnalyticsView from "./AnalyticsView.jsx";
+import DashboardView from "./DashboardView.jsx";
 import { cropImgStyle } from "./photoCrop.js";
 
 // Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
@@ -7171,6 +7172,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Dashboard has its own staff scope (kept separate from the agenda's so
   // switching tabs doesn't silently re-filter the other view).
   const [dashStaff, setDashStaff] = useState(null);
+  // Laatst gekozen Analytics-tab (het dashboard opent hem ook op Klanten).
+  const [analyticsTab, setAnalyticsTab] = useState("overview");
   // Stempelkaart-instellingen: welke rijen op "Anders…" staan (eigen waarde),
   // ook als de eigen waarde toevallig gelijk is aan een van de vaste keuzes.
   const [loyaltyCustom, setLoyaltyCustom] = useState({});
@@ -7762,31 +7765,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     return () => { dood = true; };
   }, [salonData?.owner_id, salonData?.birthday_notify_owner, salonData?.birthday_feature_enabled, salonData?.country_code]);
 
-  // Jaaromzet-tegel op het dashboard. Het geheugenvenster is ~90 dagen, dus
-  // dit haalt éénmalig per sessie het DEEL van het kalenderjaar op dat vóór
-  // dat venster ligt — een "dit jaar"-tegel die stilzwijgend maar een kwart
-  // telt zou liegen. Mislukt de fetch, dan blijft hij null en probeert het
-  // volgende dashboardbezoek het opnieuw. De tegel zelf (yearRevTile, verderop
-  // ná shareOf) telt deze oude rijen op bij de rijen in het geheugen, zodat
-  // afrondingen van vandaag meteen meetellen en de stylist-chip ook hier geldt
-  // (05-10-2026: de tegel toonde altijd de hele salon en bleef een sessie stil).
-  // `until` = de venstergrens op het moment van ophalen: oude rijen tellen
-  // alleen vóór die datum, het geheugen vanaf die datum — nooit dubbel.
-  const [yearOlder, setYearOlder] = useState(null); // { year, until, rows } | null
-  useEffect(() => {
-    if (view !== "dashboard" || yearOlder !== null || !salonData?.owner_id) return;
-    let dood = false;
-    (async () => {
-      const year = fmt(salonNow(salonData)).slice(0, 4);
-      const until = loadedWindowFrom();
-      const jan1 = `${year}-01-01`;
-      // Begint het jaar binnen het venster, dan staat alles al in het geheugen.
-      const rows = jan1 >= until ? [] : await fetchApptsBetween(jan1, until);
-      if (dood || rows === null) return;
-      setYearOlder({ year, until, rows: rows.filter(a => a.date < until) });
-    })();
-    return () => { dood = true; };
-  }, [view, salonData?.owner_id]);
 
   // Het bereik dat de agenda-periodebalk toont, los berekend zodat het effect
   // hieronder kan zien of het (deels) vóór het geladen venster ligt.
@@ -8573,9 +8551,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // geannuleerde afspraak spoorloos verdwijnen, zodat de eigenaar niet meer
   // kon zien dat er ooit iets stond en waarom dat uur nu leeg is.
   const allVisibleAppts = appts.filter(a => !isSaleRow(a));
-  // Alles behalve verkopen: voor tellingen die over AFSPRAKEN gaan (aantal
-  // afspraken, drukste dagen/uren) — geldbedragen gebruiken juist wel `appts`.
-  const apptsNoSales = appts.filter(a => !isSaleRow(a));
   const completedAppts = appts.filter(a => a.status === "completed");
   // Dashboard staff scope — everything on that tab (today's list, expected
   // revenue, the week/month KPI cards and their sparklines) reads from these
@@ -8595,29 +8570,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const todayAppts = (dashStaff ? activeAppts.filter(a => apptInvolvesStaff(a, dashStaff)) : activeAppts)
     .filter(a => a.date === fmt(salonNow(salonData)))
     .sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-  // "Dit jaar"-tegel: de vóór het venster opgehaalde rijen (yearOlder) plus
-  // het geheugen vanaf die grens, met de stylist-chip net als week en maand
-  // (dashPrice: alleen haar aandeel). Zelfde vorm als vroeger: { totaal,
-  // perMaand }, null zolang de oude rijen nog niet binnen zijn.
-  const yearRevTile = useMemo(() => {
-    if (!yearOlder) return null;
-    const today = fmt(salonNow(salonData));
-    const perMaand = Array(12).fill(0);
-    let totaal = 0;
-    const add = (a) => {
-      if (a.status !== "completed" || !a.date || a.date.slice(0, 4) !== yearOlder.year || a.date > today) return;
-      if (dashStaff && !apptInvolvesStaff(a, dashStaff)) return;
-      const n = dashStaff ? shareOf(a, dashStaff) : (parseFloat(a.service_price || 0) || 0);
-      totaal += n;
-      perMaand[parseInt(a.date.slice(5, 7), 10) - 1] += n;
-    };
-    for (const a of yearOlder.rows) if (a.date < yearOlder.until) add(a);
-    for (const a of (salonData.appointments || [])) if (a.date >= yearOlder.until) add(a);
-    return { totaal, perMaand };
-    // shareOf is per render een nieuwe functie, maar leest alleen services en
-    // staff — die staan hier wél bij.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yearOlder, salonData.appointments, dashStaff, salonData.services, salonData.staff, salonData.country_code]);
   // A multi-service booking may have different staff per service. staff_id
   // only holds the "primary" (first service's) staff, so filtering on that
   // alone drops any appointment where the selected staff only handled a
@@ -15966,420 +15918,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             <div className="fade-up" style={{ maxWidth: 960, margin: "0 auto", overflow: "hidden" }}>
               {isMobile && <PTitle sub={t.welcomeBack}>{t.dashboard}</PTitle>}
 
-              {/* Jarige klanten vandaag (optie "Melding als een klant jarig is"). */}
-              {bdayToday.length > 0 && (
-                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 14, marginBottom: 16, background: `${accent}12`, border: `1px solid ${accent}44`, fontSize: 12, color: c.text }}>
-                  <span style={{ display: "inline-flex" }}><NavIcon name="gift" size={18} color={accent} /></span>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>{lang === "nl" ? "Vandaag jarig" : lang === "es" ? "Cumpleaños hoy" : "Birthday today"}</div>
-                    <div style={{ color: c.textSub, marginTop: 1 }}>{bdayToday.join(", ")}</div>
-                  </div>
-                </div>
-              )}
-
-              {/* Onboarding checklist for new salons. Weg zodra de eerste
-                  afspraak er is — óf zodra alle stappen zijn afgevinkt (Faisal
-                  22-09-2026: TT Bonaire had alles gedaan en zag de kaart nog
-                  steeds, omdat er nog geen boeking was). */}
-              {appts.length === 0 && (() => {
-                const steps = [
-                  { done: salonData.services?.length > 0, label: t.addServices, action: () => setView("instellingen") },
-                  { done: !!(salonData.business_hours && Object.values(salonData.business_hours).some(d => !d.closed)), label: t.setHours, action: () => setView("instellingen") },
-                  { done: !!salonData.logo_url, label: t.uploadLogo, action: () => setView("instellingen") },
-                  { done: hasSharedLink, label: t.shareLink + "vellu.cc/" + salonData.id, action: copyLink },
-                ];
-                if (steps.every(x => x.done)) return null;
-                return (
-                <div data-welcome-checklist style={{ background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, padding: "24px 22px", marginBottom: 20 }}>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{t.welcomeVellu}</div>
-                  <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16, lineHeight: 1.6 }}>{t.followSteps}</div>
-                  {steps.map((step, i) => (
-                    <div key={i} onClick={step.action} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, cursor: "pointer", marginBottom: 4, background: step.done ? `${accent}08` : "transparent", border: `1px solid ${step.done ? accent + "22" : c.border}` }}>
-                      <div style={{ width: 22, height: 22, borderRadius: "50%", border: `2px solid ${step.done ? accent : c.textMuted}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        {step.done && <NavIcon name="check" size={12} color={accent} />}
-                      </div>
-                      <div style={{ fontSize: 12, color: step.done ? c.textSub : c.text, textDecoration: step.done ? "line-through" : "none" }}>{step.label}</div>
-                    </div>
-                  ))}
-                  <div onClick={startTour} style={{ fontSize: 11, color: accent, cursor: "pointer", marginTop: 12, paddingLeft: 12 }}>
-                    {lang === "nl" ? "Of bekijk eerst de rondleiding" : lang === "es" ? "O haz primero el recorrido" : "Or take the tour first"}
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 5, verticalAlign: "-1px" }}><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
-                  </div>
-                </div>
-                );
-              })()}
-
-              {/* Staff scope — same chips as the agenda. Everything below
-                  (today's list, expected revenue, week/month/year KPIs, the
-                  rating tile, the 8-week chart and the popular services)
-                  follows it so the numbers always match the appointments
-                  shown. The rating tile then uses her own stars per review
-                  (review_staff, 02-12-2026). */}
-              {(salonData.staff || []).length > 0 && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
-                  <div onClick={() => setDashStaff(null)} style={{
-                    padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600,
-                    letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
-                    background: !dashStaff ? accent : "transparent",
-                    color: !dashStaff ? c.btnOnDark : c.textSub,
-                    border: `1px solid ${!dashStaff ? accent : c.inputBorder}`
-                  }}>{t.everyone}</div>
-                  {(salonData.staff || []).map(m => (
-                    <div key={m.id} onClick={() => setDashStaff(dashStaff === m.id ? null : m.id)} style={{
-                      padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600,
-                      letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
-                      background: dashStaff === m.id ? accent : "transparent",
-                      color: dashStaff === m.id ? c.btnOnDark : c.textSub,
-                      border: `1px solid ${dashStaff === m.id ? accent : c.inputBorder}`
-                    }}>{m.name}</div>
-                  ))}
-                </div>
-              )}
-
-              {/* TODAY HERO — the first thing owners want to know */}
-              {(() => {
-                // "Vandaag" op de klok van de SALON, niet die van het apparaat:
-                // een Bonairiaanse eigenaar met een telefoon op NL-tijd zag om
-                // 20:00 al de afspraken van morgen.
-                const now = salonNow(salonData);
-                const todayStr = fmt(now);
-                // Compare date strings, not Date objects. `new Date("2026-04-20")` parses as
-                // UTC midnight, which misclassifies rows at the day boundary for non-UTC users.
-                // "7 dagen" = vandaag en de 6 dagen ervoor, precies de 7 staafjes
-                // eronder; "30 dagen" idem. Met today-7 / today-30 telde de tegel 8
-                // en 31 dagen en klopte hij niet met zijn eigen grafiek (O5-02).
-                const weekAgoStr = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6));
-                const monthAgoStr = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29));
-                const prevWeekStartStr = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13));
-                // Met een stylist-chip aan telt alleen háár aandeel in een
-                // gecombineerde boeking (staffShareOf); zonder chip de hele prijs.
-                const dashPrice = (a) => dashStaff ? shareOf(a, dashStaff) : parseFloat(a.service_price || 0);
-                const weekRevenue = dashAppts.filter(a => a.status === "completed" && a.date >= weekAgoStr && a.date <= todayStr).reduce((s, a) => s + dashPrice(a), 0);
-                const prevWeekRevenue = dashAppts.filter(a => a.status === "completed" && a.date >= prevWeekStartStr && a.date < weekAgoStr).reduce((s, a) => s + dashPrice(a), 0);
-                const monthRevenue = dashAppts.filter(a => a.status === "completed" && a.date >= monthAgoStr && a.date <= todayStr).reduce((s, a) => s + dashPrice(a), 0);
-                const weekChange = prevWeekRevenue > 0 ? Math.round(((weekRevenue - prevWeekRevenue) / prevWeekRevenue) * 100) : 0;
-                // Met een stylist-chip aan: alleen de reviews waarin zij
-                // beoordeeld is, met haar eigen sterren (02-12-2026).
-                const dashReviews = reviewsOfStaff(salonData.reviews, dashStaff);
-                const avgRating = dashReviews.length > 0 ? fmtRatingAvg(dashReviews.reduce((s, r) => s + r.rating, 0) / dashReviews.length, lang) : "—";
-
-                // Daily revenue for sparklines — key by the LOCAL-time date string to match a.date.
-                const revByDay = {};
-                dashAppts.forEach(a => {
-                  if (a.status !== "completed") return;
-                  revByDay[a.date] = (revByDay[a.date] || 0) + dashPrice(a);
-                });
-                const weekDaily = [];
-                const weekLabels = [];
-                const dayInitialsNL = ["Z", "M", "D", "W", "D", "V", "Z"];
-                const dayInitialsEN = ["S", "M", "T", "W", "T", "F", "S"];
-                const dayInitialsES = ["D", "L", "M", "X", "J", "V", "S"];
-                const dayInitials = lang === "nl" ? dayInitialsNL : lang === "es" ? dayInitialsES : dayInitialsEN;
-                for (let i = 6; i >= 0; i--) {
-                  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-                  weekDaily.push(revByDay[fmt(d)] || 0);
-                  weekLabels.push(dayInitials[d.getDay()]);
-                }
-                const monthDaily = [];
-                const monthLabels = [];
-                for (let i = 29; i >= 0; i--) {
-                  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-                  monthDaily.push(revByDay[fmt(d)] || 0);
-                  // Sparse labels: show day-of-month on every ~5th column so
-                  // the strip reads like a calendar without crowding.
-                  monthLabels.push((29 - i) % 5 === 0 ? String(d.getDate()) : "");
-                }
-                // Bar chart used by the WEEK / MONTH KPI cards. Bars beat a
-                // smoothed curve for sparse daily-revenue data: an empty week
-                // with one €110 day reads as "spike + flat" instead of a
-                // misleading wave. Each bar carries a tiny x-axis tick label
-                // (first letter of the weekday for weeks, week number for the
-                // 30-day version) and the peak bar gets a value pill.
-                const sparkline = (data, color, opts) => {
-                  if (!data || data.length === 0) return null;
-                  const labels = (opts && opts.labels) || [];
-                  const padL = 0, padR = 0, padT = 14, padB = labels.length ? 14 : 4;
-                  const W = 220, H = 80;
-                  const innerW = W - padL - padR;
-                  const innerH = H - padT - padB;
-                  const max = Math.max(...data, 1);
-                  const gap = data.length > 14 ? 1.5 : 3;
-                  const barW = Math.max(2, (innerW - gap * (data.length - 1)) / data.length);
-                  let peakIdx = 0;
-                  data.forEach((v, i) => { if (v > data[peakIdx]) peakIdx = i; });
-                  const peakVal = data[peakIdx];
-                  // Twee decimalen, net als elk ander bedrag in de app: een
-                  // grafieklabel van "€192" naast een tegel van "€192,40" laat
-                  // de eigenaar twijfelen aan haar eigen cijfers. Via fmtAmt, net
-                  // als de tegel: toLocaleString gaf in het Engels "€1,234.50".
-                  return (
-                    <svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ display: "block", overflow: "visible" }}>
-                      {/* Faint baseline so the chart reads as a floor + bars,
-                          not free-floating shapes. */}
-                      <line x1={padL} y1={padT + innerH + 0.5} x2={padL + innerW} y2={padT + innerH + 0.5} stroke={c.border} strokeWidth="0.5" />
-                      {data.map((v, i) => {
-                        const x = padL + i * (barW + gap);
-                        const h = v > 0 ? Math.max(1, (v / max) * innerH) : 0;
-                        const y = padT + innerH - h;
-                        const isPeak = peakVal > 0 && i === peakIdx;
-                        return (
-                          <g key={i}>
-                            <rect
-                              x={x} y={y} width={barW} height={Math.max(0.5, h)}
-                              rx={Math.min(1.5, barW / 2)}
-                              fill={isPeak ? color : `${color}55`}
-                            />
-                          </g>
-                        );
-                      })}
-                      {/* Peak value label sits just above the tallest bar so
-                          the owner can read the magnitude without hovering. */}
-                      {peakVal > 0 && (() => {
-                        const x = padL + peakIdx * (barW + gap) + barW / 2;
-                        const y = padT + innerH - (peakVal / max) * innerH - 3;
-                        const label = fmtAmt(cur, peakVal);
-                        const labelW = Math.max(22, label.length * 5 + 8);
-                        const lx = Math.max(0, Math.min(W - labelW, x - labelW / 2));
-                        return (
-                          <g>
-                            <rect x={lx} y={y - 11} width={labelW} height={12} rx={6} fill={c.bgCard} stroke={`${color}55`} strokeWidth="0.5" />
-                            <text x={lx + labelW / 2} y={y - 2.5} textAnchor="middle" fontSize="8" fontFamily="'Jost', sans-serif" fontWeight="600" fill={color}>{label}</text>
-                          </g>
-                        );
-                      })()}
-                      {/* X-axis tick labels (e.g. M D W D V Z Z) */}
-                      {labels.length > 0 && labels.map((lab, i) => {
-                        const x = padL + i * (barW + gap) + barW / 2;
-                        return (
-                          <text key={i} x={x} y={H - 2} textAnchor="middle" fontSize="7" fontFamily="'Jost', sans-serif" fill={c.textMuted} letterSpacing="0.04em">
-                            {lab}
-                          </text>
-                        );
-                      })}
-                    </svg>
-                  );
-                };
-
-                // Rating breakdown for the rating card
-                const ratingDist = [5, 4, 3, 2, 1].map(r => {
-                  const count = dashReviews.filter(rv => rv.rating === r).length;
-                  const pct = dashReviews.length > 0 ? (count / dashReviews.length) * 100 : 0;
-                  return { rating: r, count, pct };
-                });
-                const todayRevenue = todayAppts.reduce((s, a) => s + dashPrice(a), 0);
-                const todayDate = now.toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" });
-                // KPI-tegel (restyle 16-09): icoontegel + label, serif-getal,
-                // trend-chip, daaronder de grafiek of de sterrenverdeling.
-                const tile = ({ key, icon, label, sub, value, valueColor, chip, body }) => (
-                  <div key={key} className="stat-card" data-dash-tile={key} style={{ display: "flex", flexDirection: "column", padding: isMobile ? "12px 12px" : "14px 16px", minHeight: 0, gap: 8 }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <span className="vl-ico-tile"><NavIcon name={icon} size={15} color="currentColor" /></span>
-                      <div style={{ textAlign: "right", minWidth: 0 }}>
-                        <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel }}>{label}</div>
-                        {sub && <div style={{ fontSize: 9, color: c.textMuted, letterSpacing: "0.06em", textTransform: "uppercase" }}>{sub}</div>}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 24 : 28, fontWeight: 300, color: valueColor || accent, lineHeight: 1, display: "flex", alignItems: "center", gap: 6 }}>{value}</div>
-                      {chip}
-                    </div>
-                    {body}
-                  </div>
-                );
-                // Pijltjes als inline SVG in plaats van pijl-tekens in de tekst
-                // (huisregel: geen pijl-glyphs in UI-tekst, iOS kan ze als emoji tonen).
-                const pijl = (dir) => (
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, verticalAlign: "-1px", marginLeft: dir === "right" ? 4 : 0 }}>
-                    {dir === "up" ? <><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></>
-                      : dir === "down" ? <><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>
-                      : <><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>}
-                  </svg>
-                );
-                const weekChip = weekChange !== 0 ? (
-                  <div style={{ fontSize: 10, color: weekChange > 0 ? c.success : c.danger, display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 8px", borderRadius: 6, background: weekChange > 0 ? `${c.success}18` : `${c.danger}18`, border: `1px solid ${weekChange > 0 ? c.success : c.danger}33`, whiteSpace: "nowrap" }}>
-                    {pijl(weekChange > 0 ? "up" : "down")}{Math.abs(weekChange)}%
-                  </div>
-                ) : null;
-                return (
-                  <>
-                  {/* Referral-actie als event: helemaal bovenaan, alleen zolang
-                      er een actie loopt en tot de eigenaar hem wegklikt. */}
-                  <ReferralEventCard salonData={salonData} lang={lang} c={c} accent={accent} toast={toast} isMobile={isMobile} />
-                  {/* KPI-tegels bovenaan: week, maand, jaar, beoordeling. */}
-                  <div data-dash-tiles style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: isMobile ? 10 : 14, marginBottom: isMobile ? 14 : 18 }}>
-                    {tile({ key: "week", icon: "money", label: isMobile ? (lang === "nl" ? "Deze week" : lang === "es" ? "Esta semana" : "This week") : t.weeklyRevenue, sub: lang === "nl" ? "7 dagen" : lang === "es" ? "7 días" : "7 days", value: `${fmtAmt(cur, weekRevenue)}`, chip: weekChip,
-                      body: <div style={{ minHeight: 44 }}>{sparkline(weekDaily, accent, { labels: weekLabels })}</div> })}
-                    {tile({ key: "month", icon: "analytics", label: isMobile ? (lang === "nl" ? "Deze maand" : lang === "es" ? "Este mes" : "This month") : t.monthlyRevenue, sub: lang === "nl" ? "30 dagen" : lang === "es" ? "30 días" : "30 days", value: `${fmtAmt(cur, monthRevenue)}`,
-                      body: <div style={{ minHeight: 44 }}>{sparkline(monthDaily, accent, { labels: monthLabels })}</div> })}
-                    {tile({ key: "year", icon: "calendar", label: isMobile ? (lang === "nl" ? "Dit jaar" : lang === "es" ? "Este año" : "This year") : t.yearlyRevenue, sub: todayStr.slice(0, 4), value: yearRevTile ? `${fmtAmt(cur, yearRevTile.totaal)}` : "…",
-                      body: <div style={{ minHeight: 44 }}>{sparkline(yearRevTile ? yearRevTile.perMaand : Array(12).fill(0), accent, { labels: (lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN).map(mn => mn[0].toUpperCase()) })}</div> })}
-                    {tile({ key: "rating", icon: "star2", label: t.avgRating, sub: `${dashReviews.length} ${t.reviews?.toLowerCase?.() || "reviews"}`, valueColor: c.text,
-                      value: <>{avgRating}<svg width={16} height={16} viewBox="0 0 20 20" fill={accent}><path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" /></svg></>,
-                      body: dashReviews.length > 0 ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          {ratingDist.map(r => (
-                            <div key={r.rating} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 9, color: c.textMuted }}>
-                              <span style={{ width: 8, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.rating}</span>
-                              <div style={{ flex: 1, height: 5, background: c.inputBg, borderRadius: 3, overflow: "hidden" }}>
-                                <div style={{ height: "100%", width: `${r.pct}%`, background: accent, borderRadius: 3, transition: "width 0.6s cubic-bezier(0.16,1,0.3,1)" }} />
-                              </div>
-                              <span style={{ width: 14, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.count}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : <div style={{ fontSize: 10, color: c.textMuted, padding: "4px 0" }}>{lang === "nl" ? "Nog geen reviews" : lang === "es" ? "Aún no hay reseñas" : "No reviews yet"}</div> })}
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.45fr 1fr", gap: isMobile ? 14 : 18, marginBottom: 22, alignItems: "stretch" }}>
-                    {/* Left: Today's appointments — the hero */}
-                    <div className="vl-card" data-dash-today style={{ padding: isMobile ? "16px 14px" : "20px 22px", position: "relative", overflow: "hidden", display: "flex", flexDirection: "column" }}>
-                      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse 60% 80% at 100% 0%, ${accent}10 0%, transparent 55%)`, pointerEvents: "none" }} />
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14, position: "relative" }}>
-                        <div>
-                          <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{t.today}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 300, color: c.text, lineHeight: 1.15 }}>
-                            {todayAppts.length} {todayAppts.length === 1 ? (lang === "nl" ? "afspraak" : lang === "es" ? "cita" : "appointment") : t.appts.toLowerCase()}
-                          </div>
-                          <div style={{ fontSize: 11, color: c.textMuted, marginTop: 3, textTransform: "capitalize" }}>{todayDate}</div>
-                        </div>
-                        {todayAppts.length > 0 && (
-                          <div style={{ textAlign: "right" }}>
-                            <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Verwacht" : lang === "es" ? "Previsto" : "Expected"}</div>
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: accent }}>{fmtAmt(cur, todayRevenue)}</div>
-                          </div>
-                        )}
-                      </div>
-                      {todayAppts.length === 0 ? (
-                        <div style={{ textAlign: "center", padding: "18px 0 6px", color: c.textMuted, position: "relative", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }}>
-                          <div style={{ marginBottom: 10, opacity: 0.5 }}><NavIcon name="calendar" size={28} color={c.textMuted} /></div>
-                          <div style={{ fontSize: 12 }}>{t.noTodayAppts}</div>
-                          <div style={{ fontSize: 11, color: accent, cursor: "pointer", marginTop: 10 }} onClick={() => setView("agenda")}>{lang === "nl" ? "Bekijk agenda" : lang === "es" ? "Ver agenda" : "View agenda"}{pijl("right")}</div>
-                        </div>
-                      ) : (
-                        <div style={{ position: "relative" }}>
-                          {todayAppts.slice(0, 3).map(a => renderApptCard(a))}
-                          {todayAppts.length > 3 && (
-                            <div style={{ fontSize: 11, color: accent, cursor: "pointer", marginTop: 8, textAlign: "center" }} onClick={() => setView("agenda")}>
-                              {lang === "nl" ? `+ ${todayAppts.length - 3} meer · Bekijk alles` : lang === "es" ? `+ ${todayAppts.length - 3} más · Ver todo` : `+ ${todayAppts.length - 3} more · View all`}{pijl("right")}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right: snelle acties als zwevende tegels (restyle 16-09);
-                        de KPI-kaarten staan sindsdien als tegelrij bovenaan.
-                        Daaronder de populaire diensten, zodat de kolom de
-                        Vandaag-kaart in hoogte volgt. */}
-                    <div data-dash-right style={{ display: "flex", flexDirection: "column", gap: isMobile ? 14 : 18, minWidth: 0 }}>
-                    {(() => {
-                      const heeftKassa = salonData.plan === "professional" && (salonData.products || []).some(p => p.active);
-                      const heeftExport = appts.length > 0;
-                      const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
-                      const acties = [
-                        { key: "add", primary: true, icon: "plus", label: isMobile ? L("+ Afspraak", "+ Booking", "+ Cita") : t.addAppointment, onClick: openAddAppt },
-                        ...(heeftKassa ? [{ key: "kassa", icon: "kassa", label: isMobile ? L("Kassa", "Sale", "Caja") : L("Verkoop / kassa", "Sale / checkout", "Venta / caja"),
-                          // Verse verkoop: ook korting, een gekoppelde kadobon en de
-                          // bevestiging van de vorige klant weg — anders betaalde
-                          // klant B met de kadobon van een afgebroken verkoop van A.
-                          onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setView("kassa"); } }] : []),
-                        { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open je boekingspagina in een nieuw tabblad", "Open your booking page in a new tab", "Abre tu página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer") },
-                        { key: "copy", icon: copied ? "check" : "link", label: copied ? t.copied : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar je boekingspagina", "Copy the link to your booking page", "Copiar el enlace a tu página de reservas"), onClick: copyLink },
-                        ...(heeftExport ? [{ key: "export", icon: "download", label: isMobile ? "Export" : t.exportCalendar,
-                          onClick: () => { const upcoming = appts.filter(a => a.status === "confirmed"); if (upcoming.length === 0) return; exportCalendar(upcoming); } }] : []),
-                        // Live telefoon-agenda: springt naar de abonnements-kaart in
-                        // Instellingen → Planning. Anders dan de eenmalige export
-                        // verschijnen nieuwe afspraken daar vanzelf.
-                        { key: "phone", icon: "calendar", label: isMobile ? L("Telefoon-agenda", "Phone calendar", "Calendario móvil") : L("Koppel telefoon-agenda", "Link phone calendar", "Vincular calendario del móvil"),
-                          title: L("Abonneer je telefoon-agenda — nieuwe afspraken verschijnen er vanzelf", "Subscribe your phone's calendar — new appointments appear automatically", "Suscribe el calendario de tu teléfono — las citas nuevas aparecen solas"),
-                          onClick: () => { setView("instellingen"); setSettingsTab("planning"); setTimeout(() => { try { document.getElementById("cal-feed-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* older browsers */ } }, 400); } },
-                        // Overstappen: komende afspraken uit het oude systeem.
-                        { key: "import", icon: "upload", label: isMobile ? L("Importeer", "Import", "Importar") : L("Afspraken importeren", "Import appointments", "Importar citas"),
-                          title: L("Komende afspraken uit je oude boekingssysteem importeren", "Import upcoming appointments from your old booking system", "Importar las próximas citas de tu sistema de reservas anterior"),
-                          onClick: () => setShowApptImport(true) },
-                      ];
-                      return (
-                        <div className="vl-card" data-quick-actions data-tour="quick-actions" style={{ padding: isMobile ? 14 : 18 }}>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{L("Snelle acties", "Quick actions", "Acciones rápidas")}</div>
-                          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-                            {acties.map(x => (
-                              <button key={x.key} type="button" className={`vl-tile${x.primary ? " primary" : ""}`} title={x.title} onClick={x.onClick}>
-                                <span className="vl-tile-ico"><NavIcon name={x.icon} size={15} color="currentColor" /></span>
-                                <span className="vl-tile-label">{x.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                    {/* Populaire diensten — onder de snelle acties, zodat de rechterkolom
-                        net zo hoog wordt als de Vandaag-kaart (Faisal 16-09: "empty spot"). */}
-                    <div className="vl-card" data-dash-popular style={{ padding: isMobile ? "16px 14px" : "18px 18px", display: "flex", flexDirection: "column", flex: 1 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 16 }}>
-                        <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>{t.popularServices}</div>
-                        <div style={{ fontSize: 9, color: c.textMuted, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Top 5" : "Top 5"}</div>
-                      </div>
-                      {(() => {
-                        // Alleen echte afspraken (kassaverkopen zijn geen dienst) en
-                        // met de stylist-chip mee. Omzet telt pas als de afspraak
-                        // voltooid is: een toekomstige boeking is nog niet verdiend.
-                        const svcStats = {};
-                        apptsNoSales.forEach(a => {
-                          if (a.status !== "completed" && a.status !== "confirmed") return;
-                          if (dashStaff && !apptInvolvesStaff(a, dashStaff)) return;
-                          const n = a.service_name?.split(" — ")[0] || "?";
-                          if (!svcStats[n]) svcStats[n] = { count: 0, revenue: 0, serviceId: a.service_id };
-                          svcStats[n].count += 1;
-                          if (a.status === "completed") svcStats[n].revenue += dashPrice(a);
-                        });
-                        const sorted = Object.entries(svcStats).sort((a, b) => b[1].count - a[1].count).slice(0, 5);
-                        if (sorted.length === 0) return (
-                          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: c.textMuted, gap: 10 }}>
-                            <div style={{ opacity: 0.4 }}><NavIcon name="chart" size={32} color={c.textMuted} /></div>
-                            <div style={{ fontSize: 12 }}>{t.noAppts}</div>
-                          </div>
-                        );
-                        const max = sorted[0][1].count;
-                        return (
-                          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                            {sorted.map(([name, stats], idx) => {
-                              const svc = (salonData.services || []).find(s => s.id === stats.serviceId || (lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)) === name);
-                              const thumb = svc?.photos?.[0]?.url || svc?.photos?.[0];
-                              // Geen foto: het icoon van de dienst; "none" = lege ruimte (geen vakje),
-                              // zodat namen en balken in deze top 5 gelijk blijven.
-                              const ik = thumb ? null : serviceIconKeyOf(svc || { name }, salonData.categories);
-                              return (
-                                <div key={name} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                                  {ik === "none" ? <div aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0 }} /> : (
-                                  <div style={{ width: 40, height: 40, borderRadius: 10, background: c.inputBg, border: `1px solid ${c.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", position: "relative" }}>
-                                    {thumb ? <img src={thumb} alt="" loading="lazy" onError={e => { e.target.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", inset: 0, zIndex: 1 }} /> : null}
-                                    {!thumb && <ServiceIcon name={ik} size={16} color={c.textMuted} />}
-                                  </div>
-                                  )}
-                                  <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
-                                      <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
-                                      <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 15, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, stats.revenue)}</span>
-                                    </div>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                      <div style={{ flex: 1, height: 5, borderRadius: 4, background: c.inputBg, overflow: "hidden" }}>
-                                        <div style={{ height: "100%", borderRadius: 4, background: accent, width: `${(stats.count / max) * 100}%`, transition: "width 0.6s cubic-bezier(0.16,1,0.3,1)" }} />
-                                      </div>
-                                      <span style={{ fontSize: 10, color: c.textMuted, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{stats.count}×</span>
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                    </div>
-                  </div>
-                  </>
-                );
-              })()}
-
               {/* Proefperiode loopt af: banner vanaf 5 dagen vooraf, met knop naar
                   het plan-scherm. Na afloop ziet de salon dit dashboard niet meer
                   (PlanSelectionGate) — daarvoor zijn de mails van
@@ -16438,146 +15976,110 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   </div>
                 );
               })()}
-              {/* Omzetgrafiek over de volle breedte (populaire diensten staan
-                  sinds 16-09 rechts onder de snelle acties). */}
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, marginBottom: 22, alignItems: "stretch" }}>
-                {/* Revenue area chart */}
-                {(() => {
-                  const weeks = [];
-                  const now = salonNow(salonData);
-                  // Monday-start weeks to match the agenda (getDay() returns 0=Sun; shift so Monday=0).
-                  const dowMon = (now.getDay() + 6) % 7;
-                  for (let w = 7; w >= 0; w--) {
-                    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (w * 7 + dowMon));
-                    const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 7);
-                    const wsStr = fmt(weekStart); const weStr = fmt(weekEnd);
-                    // Volgt de stylist-chip net als de tegels erboven: met chip
-                    // alleen háár aandeel (shareOf), zonder chip de hele prijs.
-                    const rev = dashAppts
-                      .filter(a => a.status === "completed" && a.date >= wsStr && a.date < weStr)
-                      .reduce((s, a) => s + (dashStaff ? shareOf(a, dashStaff) : parseFloat(a.service_price || 0)), 0);
-                    const label = formatRegion() === "US" ? `${weekStart.getMonth() + 1}/${weekStart.getDate()}` : `${weekStart.getDate()}/${weekStart.getMonth() + 1}`; // VS: maand eerst
-                    weeks.push({ label, revenue: rev });
-                  }
-                  const total8w = weeks.reduce((s, w) => s + w.revenue, 0);
-                  const maxRev = Math.max(...weeks.map(w => w.revenue), 1);
-                  // Trend compares halves using only non-zero weeks to avoid flat "—" for new salons.
-                  const nonZero = weeks.filter(w => w.revenue > 0);
-                  const avgWeek = nonZero.length ? (total8w / nonZero.length) : 0;
-                  const peakIdx = weeks.reduce((best, w, i) => w.revenue > weeks[best].revenue ? i : best, 0);
-                  const nzFirst = weeks.slice(0, 4).filter(w => w.revenue > 0);
-                  const firstHalfAvg = nzFirst.length ? nzFirst.reduce((s, w) => s + w.revenue, 0) / nzFirst.length : 0;
-                  const nzSecond = weeks.slice(4).filter(w => w.revenue > 0);
-                  const secondHalfAvg = nzSecond.length ? nzSecond.reduce((s, w) => s + w.revenue, 0) / nzSecond.length : 0;
-                  const trendPct = firstHalfAvg > 0 ? Math.round(((secondHalfAvg - firstHalfAvg) / firstHalfAvg) * 100) : 0;
-                  // Chart dimensions — viewBox matches intended pixel size to minimize distortion
-                  const W = 560, H = 220, PAD_L = 16, PAD_R = 16, PAD_TOP = 32, PAD_BOT = 30;
-                  const innerW = W - PAD_L - PAD_R;
-                  const innerH = H - PAD_TOP - PAD_BOT;
-                  const pts = weeks.map((w, i) => {
-                    const x = PAD_L + (i / (weeks.length - 1)) * innerW;
-                    const y = PAD_TOP + innerH - (w.revenue / maxRev) * innerH;
-                    return { x, y, ...w };
-                  });
-                  // Smooth curve via cubic bezier
-                  const smoothPath = pts.reduce((acc, p, i) => {
-                    if (i === 0) return `M${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-                    const prev = pts[i - 1];
-                    const cx1 = prev.x + (p.x - prev.x) / 2;
-                    const cy1 = prev.y;
-                    const cx2 = prev.x + (p.x - prev.x) / 2;
-                    const cy2 = p.y;
-                    return `${acc} C${cx1.toFixed(1)},${cy1.toFixed(1)} ${cx2.toFixed(1)},${cy2.toFixed(1)} ${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-                  }, "");
-                  const areaPath = `${smoothPath} L${pts[pts.length - 1].x.toFixed(1)},${PAD_TOP + innerH} L${pts[0].x.toFixed(1)},${PAD_TOP + innerH} Z`;
-                  const gradId = "rev-grad-" + Math.abs(accent.charCodeAt(1) * 7).toString(16);
-                  return (
-                    <div className="vl-card" style={{ padding: "20px 22px", display: "flex", flexDirection: "column" }}>
-                      {/* Header */}
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                        <div>
-                          <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>{t.revenueOverTime}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300, color: c.text, lineHeight: 1 }}>{fmtAmt(cur, total8w)}</div>
-                          <div style={{ fontSize: 11, color: c.textMuted, marginTop: 4 }}>{lang === "nl" ? "afgelopen 8 weken" : lang === "es" ? "últimas 8 semanas" : "last 8 weeks"}</div>
-                        </div>
-                        <span style={{ fontSize: 10, color: accent, cursor: "pointer", padding: "6px 12px", borderRadius: 8, border: `1px solid ${accent}33`, letterSpacing: "0.06em" }} onClick={() => setView("analytics")}>{t.viewMore}</span>
+
+              {/* Onboarding checklist for new salons. Weg zodra de eerste
+                  afspraak er is — óf zodra alle stappen zijn afgevinkt (Faisal
+                  22-09-2026: TT Bonaire had alles gedaan en zag de kaart nog
+                  steeds, omdat er nog geen boeking was). */}
+              {appts.length === 0 && (() => {
+                const steps = [
+                  { done: salonData.services?.length > 0, label: t.addServices, action: () => setView("instellingen") },
+                  { done: !!(salonData.business_hours && Object.values(salonData.business_hours).some(d => !d.closed)), label: t.setHours, action: () => setView("instellingen") },
+                  { done: !!salonData.logo_url, label: t.uploadLogo, action: () => setView("instellingen") },
+                  { done: hasSharedLink, label: t.shareLink + "vellu.cc/" + salonData.id, action: copyLink },
+                ];
+                if (steps.every(x => x.done)) return null;
+                return (
+                <div data-welcome-checklist style={{ background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, padding: "24px 22px", marginBottom: 20 }}>
+                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{t.welcomeVellu}</div>
+                  <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16, lineHeight: 1.6 }}>{t.followSteps}</div>
+                  {steps.map((step, i) => (
+                    <div key={i} onClick={step.action} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, cursor: "pointer", marginBottom: 4, background: step.done ? `${accent}08` : "transparent", border: `1px solid ${step.done ? accent + "22" : c.border}` }}>
+                      <div style={{ width: 22, height: 22, borderRadius: "50%", border: `2px solid ${step.done ? accent : c.textMuted}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        {step.done && <NavIcon name="check" size={12} color={accent} />}
                       </div>
-                      {/* Chart area — flex grows to fill card */}
-                      <div style={{ flex: 1, display: "flex", alignItems: "stretch", marginTop: 14, minHeight: 180 }}>
-                        <svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" style={{ display: "block", overflow: "visible" }}>
-                          <defs>
-                            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor={accent} stopOpacity="0.35" />
-                              <stop offset="100%" stopColor={accent} stopOpacity="0" />
-                            </linearGradient>
-                          </defs>
-                          {/* Horizontal gridlines — subtle */}
-                          {[0.25, 0.5, 0.75].map(pct => (
-                            <line key={pct} x1={PAD_L} y1={PAD_TOP + innerH * pct} x2={W - PAD_R} y2={PAD_TOP + innerH * pct} stroke={c.border} strokeWidth="1" strokeDasharray="2 4" opacity="0.5" />
-                          ))}
-                          {/* Baseline */}
-                          <line x1={PAD_L} y1={PAD_TOP + innerH} x2={W - PAD_R} y2={PAD_TOP + innerH} stroke={c.border} strokeWidth="1" />
-                          {/* Area fill */}
-                          {maxRev > 0 && <path d={areaPath} fill={`url(#${gradId})`} />}
-                          {/* Smooth line */}
-                          {maxRev > 0 && <path d={smoothPath} fill="none" stroke={accent} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
-                          {/* Peak label — only if there's actual data */}
-                          {pts[peakIdx].revenue > 0 && (
-                            <g>
-                              <rect x={pts[peakIdx].x - 28} y={pts[peakIdx].y - 26} width="56" height="18" rx="9" fill={c.bg} stroke={accent} strokeWidth="1" />
-                              <text x={pts[peakIdx].x} y={pts[peakIdx].y - 13} fontSize="11" fill={accent} textAnchor="middle" fontFamily="'Jost',sans-serif" fontWeight="600">
-                                {fmtAmt(cur, pts[peakIdx].revenue)}
-                              </text>
-                            </g>
-                          )}
-                          {/* Data dots — current week bigger */}
-                          {pts.map((p, i) => (
-                            <g key={i}>
-                              <circle cx={p.x} cy={p.y} r={i === pts.length - 1 ? 5 : 3} fill={c.bg} stroke={accent} strokeWidth={i === pts.length - 1 ? 2.5 : 1.8}>
-                                <title>{p.label} · {fmtAmt(cur, p.revenue)}</title>
-                              </circle>
-                              {i === pts.length - 1 && (
-                                <circle cx={p.x} cy={p.y} r="10" fill={accent} opacity="0.15">
-                                  <animate attributeName="r" values="8;14;8" dur="2s" repeatCount="indefinite" />
-                                  <animate attributeName="opacity" values="0.25;0;0.25" dur="2s" repeatCount="indefinite" />
-                                </circle>
-                              )}
-                            </g>
-                          ))}
-                          {/* X axis labels — first, middle, last */}
-                          {[0, Math.floor(pts.length / 2), pts.length - 1].map(i => (
-                            <text key={i} x={pts[i].x} y={H - 10} fontSize="11" fill={c.textMuted} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"} fontFamily="'Jost',sans-serif">
-                              {pts[i].label}
-                            </text>
-                          ))}
-                        </svg>
-                      </div>
-                      {/* Footer stats row */}
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginTop: 16, paddingTop: 14, borderTop: `1px solid ${c.border}` }}>
-                        <div>
-                          <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3 }}>{lang === "nl" ? "Beste week" : lang === "es" ? "Mejor semana" : "Best week"}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: c.text }}>{fmtAmt(cur, pts[peakIdx].revenue)}</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3 }}>{lang === "nl" ? "Gemiddeld" : lang === "es" ? "Promedio" : "Average"}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: c.text }}>{fmtAmt(cur, avgWeek)}</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3 }}>{lang === "nl" ? "Trend" : lang === "es" ? "Tendencia" : "Trend"}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: trendPct > 0 ? c.success : trendPct < 0 ? c.danger : c.text, display: "flex", alignItems: "center", gap: 4 }}>
-                            {trendPct !== 0
-                              ? <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>{trendPct > 0 ? <><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></> : <><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>}</svg>
-                              : <span>—</span>}
-                            <span>{Math.abs(trendPct)}%</span>
-                          </div>
-                        </div>
-                      </div>
+                      <div style={{ fontSize: 12, color: step.done ? c.textSub : c.text, textDecoration: step.done ? "line-through" : "none" }}>{step.label}</div>
                     </div>
-                  );
+                  ))}
+                  <div onClick={startTour} style={{ fontSize: 11, color: accent, cursor: "pointer", marginTop: 12, paddingLeft: 12 }}>
+                    {lang === "nl" ? "Of bekijk eerst de rondleiding" : lang === "es" ? "O haz primero el recorrido" : "Or take the tour first"}
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 5, verticalAlign: "-1px" }}><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+                  </div>
+                </div>
+                );
+              })()}
+
+              {/* Teamlid kiezen — dezelfde knoppen als in de agenda. Alles
+                  eronder (vandaag, nog afronden, de cijfers) volgt de keuze:
+                  met een teamlid gekozen telt alleen haar deel. */}
+              {(salonData.staff || []).length > 0 && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+                  <button type="button" aria-pressed={!dashStaff} onClick={() => setDashStaff(null)} style={{
+                    padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
+                    letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
+                    background: !dashStaff ? accent : "transparent",
+                    color: !dashStaff ? c.btnOnDark : c.textSub,
+                    border: `1px solid ${!dashStaff ? accent : c.inputBorder}`
+                  }}>{t.everyone}</button>
+                  {(salonData.staff || []).map(m => (
+                    <button type="button" key={m.id} aria-pressed={dashStaff === m.id} onClick={() => setDashStaff(dashStaff === m.id ? null : m.id)} style={{
+                      padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
+                      letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
+                      background: dashStaff === m.id ? accent : "transparent",
+                      color: dashStaff === m.id ? c.btnOnDark : c.textSub,
+                      border: `1px solid ${dashStaff === m.id ? accent : c.inputBorder}`
+                    }}>{m.name}</button>
+                  ))}
+                </div>
+              )}
+
+              {/* Referral-actie als event: alleen zolang er een actie loopt
+                  en tot de eigenaar hem wegklikt. */}
+              <ReferralEventCard salonData={salonData} lang={lang} c={c} accent={accent} toast={toast} isMobile={isMobile} />
+
+              {/* Dashboard (december 2026, DashboardView.jsx): Even regelen,
+                  Vandaag als tijdlijn, een cijferstrook met dezelfde sommen als
+                  Analytics en de snelle acties. De omzettegels, sterren,
+                  populaire diensten en de grafiek van 8 weken staan sindsdien
+                  alleen in Analytics. Jarigen staan in Even regelen. */}
+              <DashboardView
+                salonData={salonData} lang={lang} c={c} accent={accent} isMobile={isMobile} cur={cur}
+                dashStaff={dashStaff} dashAppts={dashAppts} todayAppts={todayAppts} renderApptCard={renderApptCard}
+                receivables={dashStaff ? receivables.filter(a => apptInvolvesStaff(a, dashStaff)) : receivables} bdayToday={bdayToday} isStarter={isStarter}
+                // Snelle acties: dezelfde als vóór december 2026 (alle zeven).
+                quickActions={(() => {
+                  const heeftKassa = salonData.plan === "professional" && (salonData.products || []).some(p => p.active);
+                  const heeftExport = appts.length > 0;
+                  const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+                  const acties = [
+                    { key: "add", primary: true, icon: "plus", label: isMobile ? L("+ Afspraak", "+ Booking", "+ Cita") : t.addAppointment, onClick: openAddAppt },
+                    ...(heeftKassa ? [{ key: "kassa", icon: "kassa", label: isMobile ? L("Kassa", "Sale", "Caja") : L("Verkoop / kassa", "Sale / checkout", "Venta / caja"),
+                      // Verse verkoop: ook korting, een gekoppelde kadobon en de
+                      // bevestiging van de vorige klant weg — anders betaalde
+                      // klant B met de kadobon van een afgebroken verkoop van A.
+                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setView("kassa"); } }] : []),
+                    { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open je boekingspagina in een nieuw tabblad", "Open your booking page in a new tab", "Abre tu página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer") },
+                    { key: "copy", icon: copied ? "check" : "link", label: copied ? t.copied : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar je boekingspagina", "Copy the link to your booking page", "Copiar el enlace a tu página de reservas"), onClick: copyLink },
+                    ...(heeftExport ? [{ key: "export", icon: "download", label: isMobile ? "Export" : t.exportCalendar,
+                      onClick: () => { const upcoming = appts.filter(a => a.status === "confirmed"); if (upcoming.length === 0) return; exportCalendar(upcoming); } }] : []),
+                    // Live telefoon-agenda: springt naar de abonnements-kaart in
+                    // Instellingen → Planning. Anders dan de eenmalige export
+                    // verschijnen nieuwe afspraken daar vanzelf.
+                    { key: "phone", icon: "calendar", label: isMobile ? L("Telefoon-agenda", "Phone calendar", "Calendario móvil") : L("Koppel telefoon-agenda", "Link phone calendar", "Vincular calendario del móvil"),
+                      title: L("Abonneer je telefoon-agenda — nieuwe afspraken verschijnen er vanzelf", "Subscribe your phone's calendar — new appointments appear automatically", "Suscribe el calendario de tu teléfono — las citas nuevas aparecen solas"),
+                      onClick: () => { setView("instellingen"); setSettingsTab("planning"); setTimeout(() => { try { document.getElementById("cal-feed-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* older browsers */ } }, 400); } },
+                    // Overstappen: komende afspraken uit het oude systeem.
+                    { key: "import", icon: "upload", label: isMobile ? L("Importeer", "Import", "Importar") : L("Afspraken importeren", "Import appointments", "Importar citas"),
+                      title: L("Komende afspraken uit je oude boekingssysteem importeren", "Import upcoming appointments from your old booking system", "Importar las próximas citas de tu sistema de reservas anterior"),
+                      onClick: () => setShowApptImport(true) },
+                  ];
+                  return acties;
                 })()}
-
-              </div>
-
+                onOpenAgenda={() => setView("agenda")}
+                onOpenClients={() => setView("klanten")}
+                onOpenInvoices={() => setView("facturen")}
+                onOpenAnalytics={(tab) => { setAnalyticsTab(tab); setView("analytics"); }}
+              />
             </div>
           )}
 
@@ -19489,6 +18991,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 salonData={salonData} appts={appts} lang={lang} c={c} accent={accent} isMobile={isMobile} cur={cur} toast={toast}
                 onOpenClients={() => setView("klanten")}
                 onOpenSettings={(tab) => { setView("instellingen"); setSettingsTab(tab); }}
+                initialTab={analyticsTab} onTabChange={setAnalyticsTab}
                 reviews={(
               <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 14, padding: isMobile ? 16 : "20px 22px", marginBottom: 14 }}>
                 {(() => {
