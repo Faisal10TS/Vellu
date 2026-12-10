@@ -7472,7 +7472,7 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
     setBusy(true);
     try { await onSave(v); } finally { setBusy(false); }
   };
-  const parts = [tt.dashboard, tt.analytics, tt.invoices, tt.settings];
+  const parts = [tt.dashboard, tt.analytics, tt.invoices, tt.settings, L("het Kassa-overzicht", "the Sales overview", "el resumen de Caja")];
   const deel = `${parts.slice(0, -1).join(", ")} ${L("en", "and", "y")} ${parts[parts.length - 1]}`;
   const title = mode === "unlock" ? L("Pincode nodig", "PIN required", "Se necesita el PIN")
     : first === null ? L("Kies een pincode", "Choose a PIN", "Elige un PIN") : L("Nog een keer", "Once more", "Otra vez");
@@ -8137,6 +8137,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [showVouchers, setShowVouchers] = useState(false);
   const [vouchers, setVouchers] = useState(null);
   const [voucherRedeem, setVoucherRedeem] = useState({});
+  // Saloncomputer op slot (10-12-2026): showVouchers === "lookup" = één
+  // kadobon op code zoeken en afboeken, zonder de lijst met kopers en saldi.
+  const [voucherLookupCode, setVoucherLookupCode] = useState("");
+  const [voucherLookupBusy, setVoucherLookupBusy] = useState(false);
+  // Telt elke kadobon-opvraging: een trage oude lijst overschrijft nooit
+  // wat er nu openstaat (bijv. de volledige lijst in het afboekvenster).
+  const voucherReqRef = useRef(0);
   // Kadobon INWISSELEN aan de kassa: code intypen of scannen; het saldo gaat
   // automatisch van het totaal af en wordt bij het afrekenen afgeboekt.
   const [redeemCode, setRedeemCode] = useState("");
@@ -9264,9 +9271,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       }
       toast.show(wasOn
         ? (lang === "nl" ? "Nieuwe pincode opgeslagen" : lang === "es" ? "PIN nuevo guardado" : "New PIN saved")
-        : (lang === "nl" ? `Saloncomputer staat aan en op slot. ${t.dashboard}, ${t.analytics}, ${t.invoices} en ${t.settings} vragen nu je pincode.`
-          : lang === "es" ? `Ordenador del salón activado y bloqueado. ${t.dashboard}, ${t.analytics}, ${t.invoices} y ${t.settings} piden ahora tu PIN.`
-          : `Salon computer is on and locked. ${t.dashboard}, ${t.analytics}, ${t.invoices} and ${t.settings} now ask for your PIN.`));
+        : (lang === "nl" ? `Saloncomputer staat aan en op slot. ${t.dashboard}, ${t.analytics}, ${t.invoices}, ${t.settings} en het Kassa-overzicht vragen nu je pincode.`
+          : lang === "es" ? `Ordenador del salón activado y bloqueado. ${t.dashboard}, ${t.analytics}, ${t.invoices}, ${t.settings} y el resumen de Caja piden ahora tu PIN.`
+          : `Salon computer is on and locked. ${t.dashboard}, ${t.analytics}, ${t.invoices}, ${t.settings} and the Sales overview now ask for your PIN.`));
     } catch {
       toast.show(lang === "nl" ? "Dit lukte niet in deze browser. Staat privé-browsen aan?" : lang === "es" ? "No funcionó en este navegador. ¿Está activada la navegación privada?" : "This didn't work in this browser. Is private browsing on?", "error");
     }
@@ -9336,9 +9343,27 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Ontgrendeld geldt alleen voor de schermen met een slotje: wie een scherm
   // zonder slotje opent (agenda, kassa, klanten), zet het slot er meteen weer
   // op. Zo blijft het niet open als de eigenaar vergeet te vergrendelen.
+  // Kassa (10-12-2026): de tab Overzicht (dagcijfers, verkopen van de dag,
+  // kasboek, rapporten) zit ook achter de pincode; Verkopen blijft open, zodat
+  // het team gewoon kan afrekenen. Terug naar Verkopen = weer op slot.
+  const pcLockedPlace = SALON_PC_LOCKED_VIEWS.has(view) || (view === "kassa" && kassaTab === "overview");
   useEffect(() => {
-    if (salonPc && pcUnlocked && !SALON_PC_LOCKED_VIEWS.has(view)) setPcUnlocked(false);
-  }, [salonPc, pcUnlocked, view]);
+    if (salonPc && pcUnlocked && !pcLockedPlace) setPcUnlocked(false);
+  }, [salonPc, pcUnlocked, pcLockedPlace]);
+  // Gaat het slot erop (Vergrendel, 2 minuten niets, scherm uit, ander
+  // tabblad) terwijl het Kassa-overzicht openstaat: terug naar Verkopen.
+  // Wat vanuit het Overzicht openstond ligt als venster over de Kassa
+  // (alle kadobonnen, een verkoop met Verwijderen); dat gaat ook dicht.
+  useEffect(() => {
+    if (!(pcLocked && kassaTab === "overview")) return;
+    setKassaTab("sell");
+    ++voucherReqRef.current;
+    setShowVouchers((v) => (v === true ? false : v));
+    setSaleDetail(null);
+    setSaleDeleteArm(false);
+    setVoucherRedeem({});
+    setKassaCashbookOpen(false);
+  }, [pcLocked, kassaTab]);
   // Aan- of uitgezet in een ander tabblad: hier meteen meedoen.
   useEffect(() => {
     const id = user?.id;
@@ -15784,12 +15809,42 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
              style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 340, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 22, maxWidth: 520, width: "100%", maxHeight: "80vh", overflowY: "auto" }}>
-            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, marginBottom: 4 }}><NavIcon name="gift" size={14} color="currentColor" /> {lang === "nl" ? "Kadobonnen" : lang === "es" ? "Tarjetas regalo" : "Gift cards"}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, marginBottom: 4 }}><NavIcon name="gift" size={14} color="currentColor" /> {showVouchers === "lookup" ? (lang === "nl" ? "Kadobon afboeken" : lang === "es" ? "Descontar tarjeta regalo" : "Deduct a gift card") : lang === "nl" ? "Kadobonnen" : lang === "es" ? "Tarjetas regalo" : "Gift cards"}</div>
             <div style={{ fontSize: 11, color: c.textSub, marginBottom: 14 }}>
               {lang === "nl" ? "Wisselt een klant een bon in? Boek het bedrag hier af — het restsaldo blijft geldig." : lang === "es" ? "¿Un cliente canjea una tarjeta? Descuenta el importe aquí." : "Client redeeming a card? Deduct the amount here — the rest stays valid."}
             </div>
+            {showVouchers === "lookup" && (
+              <form data-voucher-lookup onSubmit={async (e) => {
+                e.preventDefault();
+                const code = String(voucherLookupCode || "").trim().toUpperCase();
+                if (!code || voucherLookupBusy) return;
+                setVoucherLookupBusy(true);
+                try {
+                  // Alleen letters, cijfers en streepjes: geen jokertekens (% _ *),
+                  // dus nooit een willekeurige bon, alleen precies deze code.
+                  const req = ++voucherReqRef.current;
+                  if (!/^[A-Z0-9-]{3,40}$/.test(code)) { setVoucherRedeem({}); setVouchers([]); return; }
+                  const { data, error } = await supabase.from("gift_vouchers").select("id, code, amount, remaining, active, created_at")
+                    .eq("owner_id", salonData.owner_id).ilike("code", code).limit(1);
+                  if (req !== voucherReqRef.current) return;
+                  if (error) { toast.show(t.somethingWrong, "error"); return; }
+                  setVoucherRedeem({});
+                  setVouchers(data && data.length ? [data[0]] : []);
+                } finally { setVoucherLookupBusy(false); }
+              }} style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+                <input className="input-field" data-voucher-lookup-code autoFocus value={voucherLookupCode} onChange={(e) => setVoucherLookupCode(e.target.value)}
+                  placeholder={lang === "nl" ? "Code van de kadobon" : lang === "es" ? "Código de la tarjeta" : "Gift card code"}
+                  aria-label={lang === "nl" ? "Code van de kadobon" : lang === "es" ? "Código de la tarjeta" : "Gift card code"}
+                  autoCapitalize="characters" autoComplete="off" spellCheck={false} style={{ flex: 1, minWidth: 0, fontSize: 16, textTransform: "uppercase" }} />
+                <button type="submit" className="btn-primary" disabled={voucherLookupBusy || !voucherLookupCode.trim()} style={{ width: "auto", padding: "8px 14px", fontSize: 11 }}>
+                  {lang === "nl" ? "Zoeken" : lang === "es" ? "Buscar" : "Find"}
+                </button>
+              </form>
+            )}
             {vouchers === null ? (
-              <div style={{ fontSize: 12, color: c.textMuted, padding: "14px 0" }}>…</div>
+              showVouchers === "lookup" ? null : <div style={{ fontSize: 12, color: c.textMuted, padding: "14px 0" }}>…</div>
+            ) : vouchers.length === 0 && showVouchers === "lookup" ? (
+              <div data-voucher-lookup-none style={{ fontSize: 12, color: c.textMuted, padding: "4px 0 14px" }}>{lang === "nl" ? "Geen kadobon met deze code." : lang === "es" ? "No hay ninguna tarjeta con este código." : "No gift card with this code."}</div>
             ) : vouchers.length === 0 ? (
               <div style={{ fontSize: 12, color: c.textMuted, padding: "14px 0" }}>{lang === "nl" ? "Nog geen kadobonnen verkocht." : lang === "es" ? "Aún no hay tarjetas vendidas." : "No gift cards sold yet."}</div>
             ) : vouchers.map(v => (
@@ -15799,7 +15854,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <span style={{ fontSize: 12, color: accent, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, parseFloat(v.remaining))} <span style={{ color: c.textMuted, fontSize: 10 }}>/ {fmtAmt(cur, parseFloat(v.amount))}</span></span>
                 </div>
                 <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
-                  {[v.buyer_name, v.buyer_email, fmtNumDate(new Date(v.created_at))].filter(Boolean).join(" · ")}
+                  {[...(showVouchers === "lookup" ? [] : [v.buyer_name, v.buyer_email]), v.created_at ? fmtNumDate(new Date(v.created_at)) : ""].filter(Boolean).join(" · ")}
                   {!v.active && ` · ${lang === "nl" ? "gedeactiveerd" : lang === "es" ? "desactivado" : "deactivated"}`}
                   {v.active && v.remaining <= 0 && ` · ${lang === "nl" ? "volledig gebruikt" : lang === "es" ? "usado por completo" : "fully used"}`}
                 </div>
@@ -15833,7 +15888,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       setVoucherRedeem(s => ({ ...s, [v.id]: "" }));
                       toast.show(lang === "nl" ? `Afgeboekt — restsaldo ${fmtAmt(cur, next)}` : lang === "es" ? `Descontado — saldo ${fmtAmt(cur, next)}` : `Deducted — balance ${fmtAmt(cur, next)}`);
                     }}>{lang === "nl" ? "Afboeken" : lang === "es" ? "Descontar" : "Deduct"}</button>
-                    <button type="button" className="btn-ghost" style={{ marginLeft: "auto", padding: "8px 12px", fontSize: 10, color: c.danger, borderColor: `${c.danger}33` }} onClick={async () => {
+                    {showVouchers !== "lookup" && <button type="button" className="btn-ghost" style={{ marginLeft: "auto", padding: "8px 12px", fontSize: 10, color: c.danger, borderColor: `${c.danger}33` }} onClick={async () => {
                       // Eerst bevestigen: één tik naast "Afboeken" maakte het
                       // saldo van de klant onbruikbaar. Terugzetten kan hieronder.
                       if (!(await showConfirm(lang === "nl"
@@ -15845,13 +15900,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       const { error } = await supabase.from("gift_vouchers").update({ active: false }).eq("id", v.id);
                       if (error) { toast.show(t.somethingWrong, "error"); return; }
                       setVouchers(list => list.map(x => x.id === v.id ? { ...x, active: false } : x));
-                    }}>{lang === "nl" ? "Deactiveren" : lang === "es" ? "Desactivar" : "Deactivate"}</button>
+                    }}>{lang === "nl" ? "Deactiveren" : lang === "es" ? "Desactivar" : "Deactivate"}</button>}
                   </div>
                 )}
                 {/* Gedeactiveerd met saldo: terug te zetten. Een bon die bij het
                     verwijderen van een verkoop is ingetrokken heeft saldo 0 en
                     komt hier dus niet terug. */}
-                {!v.active && parseFloat(v.remaining) > 0 && (
+                {!v.active && parseFloat(v.remaining) > 0 && showVouchers !== "lookup" && (
                   <div style={{ display: "flex", marginTop: 8 }}>
                     <button type="button" className="btn-ghost" style={{ marginLeft: "auto", padding: "8px 12px", fontSize: 10, color: accent, borderColor: `${accent}44` }} onClick={async () => {
                       const { error } = await supabase.from("gift_vouchers").update({ active: true }).eq("id", v.id);
@@ -17231,9 +17286,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         : L("Voorraad bijhouden in Instellingen", "Track stock in Settings", "Controla el inventario en Ajustes"),
                       () => { setView("instellingen"); setSettingsTab("diensten"); })}
                     {tool("gift", "gift", L("Kadobonnen", "Gift cards", "Tarjetas regalo"), L("Beheren en saldo opzoeken", "Manage and look up balances", "Gestionar y consultar saldo"), async () => {
+                      const req = ++voucherReqRef.current;
                       setShowVouchers(true); setVouchers(null);
                       const { data } = await supabase.from("gift_vouchers").select("*").eq("owner_id", salonData.owner_id).order("created_at", { ascending: false }).limit(100);
-                      setVouchers(data || []);
+                      if (req === voucherReqRef.current) setVouchers(data || []);
                     })}
                     {tool("cashbook", "kassa", L("Kasboek", "Cash book", "Libro de caja"), L("Beginsaldo, kas in en uit, tellen", "Opening float, cash in and out, count", "Saldo inicial, entradas y salidas, arqueo"), () => setKassaCashbookOpen(o => !o), kassaCashbookOpen)}
                   </div>
@@ -17284,11 +17340,31 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     lang={lang} c={c} accent={accent} onUpgrade={goUpgrade} />
                 ) : (<>
                   <div data-kassa-tabs role="tablist" style={{ display: "flex", gap: 6, marginBottom: 14 }}>
-                    {[["sell", L("Verkopen", "Sell", "Vender")], ["overview", L("Overzicht", "Overview", "Resumen")]].map(([k, label]) => (
-                      <button key={k} type="button" role="tab" aria-selected={kassaTab === k} onClick={() => setKassaTab(k)} style={chip(kassaTab === k)}>{label}</button>
-                    ))}
+                    {[["sell", L("Verkopen", "Sell", "Vender")], ["overview", L("Overzicht", "Overview", "Resumen")]].map(([k, label]) => {
+                      // Saloncomputer op slot: Overzicht vraagt eerst de pincode.
+                      const locked = pcLocked && k === "overview";
+                      const active = (pcLocked ? "sell" : kassaTab) === k;
+                      return (
+                        <button key={k} type="button" role="tab" data-kassa-tab={k} aria-selected={active}
+                          aria-label={locked ? L("Overzicht (vraagt de pincode)", "Overview (asks for the PIN)", "Resumen (pide el PIN)") : undefined}
+                          onClick={() => { if (locked) setPcDialog({ mode: "unlock", onUnlock: () => setKassaTab("overview") }); else setKassaTab(k); }}
+                          style={{ ...chip(active), display: "inline-flex", alignItems: "center", gap: 5 }}>
+                          {locked && <LockIcon size={12} />}{label}
+                        </button>
+                      );
+                    })}
+                    {/* Op slot staat de lijst met kadobonnen in het Overzicht; een
+                        kadobon afboeken (bijv. voor een behandeling) kan hier,
+                        op code. */}
+                    {pcLocked && (
+                      <button type="button" className="btn-ghost" data-kassa-voucher-lookup
+                        onClick={() => { ++voucherReqRef.current; setVouchers(null); setVoucherRedeem({}); setVoucherLookupCode(""); setShowVouchers("lookup"); }}
+                        style={{ marginLeft: "auto", width: "auto", padding: "6px 12px", fontSize: 10, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <NavIcon name="gift" size={12} color="currentColor" />{L("Kadobon afboeken", "Deduct gift card", "Descontar tarjeta")}
+                      </button>
+                    )}
                   </div>
-                  {kassaTab === "overview" ? overview : (<>
+                  {kassaTab === "overview" && !pcLocked ? overview : (<>
                     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.4fr 1fr", gap: 14, alignItems: "start" }}>
                       {productsCard}
                       {cartCard}
@@ -23496,9 +23572,9 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       )}
                     </div>
                     <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.5, marginBottom: 10 }}>
-                      {lang === "nl" ? `Werkt je team op één computer of iPad in de salon, ingelogd met jouw account? Zet dit dan aan óp die computer. De app opent dan op de agenda, omzet en rapporten zijn weg, en ${t.dashboard}, ${t.analytics}, ${t.invoices} en ${t.settings} vragen jouw pincode. Op je eigen telefoon blijft alles gewoon zichtbaar.`
-                        : lang === "es" ? `¿Tu equipo trabaja en un solo ordenador o iPad del salón, con tu cuenta? Actívalo en ese ordenador. La app se abrirá en el calendario, los ingresos y los informes desaparecen, y ${t.dashboard}, ${t.analytics}, ${t.invoices} y ${t.settings} piden tu PIN. En tu propio teléfono lo sigues viendo todo.`
-                        : `Does your team work on one computer or iPad in the salon, logged in with your account? Turn this on on that computer. The app then opens on the calendar, revenue and reports are hidden, and ${t.dashboard}, ${t.analytics}, ${t.invoices} and ${t.settings} ask for your PIN. Your own phone still shows everything.`}
+                      {lang === "nl" ? `Werkt je team op één computer of iPad in de salon, ingelogd met jouw account? Zet dit dan aan óp die computer. De app opent dan op de agenda, omzet en rapporten zijn weg, en ${t.dashboard}, ${t.analytics}, ${t.invoices}, ${t.settings} en het Kassa-overzicht vragen jouw pincode. Verkopen in de Kassa werkt gewoon. Op je eigen telefoon blijft alles gewoon zichtbaar.`
+                        : lang === "es" ? `¿Tu equipo trabaja en un solo ordenador o iPad del salón, con tu cuenta? Actívalo en ese ordenador. La app se abrirá en el calendario, los ingresos y los informes desaparecen, y ${t.dashboard}, ${t.analytics}, ${t.invoices}, ${t.settings} y el resumen de Caja piden tu PIN. Vender en Caja sigue funcionando. En tu propio teléfono lo sigues viendo todo.`
+                        : `Does your team work on one computer or iPad in the salon, logged in with your account? Turn this on on that computer. The app then opens on the calendar, revenue and reports are hidden, and ${t.dashboard}, ${t.analytics}, ${t.invoices}, ${t.settings} and the Sales overview ask for your PIN. Selling in Sales keeps working. Your own phone still shows everything.`}
                       {salonPc && (lang === "nl" ? " Na je pincode gaat het slot er weer op zodra je een scherm zonder slotje opent (zoals de agenda), na 2 minuten zonder gebruik en als het scherm uitgaat of je naar een andere app gaat."
                         : lang === "es" ? " Tras tu PIN se vuelve a bloquear en cuanto abres una pantalla sin candado (como el calendario), tras 2 minutos sin uso y cuando se apaga la pantalla o cambias de app."
                         : " After your PIN it locks again as soon as you open a screen without the lock (like the calendar), after 2 minutes without use, and when the screen turns off or you switch apps.")}

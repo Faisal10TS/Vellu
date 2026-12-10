@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: saloncomputer op slot: Kassa-tab Overzicht (dagcijfers,
+    // verkopen, kasboek, voorraad, kadobonnen, rapporten) vraagt de pincode;
+    // Verkopen blijft open, met "Kadobon afboeken" op code.
+    id: "2026-12-10n",
+    date: "2026-12-10",
+    title: { nl: "Saloncomputer: Kassa-overzicht op slot", en: "Salon computer: Sales overview locked", es: "Ordenador del salón: resumen de Caja bloqueado" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Staat de saloncomputer op slot, dan vraagt het Overzicht in de Kassa de pincode. Verkopen en afrekenen werken gewoon, en een kadobon afboeken kan op code.",
+          en: "When the salon computer is locked, the Overview in Sales asks for the PIN. Selling and checkout keep working, and a gift card can be deducted by its code.",
+          es: "Con el ordenador del salón bloqueado, el Resumen en Caja pide el PIN. Vender y cobrar siguen funcionando, y una tarjeta regalo se puede descontar con su código.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: saloncomputer op slot: Klanten toont bij een open rekening
     // geen bedragen meer (label, blok Nog te ontvangen, korting/kadobon in
     // verkoopnamen); Betaling registreren filtert Facturen pas na de pincode.
