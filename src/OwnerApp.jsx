@@ -7005,6 +7005,58 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
   );
 }
 
+// ─── LIJSTEN IN PLANNING (blokkades, uitzonderingsdagen) ─────
+// Teamleden met een eigen item, in teamvolgorde: [[id, naam], ...]. Items
+// zonder staff_id gelden voor de hele salon en krijgen geen eigen chip.
+function staffScopeOptions(items, team, fallbackName) {
+  const names = new Map();
+  for (const it of items) {
+    if (!it.staff_id || names.has(it.staff_id)) continue;
+    names.set(it.staff_id, it.staff_name || team.find(m => m.id === it.staff_id)?.name || fallbackName);
+  }
+  const ids = team.map(m => m.id);
+  const rank = id => (ids.indexOf(id) === -1 ? ids.length : ids.indexOf(id));
+  return [...names.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+}
+
+function ScopeChips({ options, value, onChange, accent, c, ...rest }) {
+  return (
+    <div {...rest} style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+      {options.map(([v, label]) => {
+        const on = value === v;
+        return (
+          <button key={v || "all"} type="button" aria-pressed={on} onClick={() => onChange(v)}
+            style={{
+              padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
+              letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
+              background: on ? accent : "transparent",
+              color: on ? c.btnOnDark : c.textSub,
+              border: `1px solid ${on ? accent : c.inputBorder}`,
+            }}>{label}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ShowAllToggle({ expanded, onToggle, moreLabel, lessLabel, accent, ...rest }) {
+  return (
+    <button type="button" className="btn-ghost" {...rest}
+      onClick={(e) => {
+        const btn = e.currentTarget;
+        onToggle();
+        // Na inklappen schiet de lijst omhoog; houd de knop in beeld.
+        if (expanded) setTimeout(() => btn.scrollIntoView({ block: "nearest" }), 0);
+      }}
+      style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: accent, borderColor: `${accent}33` }}>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points={expanded ? "6 15 12 9 18 15" : "6 9 12 15 18 9"} /></svg>
+      {expanded ? lessLabel : moreLabel}
+    </button>
+  );
+}
+
+const PLANNING_LIST_PREVIEW = 5;
+
 // ─── OWNER DASHBOARD ─────────────────────────────────────────
 function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate }) {
   const { colors: themeC, theme } = useTheme();
@@ -7767,6 +7819,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [rem2Custom, setRem2Custom] = useState(null);
   const rem2BeforeEditRef = useRef(0);
   const [showPastExceptions, setShowPastExceptions] = useState(false);
+  // Zelfde filter en inkorting als de blokkadelijst.
+  const [exceptionScope, setExceptionScope] = useState("");
+  const [exceptionShowAll, setExceptionShowAll] = useState(false);
   // Edit targets. When set, the add-form doubles as an edit-form and its save
   // handler updates the existing entry instead of inserting a new one.
   //   exception: { legacy:boolean, id?:string, date:string }
@@ -25030,8 +25085,14 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   // Zelfde vouw als bij de blokkades hieronder: voorbije dagen
                   // achter "Toon eerdere uitzonderingsdagen", nieuwste eerst.
                   const todayDs = fmt(salonNow(salonData));
-                  const upcoming = all.filter(x => x.date >= todayDs);
-                  const past = all.filter(x => x.date < todayDs).reverse();
+                  // Filter per teamlid; een salonbrede uitzondering geldt ook voor haar.
+                  const scopeOpts = staffScopeOptions(all, salonData.staff || [], lang === "nl" ? "Medewerker" : lang === "es" ? "Personal" : "Staff");
+                  const scope = scopeOpts.some(([id]) => id === exceptionScope) ? exceptionScope : "";
+                  const scopeName = scope ? scopeOpts.find(([id]) => id === scope)[1] : "";
+                  const inScope = x => !scope || !x.staff_id || x.staff_id === scope;
+                  const upcoming = all.filter(x => inScope(x) && x.date >= todayDs);
+                  const past = all.filter(x => inScope(x) && x.date < todayDs).reverse();
+                  const shownUpcoming = exceptionShowAll ? upcoming : upcoming.slice(0, PLANNING_LIST_PREVIEW);
                   const row = (x, isPast) => (
                     <div key={x.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
                       <div>
@@ -25082,7 +25143,23 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     </div>
                   );
                   return (<>
-                    {upcoming.map(x => row(x, false))}
+                    {scopeOpts.length > 1 && (
+                      <ScopeChips data-exception-scope-filter accent={accent} c={c} value={scope}
+                        onChange={v => { setExceptionScope(v); setExceptionShowAll(false); }}
+                        options={[["", lang === "nl" ? "Alles" : lang === "es" ? "Todo" : "All"], ...scopeOpts]} />
+                    )}
+                    {scope && upcoming.length === 0 && (
+                      <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10 }}>
+                        {lang === "nl" ? `Geen komende uitzonderingsdagen voor ${scopeName}.` : lang === "es" ? `No hay días excepcionales próximos para ${scopeName}.` : `No upcoming exception days for ${scopeName}.`}
+                      </div>
+                    )}
+                    {shownUpcoming.map(x => row(x, false))}
+                    {upcoming.length > PLANNING_LIST_PREVIEW && (
+                      <ShowAllToggle data-exception-show-all accent={accent} expanded={exceptionShowAll}
+                        onToggle={() => setExceptionShowAll(v => !v)}
+                        lessLabel={lang === "nl" ? "Toon minder" : lang === "es" ? "Mostrar menos" : "Show less"}
+                        moreLabel={lang === "nl" ? `Toon alle ${upcoming.length} uitzonderingsdagen` : lang === "es" ? `Mostrar los ${upcoming.length} días excepcionales` : `Show all ${upcoming.length} exception days`} />
+                    )}
                     {past.length > 0 && (
                       <button type="button" className="btn-ghost" data-past-exceptions-toggle onClick={() => setShowPastExceptions(v => !v)}
                         style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
@@ -25094,7 +25171,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     )}
                     {/* Alles in één keer weg (02-12-2026), bovenaan zodat je
                         niet eerst langs de hele lijst hoeft. */}
-                    {showPastExceptions && past.length > 0 && (
+                    {/* Wist ALLE eerdere uitzonderingsdagen, dus niet bij een teamlid-filter. */}
+                    {showPastExceptions && past.length > 0 && !scope && (
                       <button type="button" className="btn-ghost" data-delete-past-exceptions
                         disabled={!!pastPurging || autoDeleteSaving} aria-busy={pastPurging === "exceptions" || undefined}
                         onClick={() => purgePastEntries("exceptions", { listCount: past.length })}
@@ -25209,6 +25287,8 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           update(d => { d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
                           toast.show(lang === "nl" ? "Uitzonderingsdag toegevoegd" : lang === "es" ? "Día de excepción añadido" : "Exception day added");
                         }
+                        // Valt de opgeslagen dag buiten het teamlid-filter, dan weer alles tonen.
+                        if (exceptionScope && newException.staff_id && newException.staff_id !== exceptionScope) setExceptionScope("");
                         setNewException({ date: "", open: "09:00", close: "17:30", staff_id: "" });
                         setShowExceptionForm(false);
                         setEditingException(null);
@@ -25218,7 +25298,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   </div>
                 </>) : (
                   <button className="btn-ghost" style={{ width: "100%", marginTop: 8, fontSize: 10, borderStyle: "dashed", borderColor: `${accent}33`, color: accent }}
-                    onClick={() => { setEditingException(null); setNewException({ date: "", open: "09:00", close: "17:30", staff_id: "" }); setShowExceptionForm(true); }}>{t.addException}</button>
+                    onClick={() => { setEditingException(null); setNewException({ date: "", open: "09:00", close: "17:30", staff_id: (salonData.staff || []).some(m => m.id === exceptionScope) ? exceptionScope : "" }); setShowExceptionForm(true); }}>{t.addException}</button>
                 )}
               </div>
 
@@ -25288,39 +25368,15 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   // De schakelaar hieronder ruimt ALLE eerdere blokkades op, dus
                   // hij krijgt de telling zonder teamlid-filter.
                   pastBlockedListCountRef.current = all.filter(isPastGroup).length;
-                  // Filter per teamlid: een chip alleen voor wie zelf iets
-                  // geblokkeerd heeft (teamvolgorde). Een salonbrede blokkade
-                  // geldt ook voor dat teamlid, dus die staat er altijd bij.
-                  const scopeLabels = new Map();
-                  for (const g of all) {
-                    const s = g.v.staff_id;
-                    if (!s || scopeLabels.has(s)) continue;
-                    scopeLabels.set(s, g.v.staff_name || ((salonData.staff || []).find(m => m.id === s)?.name) || (lang === "nl" ? "Medewerker" : lang === "es" ? "Personal" : "Staff"));
-                  }
-                  const teamIds = (salonData.staff || []).map(m => m.id);
-                  const rankOf = s => (teamIds.indexOf(s) === -1 ? teamIds.length : teamIds.indexOf(s));
-                  const scopes = [...scopeLabels.keys()].sort((a, b) => rankOf(a) - rankOf(b));
+                  // Filter per teamlid; een salonbrede blokkade geldt ook voor haar.
                   // Een gekozen teamlid zonder blokkades meer valt terug op alles.
-                  const scope = scopeLabels.has(blockedScope) ? blockedScope : "";
+                  const scopeOpts = staffScopeOptions(all.map(g => g.v), salonData.staff || [], lang === "nl" ? "Medewerker" : lang === "es" ? "Personal" : "Staff");
+                  const scope = scopeOpts.some(([id]) => id === blockedScope) ? blockedScope : "";
+                  const scopeName = scope ? scopeOpts.find(([id]) => id === scope)[1] : "";
                   const inScope = g => !scope || !g.v.staff_id || g.v.staff_id === scope;
                   const upcoming = all.filter(g => inScope(g) && !isPastGroup(g));
                   const past = all.filter(g => inScope(g) && isPastGroup(g)).reverse();
-                  const PREVIEW = 5;
-                  const shownUpcoming = blockedShowAll ? upcoming : upcoming.slice(0, PREVIEW);
-                  const chip = (value, label) => {
-                    const on = scope === value;
-                    return (
-                      <button key={value || "all"} type="button" aria-pressed={on}
-                        onClick={() => { setBlockedScope(value); setBlockedShowAll(false); }}
-                        style={{
-                          padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
-                          letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
-                          background: on ? accent : "transparent",
-                          color: on ? c.btnOnDark : c.textSub,
-                          border: `1px solid ${on ? accent : c.inputBorder}`,
-                        }}>{label}</button>
-                    );
-                  };
+                  const shownUpcoming = blockedShowAll ? upcoming : upcoming.slice(0, PLANNING_LIST_PREVIEW);
                   const row = (g, isPast) => {
                   const v = g.v;
                   const date = g.dates[0];
@@ -25398,33 +25454,22 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   );
                   };
                   return (<>
-                    {scopes.length > 1 && (
-                      <div data-blocked-scope-filter style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-                        {chip("", lang === "nl" ? "Alles" : lang === "es" ? "Todo" : "All")}
-                        {scopes.map(s => chip(s, scopeLabels.get(s)))}
-                      </div>
+                    {scopeOpts.length > 1 && (
+                      <ScopeChips data-blocked-scope-filter accent={accent} c={c} value={scope}
+                        onChange={v => { setBlockedScope(v); setBlockedShowAll(false); }}
+                        options={[["", lang === "nl" ? "Alles" : lang === "es" ? "Todo" : "All"], ...scopeOpts]} />
                     )}
                     {scope && upcoming.length === 0 && (
                       <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10 }}>
-                        {lang === "nl" ? `Geen komende blokkades voor ${scopeLabels.get(scope)}.` : lang === "es" ? `No hay bloqueos próximos para ${scopeLabels.get(scope)}.` : `No upcoming blocks for ${scopeLabels.get(scope)}.`}
+                        {lang === "nl" ? `Geen komende blokkades voor ${scopeName}.` : lang === "es" ? `No hay bloqueos próximos para ${scopeName}.` : `No upcoming blocks for ${scopeName}.`}
                       </div>
                     )}
                     {shownUpcoming.map(g => row(g, false))}
-                    {upcoming.length > PREVIEW && (
-                      <button type="button" className="btn-ghost" data-blocked-show-all
-                        onClick={(e) => {
-                          const btn = e.currentTarget;
-                          const collapsing = blockedShowAll;
-                          setBlockedShowAll(v => !v);
-                          // Na inklappen schiet de lijst omhoog; houd de knop in beeld.
-                          if (collapsing) setTimeout(() => btn.scrollIntoView({ block: "nearest" }), 0);
-                        }}
-                        style={{ width: "100%", fontSize: 11, padding: "9px 14px", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: accent, borderColor: `${accent}33` }}>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points={blockedShowAll ? "6 15 12 9 18 15" : "6 9 12 15 18 9"} /></svg>
-                        {blockedShowAll
-                          ? (lang === "nl" ? "Toon minder" : lang === "es" ? "Mostrar menos" : "Show less")
-                          : (lang === "nl" ? `Toon alle ${upcoming.length} blokkades` : lang === "es" ? `Mostrar los ${upcoming.length} bloqueos` : `Show all ${upcoming.length} blocks`)}
-                      </button>
+                    {upcoming.length > PLANNING_LIST_PREVIEW && (
+                      <ShowAllToggle data-blocked-show-all accent={accent} expanded={blockedShowAll}
+                        onToggle={() => setBlockedShowAll(v => !v)}
+                        lessLabel={lang === "nl" ? "Toon minder" : lang === "es" ? "Mostrar menos" : "Show less"}
+                        moreLabel={lang === "nl" ? `Toon alle ${upcoming.length} blokkades` : lang === "es" ? `Mostrar los ${upcoming.length} bloqueos` : `Show all ${upcoming.length} blocks`} />
                     )}
                     {past.length > 0 && (
                       <button type="button" className="btn-ghost" data-past-blocked-toggle onClick={() => setShowPastBlocked(v => !v)}

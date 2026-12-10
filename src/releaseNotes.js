@@ -14,6 +14,22 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026, vervolg op 2026-12-10a: dezelfde opbouw voor de uitzonderingsdagen.
+    id: "2026-12-10b",
+    date: "2026-12-10",
+    title: { nl: "Overzichtelijke uitzonderingsdagen", en: "Tidier exception days", es: "Días de excepción más claros" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Ook bij Uitzonderingsdagen zie je eerst de volgende 5, de rest met één tik. Kies een teamlid om alleen de dagen te zien die voor haar of hem gelden.",
+          en: "Exception days now also show the next 5 first, the rest with one tap. Pick a team member to see only the days that apply to them.",
+          es: "En Días de excepción también ves primero los 5 próximos, el resto con un toque. Elige a alguien del equipo para ver solo los días que le afectan.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026 (TTNB Den Haag): de lijst "Blokkeer dagen of tijden" werd
     // met tientallen tijdblokkades van Esther en Lady onoverzichtelijk lang.
     id: "2026-12-10a",
