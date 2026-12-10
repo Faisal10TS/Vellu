@@ -14,6 +14,40 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: Analytics opnieuw opgebouwd (AnalyticsView.jsx +
+    // analyticsData.js): één periodekeuze met vergelijking, tabs Overzicht /
+    // Agenda / Klanten / Team.
+    id: "2026-12-10f",
+    date: "2026-12-10",
+    title: { nl: "Nieuwe Analytics", en: "New Analytics", es: "Nuevas estadísticas" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Analytics is vernieuwd. Kies een week, maand, kwartaal, jaar of eigen periode en zie meteen hoe die zich verhoudt tot de periode ervoor.",
+          en: "Analytics has been redesigned. Pick a week, month, quarter, year or your own dates and see right away how it compares with the period before.",
+          es: "Hemos renovado las estadísticas. Elige una semana, un mes, un trimestre, un año o tus propias fechas y ve al momento cómo se compara con el periodo anterior.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Onder Agenda zie je hoe vol de komende twee weken staan, je rustigste dag met de vrije plekken om te delen, en op welke uren het meestal druk is.",
+          en: "Under Agenda you see how full the next two weeks are, your quietest day with its open slots to share, and which hours are usually busy.",
+          es: "En Agenda ves qué tan llenas están las próximas dos semanas, tu día más tranquilo con los huecos libres para compartir y a qué horas suele haber más trabajo.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Onder Klanten zie je hoeveel klanten terugkomen, wie er weer aan de beurt is (met een WhatsApp-knop) en wie je vaste klanten zijn.",
+          en: "Under Clients you see how many clients come back, who is due for a visit (with a WhatsApp button) and who your regulars are.",
+          es: "En Clientes ves cuántos clientes vuelven, a quién le toca volver (con un botón de WhatsApp) y quiénes son tus clientes habituales.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026 (TTNB Den Haag): naast 10/20/25/50/100% nu ook "Anders" bij de
     // no-show-vergoeding: elk heel percentage van 1 tot en met 100.
     id: "2026-12-10e",
