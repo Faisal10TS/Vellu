@@ -14,6 +14,25 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: "Zin toevoegen" bij een nog lege taal zette alleen Vellu's
+    // zin in die taal (auranails: Nederlands beleid = één zin). Nu vertaalt
+    // Opslaan de eigen tekst en laat Vellu's zinnen letterlijk op hun plek; een
+    // vertaling met alleen die zinnen vult Opslaan aan uit de eigen tekst.
+    id: "2026-12-10g",
+    date: "2026-12-10",
+    title: { nl: "Boekingsbeleid in elke taal compleet", en: "Your booking policy, complete in every language", es: "Tu política de reservas, completa en cada idioma" },
+    items: [
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Zette je de no-show- of annuleringszin in je beleid terwijl een andere taal nog leeg was, dan kreeg die taal alleen die ene zin. Nu krijgt die taal bij Opslaan je hele beleid, vertaald, met de zin op dezelfde plek. Had een vertaling alleen zo'n zin, dan vult Opslaan de rest aan vanuit je eigen tekst. Een nieuw percentage of een nieuwe termijn verandert nu ook in de vertalingen meteen mee.",
+          en: "If you added the no-show or cancellation sentence while another language was still empty, that language only got that one sentence. Now, when you save, it gets your whole policy, translated, with the sentence in the same place. If a translation only had such a sentence, Save fills in the rest from your own text. A new percentage or deadline now also updates right away in the translations.",
+          es: "Si añadías la frase de ausencias o de cancelación cuando otro idioma aún estaba vacío, ese idioma solo recibía esa frase. Ahora, al guardar, recibe toda tu política, traducida, con la frase en el mismo lugar. Si una traducción solo tenía esa frase, Guardar completa el resto a partir de tu propio texto. Un nuevo porcentaje o plazo ahora también cambia al momento en las traducciones.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: Analytics opnieuw opgebouwd (AnalyticsView.jsx +
     // analyticsData.js): één periodekeuze met vergelijking, tabs Overzicht /
     // Agenda / Klanten / Team.

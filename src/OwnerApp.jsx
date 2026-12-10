@@ -1729,7 +1729,10 @@ function RevenueReportBlock({ salonData, completedAppts, lang, c, accent, toast,
 // Small DeepL-backed translate helper. Sits in a label row next to a text
 // input; clicking pulls the string from the OTHER language and fills THIS
 // field. Disabled while the source is empty or a request is in flight.
-function TranslateBtn({ sourceText, sourceLang, targetLang, onResult, accent }) {
+// translate (optioneel): async (tekst) => vertaling of null, in plaats van één
+// DeepL-verzoek met de hele tekst. Het boekingsbeleid laat zo Vellu's eigen
+// zinnen letterlijk op hun plek (translatePolicy).
+function TranslateBtn({ sourceText, sourceLang, targetLang, onResult, accent, translate }) {
   const [loading, setLoading] = useState(false);
   const src = (sourceText || "").trim();
   const disabled = loading || !src;
@@ -1737,10 +1740,15 @@ function TranslateBtn({ sourceText, sourceLang, targetLang, onResult, accent }) 
     if (disabled) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("translate-text", {
-        body: { texts: [src], source_lang: sourceLang, target_lang: targetLang },
-      });
-      if (!error && data?.translations?.[0]) onResult(data.translations[0]);
+      if (translate) {
+        const r = await translate(src);
+        if (r) onResult(r);
+      } else {
+        const { data, error } = await supabase.functions.invoke("translate-text", {
+          body: { texts: [src], source_lang: sourceLang, target_lang: targetLang },
+        });
+        if (!error && data?.translations?.[0]) onResult(data.translations[0]);
+      }
     } catch { /* swallowed — silent no-op if DeepL is unreachable */ }
     setLoading(false);
   };
@@ -1796,7 +1804,10 @@ const NL_SET_IN_ES = new Set();
 // gebruikt het om een zelf aangepaste vertaling bij opslaan niet opnieuw te
 // vertalen; de formulieren van Diensten vergelijken met de opgeslagen rij en
 // hebben het niet nodig.
-function AutoTranslateField({ nlValue, enValue, setNl, setEn, esValue, onEsChange, onHandEdit, lang, accent, placeholder, textarea, rows, label, hintSuffix }) {
+// translateWith(tekst, vanTaal, naarTaal): optioneel, async, voor de vertaalknop
+// in "… versie bewerken" (zie TranslateBtn translate). Het boekingsbeleid laat
+// zo Vellu's eigen zinnen letterlijk op hun plek staan.
+function AutoTranslateField({ nlValue, enValue, setNl, setEn, esValue, onEsChange, onHandEdit, translateWith, lang, accent, placeholder, textarea, rows, label, hintSuffix }) {
   const { colors: c } = useTheme();
   // Welke andere taal open staat om zelf te bewerken (null = geen).
   const [openLg, setOpenLg] = useState(null);
@@ -1889,7 +1900,8 @@ function AutoTranslateField({ nlValue, enValue, setNl, setEn, esValue, onEsChang
               {panelTitle}
             </span>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <TranslateBtn sourceText={current.val} sourceLang={sourceLang} targetLang={open.targetLang} accent={accent} onResult={open.fromButton} />
+              <TranslateBtn sourceText={current.val} sourceLang={sourceLang} targetLang={open.targetLang} accent={accent} onResult={open.fromButton}
+                translate={translateWith ? (t) => translateWith(t, ownLg, open.lg) : undefined} />
               <button type="button" onClick={() => setOpenLg(null)} aria-label={isNl ? "Sluiten" : isEs ? "Cerrar" : "Close"}
                 style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", padding: 2, lineHeight: 0, display: "inline-flex" }}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>
@@ -7271,13 +7283,28 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const NEG = /\b(?:without|sin|zonder)\s+(?:(?:te|to|prior|previous|having|haber|previa|previo|eerst|first)\s+)?(?:cancel|annul|afmeld)\w*/gi;
     return String(all).split(/\n|[.!?;](?:\s+|$)/).some(z => { const r = z.replace(NEG, ""); return /(annul|cancel)/i.test(r) && /\d\s?%/.test(r); });
   };
-  const addLateCancelToPolicy = (pct, hours) => update(d => {
-    const nl = (d.booking_policy || "").trim(), en = (d.booking_policy_en || "").trim(), es = (d.booking_policy_es || "").trim();
-    if (!nl.includes(lateCancelSentence(pct, "nl", hours))) d.booking_policy = (nl ? nl + "\n" : "") + lateCancelSentence(pct, "nl", hours);
-    if (!en.includes(lateCancelSentence(pct, "en", hours))) d.booking_policy_en = (en ? en + "\n" : "") + lateCancelSentence(pct, "en", hours);
-    if (es && !es.includes(lateCancelSentence(pct, "es", hours))) d.booking_policy_es = es + "\n" + lateCancelSentence(pct, "es", hours);
+  // Een Vellu-zin in het beleid zetten (no-show, late annulering): achter elke
+  // taal die al tekst heeft. Een lege taal krijgt Vellu's zinnen letterlijk
+  // (die van een gevulde taal, plus deze), ook ES: zo ziet de eigenaar de zin
+  // in zijn eigen veld en staat hij er, ook als het vertalen bij Opslaan
+  // mislukt (een leeg NL-beleid heft de akkoordplicht bij boeken op).
+  // Heeft een andere taal eigen tekst, dan vult Opslaan die taal aan met de
+  // vertaling ervan (zie "alleen Vellu's zinnen" in de opslagknop). Vóór
+  // 10-12-2026 bleef het daar bij die ene zin.
+  const policyAddVelluSentence = (d, zinVan) => {
+    const KEY = { nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" };
+    const tekst = (lg) => String(d[KEY[lg]] || "").trim();
+    const voorbeeld = ["nl", "en", "es"].find(lg => tekst(lg));
+    const al = voorbeeld ? splitVelluPolicy(tekst(voorbeeld), voorbeeld, noShowFeeSentence) : null;
+    for (const lg of ["nl", "en", "es"]) {
+      const t = tekst(lg), z = zinVan(lg);
+      if (t) { if (!t.includes(z)) d[KEY[lg]] = `${t}\n${z}`; continue; }
+      const zinnen = al ? al.zinnenIn(lg) : "";
+      d[KEY[lg]] = zinnen.includes(z) ? zinnen : [zinnen, z].filter(Boolean).join("\n");
+    }
     return d;
-  });
+  };
+  const addLateCancelToPolicy = (pct, hours) => update(d => policyAddVelluSentence(d, lg => lateCancelSentence(pct, lg, hours)));
   // Valt deze afspraak binnen de annuleringstermijn van de salon (of is hij al
   // begonnen)? Zelfde klok als de no-show-knop (salonNow = wandklok van de salon).
   const inLateCancelWindow = (a) => {
@@ -7327,15 +7354,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Alleen of het beleid no-shows noemt (in eigen woorden mag ook — "Staat al
   // in mijn beleid"); niet de exacte zin of het percentage.
   const policyMentionsNoShowFee = () => /no[- ]?show/i.test(`${salonData.booking_policy || ""}\n${salonData.booking_policy_en || ""}\n${salonData.booking_policy_es || ""}`);
-  // Spaanse versie: alleen aanvullen als er al Spaanse tekst staat. Is hij
-  // leeg, dan vertaalt Opslaan hem straks uit de rest (met deze zin erin).
-  const addNoShowFeeToPolicy = (pct) => update(d => {
-    const nl = (d.booking_policy || "").trim(), en = (d.booking_policy_en || "").trim(), es = (d.booking_policy_es || "").trim();
-    if (!nl.includes(noShowFeeSentence(pct, "nl"))) d.booking_policy = (nl ? nl + "\n" : "") + noShowFeeSentence(pct, "nl");
-    if (!en.includes(noShowFeeSentence(pct, "en"))) d.booking_policy_en = (en ? en + "\n" : "") + noShowFeeSentence(pct, "en");
-    if (es && !es.includes(noShowFeeSentence(pct, "es"))) d.booking_policy_es = es + "\n" + noShowFeeSentence(pct, "es");
-    return d;
-  });
+  // Lege talen: zie policyAddVelluSentence.
+  const addNoShowFeeToPolicy = (pct) => update(d => policyAddVelluSentence(d, lg => noShowFeeSentence(pct, lg)));
   // Boekingsbeleid zoals het het laatst uit de database kwam (laden of
   // opslaan). Opslaan vergelijkt hiermee welke taal de eigenaar veranderde,
   // zodat de vertalingen die taal volgen (zie de opslagknop).
@@ -7351,6 +7371,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // laden, opslaan en "Niet opslaan".
   const policyEditsLeeg = () => ({ seq: 0, src: { nl: 0, en: 0, es: 0 }, hand: { nl: 0, en: 0, es: 0 } });
   const policyEditRef = useRef(policyEditsLeeg());
+  // Talen van het beleid die Opslaan wilde (her)vertalen maar waarvan het
+  // vertalen mislukte: de volgende keer Opslaan opnieuw (zie saveSettings).
+  const policyRetryRef = useRef([]);
   // Spaanse interface, salon met beleid maar nog zonder Spaanse versie (alles
   // van vóór 12-11-2026): één keer vertalen uit EN (of NL), zodat het veld niet
   // leeg lijkt. Pas Opslaan bewaart het. Als "geladen" gemarkeerd, dus Opslaan
@@ -7362,9 +7385,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const en = (salonData.booking_policy_en || "").trim(), nl = (salonData.booking_policy || "").trim();
     if (!en && !nl) return;
     policyEsAutoRef.current = true;
-    supabase.functions.invoke("translate-text", { body: { texts: [en || nl], source_lang: en ? "EN" : "NL", target_lang: "ES" } })
-      .then(({ data, error }) => {
-        const es = !error && data?.translations?.[0];
+    // Vellu's zinnen letterlijk op hun plek (translatePolicy), zodat de chips
+    // ze ook in het Spaans bijwerken.
+    translatePolicy(en || nl, en ? "en" : "nl", "es", noShowFeeSentence)
+      .then((es) => {
         if (!es) return;
         update(d => {
           if ((d.booking_policy_es || "").trim()) return d;
@@ -8192,6 +8216,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         }
         policyLoadedRef.current = { nl: (data.booking_policy || "").trim(), en: (data.booking_policy_en || "").trim(), es: (data.booking_policy_es || "").trim() };
         policyEditRef.current = policyEditsLeeg();
+        policyRetryRef.current = [];
         setSalonData(prev => ({
           ...prev,
           owner_id: data.id,
@@ -8953,11 +8978,33 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // lege ES valt op de boekingspagina terug op EN.
     const polIn = { booking_policy: salonData.booking_policy || "", booking_policy_en: salonData.booking_policy_en || "", booking_policy_es: salonData.booking_policy_es || "" };
     const polLoaded = policyLoadedRef.current || { nl: "", en: "", es: "" };
-    const polWork = { ...polIn };
     const POL_KEY = { nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" };
-    const polNow = (lg) => polIn[POL_KEY[lg]].trim();
-    const veranderd = (lg) => polNow(lg) !== polLoaded[lg];
     const ed = policyEditRef.current || policyEditsLeeg();
+    // Telt hier als leeg, zodat Opslaan hem met de vertaling van het hele
+    // beleid vult (lukt dat niet, dan blijft de tekst staan, zie hieronder):
+    //  - door Vellu gevuld: bij het laden leeg, nu alleen Vellu's zinnen
+    //    ("Zin toevoegen" zet ze in elke lege taal, zie policyAddVelluSentence);
+    //  - een taal waarvan het vertalen de vorige keer Opslaan mislukte.
+    // Nooit een taal die de eigenaar sindsdien zelf typte.
+    // Mislukt vertalen onthoudt Opslaan ook op het apparaat (per salon, met de
+    // toen opgeslagen tekst): ook na opnieuw openen nog een keer proberen,
+    // zolang de database nog precies die tekst heeft.
+    const polRetryKey = `vellu_policy_retry_${salonData.owner_id || ""}`;
+    const polRetryApparaat = (() => { try { return JSON.parse(localStorage.getItem(polRetryKey) || "{}") || {}; } catch { return {}; } })();
+    const opnieuwVullen = (lg) => policyRetryRef.current.includes(lg) || (typeof polRetryApparaat[lg] === "string" && polRetryApparaat[lg] === polLoaded[lg]);
+    const polGezaaid = ["nl", "en", "es"].filter(lg => {
+      const t = polIn[POL_KEY[lg]].trim();
+      if (!t || (ed.src[lg] || 0) > 0 || (ed.hand[lg] || 0) > 0) return false;
+      if (opnieuwVullen(lg)) return true;
+      if (polLoaded[lg]) return false;
+      const deel = splitVelluPolicy(t, lg, noShowFeeSentence);
+      return !deel.heeftEigen && deel.zinnen.length > 0;
+    });
+    const polStart = { ...polIn };
+    for (const lg of polGezaaid) polStart[POL_KEY[lg]] = "";
+    const polWork = { ...polStart };
+    const polNow = (lg) => polStart[POL_KEY[lg]].trim();
+    const veranderd = (lg) => polNow(lg) !== polLoaded[lg];
     // Wat er tijdens het opslaan nog getypt wordt, hoort bij de volgende keer.
     const polSeqStart = ed.seq;
     const ownLg = lang === "es" ? "es" : lang === "en" ? "en" : "nl";
@@ -9027,9 +9074,36 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       const getallen = veranderdeGetallen(polBron);
       if (getallen.length && !getallenInPas(polBron, anderNlEn, getallen)) polWork[POL_KEY[anderNlEn]] = "";
     }
-    const filledPolicy = await autoFillTranslations(polWork, [{ nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" }], polBron);
+    // Een vertaling (niet de taal van het scherm) met alleen Vellu's zinnen,
+    // terwijl de eigen tekst van de eigenaar de bron is en dezelfde zinnen
+    // letterlijk bevat: opnieuw vertalen uit die eigen tekst, zodat klanten in
+    // die taal het hele beleid lezen en niet alleen de vergoeding. Herstelt
+    // beleid van vóór 10-12-2026 ("Zin toevoegen" bij een lege taal gaf
+    // alleen die zin). Nooit de eigen taal zelf: heeft de eigenaar die bewust
+    // ingekort tot Vellu's zin, dan haalt een oudere vertaling de weggehaalde
+    // regels niet terug. Ook niet als hij die vertaling deze keer zelf typte.
+    if (polBron === ownLg) {
+      const delen = Object.fromEntries(["nl", "en", "es"].map(lg => [lg, splitVelluPolicy(polNow(lg), lg, noShowFeeSentence)]));
+      const sleutels = (lg) => delen[lg].zinnen.map(z => `${z.soort}/${z.pct}/${z.uren || ""}`);
+      const dekt = (bron, lg) => { const over = sleutels(bron); return sleutels(lg).every(k => { const i = over.indexOf(k); if (i < 0) return false; over.splice(i, 1); return true; }); };
+      const zelfGetypt = (lg) => ((ed.src[lg] || 0) > 0 || (ed.hand[lg] || 0) > 0) && veranderd(lg);
+      for (const lg of ["nl", "en", "es"]) {
+        if (lg === ownLg || !polNow(lg) || delen[lg].heeftEigen || !delen[lg].zinnen.length || zelfGetypt(lg)) continue;
+        if (delen[ownLg].heeftEigen && dekt(ownLg, lg)) polWork[POL_KEY[lg]] = "";
+      }
+    }
+    // Vellu's zinnen gaan niet door DeepL maar staan letterlijk op hun plek
+    // (translatePolicy), zodat de chips ze daarna in elke taal bijwerken.
+    const { form: filledPolicy, mislukt: polMislukt } = await fillPolicyTranslations(polWork, polBron, noShowFeeSentence);
     if (!String(filledPolicy.booking_policy || "").trim()) filledPolicy.booking_policy = polIn.booking_policy;
     if (!String(filledPolicy.booking_policy_en || "").trim()) filledPolicy.booking_policy_en = polIn.booking_policy_en;
+    // ES die hier als leeg telde maar niet gevuld werd: houden als er niets
+    // te vertalen viel (bijv. alleen Vellu's zinnen, in elke taal). Mislukte
+    // het vertalen, dan leeg: de boekingspagina toont dan het Engelse beleid,
+    // niet alleen de zin.
+    if (polGezaaid.includes("es") && !String(filledPolicy.booking_policy_es || "").trim() && !polMislukt.includes("es")) filledPolicy.booking_policy_es = polIn.booking_policy_es;
+    // Mislukt en de oude tekst teruggezet: de volgende keer Opslaan opnieuw.
+    const polOpnieuw = polMislukt.filter(lg => String(filledPolicy[POL_KEY[lg]] || "").trim());
     // Alleen de velden die het vertalen veranderde terugzetten, en alleen als
     // de eigenaar er tijdens het wachten niet in typte.
     if (filledPolicy.booking_policy !== polIn.booking_policy || filledPolicy.booking_policy_en !== polIn.booking_policy_en || filledPolicy.booking_policy_es !== polIn.booking_policy_es) {
@@ -9093,11 +9167,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // Zelf aangepaste vertalingen zijn nu opgeslagen. Ze blijven staan
       // tot de eigenaar de brontekst weer verandert (zie hierboven).
       if (policyEditRef.current.seq === polSeqStart) policyEditRef.current = policyEditsLeeg();
+      policyRetryRef.current = polOpnieuw;
+      try {
+        if (polOpnieuw.length) localStorage.setItem(polRetryKey, JSON.stringify(Object.fromEntries(polOpnieuw.map(lg => [lg, String(filledPolicy[POL_KEY[lg]] || "").trim()]))));
+        else localStorage.removeItem(polRetryKey);
+      } catch { /* geen localStorage: alleen deze sessie */ }
       setSaved(true); setTimeout(() => setSaved(false), 2000);
       // Nieuwe momentopname: dit is nu wat er in de database staat.
       settingsBaseRef.current = settingsBaseOf({ ...salonData, invoice_profiles: mergedProfiles, booking_policy: filledPolicy.booking_policy, booking_policy_en: filledPolicy.booking_policy_en, booking_policy_es: filledPolicy.booking_policy_es });
       ok = true;
-      toast.show(lang === "nl" ? "Instellingen opgeslagen" : lang === "es" ? "Ajustes guardados" : "Settings saved");
+      // Vertalen van het beleid mislukt (DeepL onbereikbaar, daglimiet): wel
+      // opgeslagen, en zeggen dat nog een keer Opslaan het alsnog vertaalt.
+      if (polMislukt.length) toast.show(lang === "nl" ? "Opgeslagen. Je boekingsbeleid kon nu niet vertaald worden; druk later nog een keer op Opslaan." : lang === "es" ? "Guardado. Tu política de reservas no se pudo traducir ahora; pulsa Guardar otra vez más tarde." : "Saved. Your booking policy couldn't be translated right now; press Save again later.", "info");
+      else toast.show(lang === "nl" ? "Instellingen opgeslagen" : lang === "es" ? "Ajustes guardados" : "Settings saved");
       // Vangnet, géén blokkade: belastingplichtig zonder dienstentarief
       // (Curaçao-pad: het land heeft geen vastgesteld tarief, dus we
       // schreven net NULL weg) betekent bonnen/facturen zonder
@@ -14564,13 +14646,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             </div>
             <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6, marginBottom: 14 }}>
               {lang === "nl"
-                ? `Een no-show-vergoeding mag je alleen rekenen als de klant er vooraf mee akkoord is gegaan. Klanten gaan bij het boeken akkoord met je boekingsbeleid, dus daar moet het in staan. Wij kunnen deze zin voor je toevoegen (Nederlands en Engels):`
+                ? `Een no-show-vergoeding mag je alleen rekenen als de klant er vooraf mee akkoord is gegaan. Klanten gaan bij het boeken akkoord met je boekingsbeleid, dus daar moet het in staan. Wij kunnen deze zin voor je toevoegen (in alle drie de talen):`
                 : lang === "es"
-                ? `Solo puedes cobrar una tarifa por ausencia si el cliente la aceptó de antemano. Al reservar, los clientes aceptan tu política de reservas, así que debe figurar ahí. Podemos añadir esta frase por ti (en neerlandés e inglés):`
-                : `You may only charge a no-show fee if the client agreed to it in advance. Clients accept your booking policy when they book, so it has to be in there. We can add this sentence for you (Dutch and English):`}
+                ? `Solo puedes cobrar una tarifa por ausencia si el cliente la aceptó de antemano. Al reservar, los clientes aceptan tu política de reservas, así que debe figurar ahí. Podemos añadir esta frase por ti (en los tres idiomas):`
+                : `You may only charge a no-show fee if the client agreed to it in advance. Clients accept your booking policy when they book, so it has to be in there. We can add this sentence for you (in all three languages):`}
             </div>
             <div style={{ fontSize: 12, color: c.text, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 10, padding: "10px 12px", marginBottom: 16, lineHeight: 1.5, fontStyle: "italic" }}>
-              {noShowFeeSentence(noShowFeeAsk, lang === "nl" ? "nl" : "en")}
+              {noShowFeeSentence(noShowFeeAsk, lang === "nl" ? "nl" : lang === "es" ? "es" : "en")}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <button className="btn-primary" data-no-show-fee-add onClick={() => { addNoShowFeeToPolicy(noShowFeeAsk); update(d => { d.no_show_fee_enabled = true; d.no_show_fee_pct = noShowFeeAsk; return d; }); setNoShowFeeAsk(null); }}>
@@ -24194,6 +24276,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   setNl={v => update(d => { d.booking_policy = v; return d; })}
                   setEn={v => update(d => { d.booking_policy_en = v; return d; })}
                   onEsChange={v => update(d => { d.booking_policy_es = v; return d; })}
+                  translateWith={(t, van, naar) => translatePolicy(t, van, naar, noShowFeeSentence)}
                   onHandEdit={(lg, v, how) => {
                     // Volgorde van de wijzigingen voor Opslaan (zie policyEditRef).
                     // De vertaalknop is machinewerk: geen zelf aangepaste vertaling.
@@ -28241,12 +28324,13 @@ function lateCancelSentence(pct, l, hours) {
     : `Cancelling less than ${hours} hours before the appointment: we charge ${pct}% of the appointment price.`;
 }
 // Zet een eerder door Vellu toegevoegde late-annuleringszin (elk percentage,
-// elk aantal uren) op het nieuwe percentage en de nieuwe termijn.
+// elk aantal uren) op het nieuwe percentage en de nieuwe termijn. Zonder
+// termijn ("Altijd", 0 uur) houdt de zin zijn eigen uren, maar gaat het
+// percentage wel mee (vóór 10-12-2026 bleef dan het oude percentage staan).
 function replaceLateCancelSentence(text, l, pct, hours) {
-  if (!(Number(hours) > 0)) return String(text || "");
   const P = "\u0001", H = "\u0002";
-  const patroon = lateCancelSentence(P, l, H).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(P, "\\d+(?:[.,]\\d+)?").replace(H, "\\d+");
-  return String(text || "").replace(new RegExp(patroon, "g"), () => lateCancelSentence(pct, l, hours));
+  const patroon = lateCancelSentence(P, l, H).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(P, "\\d+(?:[.,]\\d+)?").replace(H, "(\\d+)");
+  return String(text || "").replace(new RegExp(patroon, "g"), (_, uren) => lateCancelSentence(pct, l, Number(hours) > 0 ? hours : uren));
 }
 
 // Vellu's eigen beleidszinnen in een tekst (no-show en late annulering, elk
@@ -28261,6 +28345,95 @@ function velluPolicySentences(text, l, noShowSentence) {
   const re = new RegExp(`${esc(noShowSentence(P, l)).replace(P, NUM)}|${esc(lateCancelSentence(P, l, H)).replace(P, NUM).replace(H, "\\d+")}`, "g");
   const t = String(text || "");
   return { rest: t.replace(re, " ").replace(/\s+/g, " ").trim(), zinnen: t.match(re) || [] };
+}
+
+// Boekingsbeleid vertalen (10-12-2026): Vellu's eigen zinnen (no-show, late
+// annulering) gaan niet door DeepL maar komen letterlijk in de doeltaal terug,
+// op dezelfde plek en met dezelfde getallen. Zo veranderen ze in elke taal mee
+// met de chips (een DeepL-versie herkent replaceNoShowSentence niet), en
+// blijven koppen, opsommingstekens en volgorde staan.
+// Geeft: zinnen (soort, percentage, uren, in volgorde), heeftEigen (staat er
+// eigen tekst met letters naast?), teVertalen (de stukken eigen tekst voor
+// DeepL) en bouw(taal, vertalingen) = de tekst in die taal.
+// Eigen tekst tussen twee zinnen: de hele regels ertussen gaan als één tekst;
+// wat op dezelfde regel vóór of na een zin staat ("Let op:", " Tot ziens.")
+// apart. Zonder letters ("- ", "2. ", spaties, emoji) blijft een stuk zoals het is.
+function splitVelluPolicy(text, l, noShowSentence) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const P = "\u0001", H = "\u0002", NUM = "\\d+(?:[.,]\\d+)?";
+  const nsZin = esc(noShowSentence(P, l)), lateZin = esc(lateCancelSentence(P, l, H));
+  const alle = new RegExp(`${nsZin.replace(P, `(?<p1>${NUM})`)}|${lateZin.replace(P, `(?<p2>${NUM})`).replace(H, "(?<h>\\d+)")}`, "g");
+  const t = String(text || "").replace(/\r\n/g, "\n");
+  const plan = [], zinnen = [], teVertalen = [];
+  const stuk = (s) => {
+    if (!s) return;
+    const m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    if (/\p{L}/u.test(m[2])) { plan.push({ voor: m[1], i: teVertalen.length, na: m[3] }); teVertalen.push(m[2]); }
+    else plan.push({ vast: s });
+  };
+  // naZin: er staat een zin vóór dit stuk; voorZin: er komt er een na.
+  const eigenStuk = (s, naZin, voorZin) => {
+    const a = s.indexOf("\n"), b = s.lastIndexOf("\n");
+    if (a < 0) { stuk(s); return; }
+    if (naZin) stuk(s.slice(0, a));
+    stuk(s.slice(naZin ? a : 0, voorZin ? b + 1 : s.length));
+    if (voorZin) stuk(s.slice(b + 1));
+  };
+  const treffers = [...t.matchAll(alle)];
+  let vorige = 0;
+  treffers.forEach((m, k) => {
+    eigenStuk(t.slice(vorige, m.index), k > 0, true);
+    const z = m.groups.p1 !== undefined ? { soort: "ns", pct: m.groups.p1 } : { soort: "late", pct: m.groups.p2, uren: m.groups.h };
+    zinnen.push(z);
+    plan.push({ zin: z });
+    vorige = m.index + m[0].length;
+  });
+  eigenStuk(t.slice(vorige), treffers.length > 0, false);
+  const zinIn = (z, lg) => (z.soort === "ns" ? noShowSentence(z.pct, lg) : lateCancelSentence(z.pct, lg, z.uren));
+  const bouw = (lg, vertaald = []) => plan
+    .map(p => (p.zin ? zinIn(p.zin, lg) : p.vast !== undefined ? p.vast : p.voor + String(vertaald[p.i] || "").trim() + p.na))
+    .join("").split("\n").map(r => r.replace(/\s+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  // Alleen Vellu's zinnen, in die taal, elk op een eigen regel.
+  const zinnenIn = (lg) => zinnen.map(z => zinIn(z, lg)).join("\n");
+  return { zinnen, heeftEigen: teVertalen.length > 0, teVertalen, bouw, zinnenIn };
+}
+
+// Het beleid in een andere taal (zie splitVelluPolicy): de stukken eigen tekst
+// via DeepL, in één verzoek (per 20), Vellu's zinnen letterlijk op hun plek.
+// Zonder eigen tekst geen DeepL. null als het vertalen mislukt.
+async function translatePolicy(text, van, naar, noShowSentence) {
+  const deel = splitVelluPolicy(text, van, noShowSentence);
+  if (!deel.teVertalen.length) return deel.bouw(naar);
+  const SRC = { nl: "NL", en: "EN", es: "ES" }, TGT = { nl: "NL", en: "EN-US", es: "ES" };
+  const uit = [];
+  try {
+    for (let i = 0; i < deel.teVertalen.length; i += 20) {
+      const { data, error } = await supabase.functions.invoke("translate-text", {
+        body: { texts: deel.teVertalen.slice(i, i + 20), source_lang: SRC[van], target_lang: TGT[naar] },
+      });
+      if (error || !Array.isArray(data?.translations)) return null;
+      uit.push(...data.translations);
+    }
+  } catch { return null; }
+  if (uit.length !== deel.teVertalen.length || uit.some(v => !String(v || "").trim())) return null;
+  return deel.bouw(naar, uit);
+}
+
+// Vult de lege talen van het boekingsbeleid (bron = de eerste gevulde taal in
+// de volgorde van `bron`, zoals autoFillTranslations) via translatePolicy.
+// Geeft { form, mislukt }: mislukt = de talen die leeg bleven omdat het
+// vertalen niet lukte (zie de opslagknop).
+async function fillPolicyTranslations(form, bron, noShowSentence) {
+  const KEY = { nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" };
+  const PREF = { nl: ["nl", "en", "es"], en: ["en", "nl", "es"], es: ["es", "en", "nl"] };
+  const lees = (lg) => String(form[KEY[lg]] || "").trim();
+  const src = (PREF[bron] || PREF.nl).find(lg => lees(lg));
+  const out = { ...form }, mislukt = [];
+  if (!src) return { form: out, mislukt };
+  const leeg = ["nl", "en", "es"].filter(lg => lg !== src && !lees(lg));
+  const uit = await Promise.all(leeg.map(lg => translatePolicy(lees(src), src, lg, noShowSentence)));
+  leeg.forEach((lg, i) => { if (uit[i]) out[KEY[lg]] = uit[i]; else mislukt.push(lg); });
+  return { form: out, mislukt };
 }
 
 // Percentages in de zinnen van het beleid die no-shows noemen (voor de
