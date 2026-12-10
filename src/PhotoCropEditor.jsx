@@ -131,7 +131,7 @@ export default function PhotoCropEditor({ photo, lang, accent, onSave, onClose }
         padding: "calc(env(safe-area-inset-top, 0px) + 18px) 20px calc(env(safe-area-inset-bottom, 0px) + 18px)" }}>
       <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", flex: "1 0 auto", position: "relative", zIndex: 1 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>{tr(lang, "Foto bijsnijden", "Crop photo", "Recortar foto")}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400 }}>{tr(lang, "Foto bijsnijden", "Crop photo", "Recortar foto")}</div>
           <button type="button" onClick={onClose} aria-label={tr(lang, "Sluiten zonder opslaan", "Close without saving", "Cerrar sin guardar")} style={knop}>
             {icon(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>)}
           </button>

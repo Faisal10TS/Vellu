@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: nieuwe lettertypen in de salon- en medewerkers-app: Oswald
+    // (titels, getallen, logo) en DM Sans (tekst). Boekingspagina ongewijzigd.
+    id: "2026-12-10j",
+    date: "2026-12-10",
+    title: { nl: "Nieuwe letters", en: "New typefaces", es: "Nuevas tipografías" },
+    items: [
+      {
+        kind: "improved", audience: ["owner", "staff"],
+        text: {
+          nl: "Vellu heeft nieuwe letters: titels en bedragen zijn strakker en beter leesbaar, en de gewone tekst is rustiger. Je boekingspagina blijft zoals hij is.",
+          en: "Vellu has new typefaces: titles and amounts are crisper and easier to read, and regular text is calmer. Your booking page stays as it is.",
+          es: "Vellu tiene nuevas tipografías: los títulos y los importes son más nítidos y fáciles de leer, y el texto normal es más tranquilo. Tu página de reservas se queda como está.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: Kassa opnieuw ingedeeld: tabs Verkopen/Overzicht, Vaak
     // verkocht, kadobon als tegel, mandje met inklapbare extra's, afrekenbalk
     // op de telefoon.

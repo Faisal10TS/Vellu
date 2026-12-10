@@ -16,6 +16,7 @@ import {
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate, fmtPrice,
   formatRegion, ServiceIcon, serviceIconKeyOf,
 } from "./shared.jsx";
+import { useAppFonts } from "./appFonts.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import { VariantAdder, ExtraAdder, RevenueReportBlock, hertaalNaBewerken } from "./OwnerApp.jsx";
@@ -27,6 +28,7 @@ import { BreakRow, dayWithValidBreak } from "./staffBreak.jsx";
 const windowStartFor = (countryCode) => { const d = salonNow(countryCode); d.setDate(d.getDate() - 90); return fmt(d); };
 
 function StaffApp({ staffUser, lang, setLang, onLogout }) {
+  useAppFonts();
   const { colors: themeC, theme } = useTheme();
   useDashboardScrollbars();
   const t = T[lang];
@@ -1857,7 +1859,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
             const share = mine ? myShare(a) : total;
             const split = mine && Math.abs(share - total) >= 0.005;
             return (<>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, color: accent, marginTop: 2 }}>{fmtAmt(cur, (split ? share : total))}</div>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: accent, marginTop: 2 }}>{fmtAmt(cur, (split ? share : total))}</div>
               {split && <div style={{ fontSize: 9, color: c.textMuted, letterSpacing: "0.04em", textTransform: "uppercase", marginTop: 1 }}>{lang === "nl" ? "jouw deel · totaal" : lang === "es" ? "tu parte · total" : "your part · total"} {fmtAmt(cur, total)}</div>}
             </>);
           })()}
@@ -1883,12 +1885,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         const tab = editing ? "note" : (noteTab[a.id] || (prev && !a.visit_advice ? "prev" : "note"));
         const tabBtn = (key, label, extra) => (
           <button type="button" data-note-tab={key} onClick={() => setNoteTab(s => ({ ...s, [a.id]: key }))} aria-selected={tab === key}
-            style={{ background: "transparent", border: "none", borderBottom: `2px solid ${tab === key ? accent : "transparent"}`, padding: "7px 10px", fontSize: 9.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: tab === key ? accent : c.textLabel, cursor: "pointer", fontFamily: "'Jost',sans-serif", display: "inline-flex", alignItems: "center", gap: 6, marginBottom: -1 }}>
+            style={{ background: "transparent", border: "none", borderBottom: `2px solid ${tab === key ? accent : "transparent"}`, padding: "7px 10px", fontSize: 9.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: tab === key ? accent : c.textLabel, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "inline-flex", alignItems: "center", gap: 6, marginBottom: -1 }}>
             {label}{extra}
           </button>
         );
         const chip = (on, label, onClick, tone) => (
-          <button type="button" onClick={onClick} disabled={!mine} style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 6, cursor: mine ? "pointer" : "default", border: `1px solid ${on ? tone : c.inputBorder}`, background: on ? `${tone}1f` : "transparent", color: on ? tone : c.textSub, fontFamily: "'Jost',sans-serif" }}>{label}</button>
+          <button type="button" onClick={onClick} disabled={!mine} style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 6, cursor: mine ? "pointer" : "default", border: `1px solid ${on ? tone : c.inputBorder}`, background: on ? `${tone}1f` : "transparent", color: on ? tone : c.textSub, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>{label}</button>
         );
         return (
           <div data-visit-notes style={{ marginBottom: 8, border: `1px solid ${c.border}`, borderRadius: 10, overflow: "hidden", background: c.bg }}>
@@ -1911,7 +1913,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 <div data-advice-editor>
                   <textarea className="input-field" autoFocus rows={2} maxLength={600} value={adviceEdit.text} onChange={e => setAdviceEdit(s => ({ ...s, text: e.target.value }))}
                     placeholder={L("Wat heb je meegegeven? Bijv. elke dag nagelriemolie, over 3 weken terug", "What did you advise? e.g. cuticle oil every day, back in 3 weeks", "¿Qué le aconsejaste? p. ej. aceite de cutículas a diario, volver en 3 semanas")}
-                    style={{ width: "100%", fontSize: 12, padding: "8px 10px", resize: "vertical", minHeight: 56, fontFamily: "'Jost',sans-serif" }} />
+                    style={{ width: "100%", fontSize: 12, padding: "8px 10px", resize: "vertical", minHeight: 56, fontFamily: "var(--body-font, 'Jost', sans-serif)" }} />
                   <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                     <button type="button" className="btn-primary" data-advice-save style={{ fontSize: 10, padding: "8px 14px", flex: 1 }} onClick={() => saveAdvice(a.id, adviceEdit.text)}>{L("Opslaan", "Save", "Guardar")}</button>
                     <button type="button" className="btn-ghost" style={{ fontSize: 10, padding: "8px 12px" }} onClick={() => setAdviceEdit(null)}>{L("Annuleer", "Cancel", "Cancelar")}</button>
@@ -1925,7 +1927,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   {canEdit && <NavIcon name="edit" size={10} color={c.textMuted} />}
                 </div>
               ) : canEdit ? (
-                <button type="button" data-advice-add onClick={() => setAdviceEdit({ id: a.id, text: "" })} style={{ width: "100%", background: "transparent", border: `1px dashed ${c.inputBorder}`, borderRadius: 8, padding: "8px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontFamily: "'Jost',sans-serif" }}>
+                <button type="button" data-advice-add onClick={() => setAdviceEdit({ id: a.id, text: "" })} style={{ width: "100%", background: "transparent", border: `1px dashed ${c.inputBorder}`, borderRadius: 8, padding: "8px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                   <NavIcon name="plus" size={11} color="currentColor" /> {L("Notitie toevoegen", "Add a note", "Añadir nota")}
                 </button>
               ) : null}
@@ -2158,7 +2160,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       {/* Mobiel = app-shell-kolom met vaste hoogte: content scrolt in een eigen
           gebied en de onderbalk is een gewone flex-sibling — geen fixed meer,
           dus de iOS zwevende-balk-bug heeft niets meer om te raken (30-08). */}
-      <div style={{ display: "flex", ...(isMobile ? { height: "100dvh", overflow: "hidden", flexDirection: "column" } : { height: "100dvh", overflow: "hidden" }), background: c.bg, fontFamily: "'Jost',sans-serif", color: c.text }}>
+      <div style={{ display: "flex", ...(isMobile ? { height: "100dvh", overflow: "hidden", flexDirection: "column" } : { height: "100dvh", overflow: "hidden" }), background: c.bg, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
         {/* Desktop Sidebar */}
         {!isMobile && (
           <aside style={{
@@ -2174,7 +2176,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           }}>
             {/* Sidebar Header */}
             <div style={{ padding: "18px 24px 14px", borderBottom: "1px solid " + c.border, flexShrink: 0 }}>
-              <div style={{ fontFamily: "'Jost',sans-serif", fontSize: 22, fontWeight: 300, letterSpacing: "0.18em" }}>vellu</div>
+              <div style={{ fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 22, fontWeight: 300, letterSpacing: "0.18em" }}>vellu</div>
             </div>
 
             {/* Medewerkerskaart (restyle 16-09, zoals de salonkaart in de
@@ -2189,7 +2191,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: salonProfile.slug ? 10 : 0 }}>
                       {myStaff.avatar_url
                         ? <img src={myStaff.avatar_url} alt="" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-                        : <div aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 10, background: `${accent}18`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Cormorant Garamond',serif", fontSize: 19, flexShrink: 0 }}>{initiaal}</div>}
+                        : <div aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 10, background: `${accent}18`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 19, flexShrink: 0 }}>{initiaal}</div>}
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 500, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{myStaff.name}</div>
                         <div style={{ fontSize: 10, color: c.textLabel, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{salonProfile.business_name}{myStaff.role ? ` · ${myStaff.role}` : ""}</div>
@@ -2244,7 +2246,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           {!isMobile && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28, gap: 16, flexWrap: "wrap" }}>
               <div>
-                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300 }}>{view === "dashboard" ? t.dashboard : view === "agenda" ? t.agenda : view === "klanten" ? (t.customers || (lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Clients")) : view === "facturen" ? t.invoices : t.settings}</div>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 300 }}>{view === "dashboard" ? t.dashboard : view === "agenda" ? t.agenda : view === "klanten" ? (t.customers || (lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Clients")) : view === "facturen" ? t.invoices : t.settings}</div>
                 <div style={{ fontSize: 12, color: c.textSub }}>{t.staffWelcome}, {myStaff.name}</div>
               </div>
               {(view === "dashboard" || view === "agenda") && (
@@ -2341,7 +2343,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 24 : 28, fontWeight: 300, color: valueColor || accent, lineHeight: 1 }}>{value}</div>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 24 : 28, fontWeight: 300, color: valueColor || accent, lineHeight: 1 }}>{value}</div>
                       {chip}
                     </div>
                     {body}
@@ -2394,7 +2396,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       <div style={{ flex: "1 1 160px", minWidth: 0 }}>
                         <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel }}>{L3("Mijn beoordeling", "My rating", "Mi valoración")}</div>
                         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 24 : 28, fontWeight: 300, color: c.text, lineHeight: 1, display: "flex", alignItems: "center", gap: 6 }}>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 24 : 28, fontWeight: 300, color: c.text, lineHeight: 1, display: "flex", alignItems: "center", gap: 6 }}>
                             {avgLabel}
                             <svg width={16} height={16} viewBox="0 0 20 20" fill={accent} aria-hidden="true"><path d={STAR} /></svg>
                           </div>
@@ -2452,7 +2454,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14, position: "relative" }}>
                     <div>
                       <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{t.today}</div>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 300, color: c.text, lineHeight: 1.15 }}>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 300, color: c.text, lineHeight: 1.15 }}>
                         {todayAppts.length} {todayAppts.length === 1 ? (lang === "nl" ? "afspraak" : lang === "es" ? "cita" : "appointment") : (lang === "nl" ? "afspraken" : lang === "es" ? "citas" : "appointments")}
                       </div>
                       <div style={{ fontSize: 11, color: c.textMuted, marginTop: 3, textTransform: "capitalize" }}>{todayDate}</div>
@@ -2460,7 +2462,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     {showMoney && todayAppts.length > 0 && (
                       <div style={{ textAlign: "right" }}>
                         <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Verwacht" : lang === "es" ? "Previsto" : "Expected"}</div>
-                        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: accent }}>{fmtWhole(todayRevenue)}</div>
+                        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: accent }}>{fmtWhole(todayRevenue)}</div>
                       </div>
                     )}
                   </div>
@@ -2507,7 +2509,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     ];
                     return (
                       <div className="vl-card" data-quick-actions style={{ padding: isMobile ? 14 : 18 }}>
-                        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{L("Snelle acties", "Quick actions", "Acciones rápidas")}</div>
+                        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{L("Snelle acties", "Quick actions", "Acciones rápidas")}</div>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
                           {acties.map(x => (
                             <button key={x.key} type="button" className={`vl-tile${x.primary ? " primary" : ""}`} title={x.title} onClick={x.onClick} style={x.primary ? { gridColumn: "1 / -1" } : undefined}>
@@ -2564,7 +2566,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
                                     <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
-                                    <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 15, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtWhole(stats.revenue)}</span>
+                                    <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 15, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtWhole(stats.revenue)}</span>
                                   </div>
                                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                     <div style={{ flex: 1, height: 5, borderRadius: 4, background: c.inputBg, overflow: "hidden" }}>
@@ -2633,7 +2635,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
                         <div>
                           <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>{t.revenueOverTime || (lang === "nl" ? "Omzet over tijd" : lang === "es" ? "Ingresos a lo largo del tiempo" : "Revenue over time")}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300, color: c.text, lineHeight: 1 }}>{fmtWhole(total8w)}</div>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 300, color: c.text, lineHeight: 1 }}>{fmtWhole(total8w)}</div>
                           <div style={{ fontSize: 11, color: c.textMuted, marginTop: 4 }}>{lang === "nl" ? "afgelopen 8 weken" : lang === "es" ? "últimas 8 semanas" : "last 8 weeks"}</div>
                         </div>
                       </div>
@@ -2654,7 +2656,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           {pts[peakIdx].revenue > 0 && (
                             <g>
                               <rect x={pts[peakIdx].x - 28} y={pts[peakIdx].y - 26} width="56" height="18" rx="9" fill={c.bg} stroke={accent} strokeWidth="1" />
-                              <text x={pts[peakIdx].x} y={pts[peakIdx].y - 13} fontSize="11" fill={accent} textAnchor="middle" fontFamily="'Jost',sans-serif" fontWeight="600">
+                              <text x={pts[peakIdx].x} y={pts[peakIdx].y - 13} fontSize="11" fill={accent} textAnchor="middle" style={{ fontFamily: "var(--body-font, 'Jost', sans-serif)" }} fontWeight="600">
                                 {fmtWhole(pts[peakIdx].revenue)}
                               </text>
                             </g>
@@ -2673,7 +2675,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                             </g>
                           ))}
                           {[0, Math.floor(pts.length / 2), pts.length - 1].map(i => (
-                            <text key={i} x={pts[i].x} y={H - 10} fontSize="11" fill={c.textMuted} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"} fontFamily="'Jost',sans-serif">
+                            <text key={i} x={pts[i].x} y={H - 10} fontSize="11" fill={c.textMuted} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"} style={{ fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                               {pts[i].label}
                             </text>
                           ))}
@@ -2682,15 +2684,15 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginTop: 16, paddingTop: 14, borderTop: `1px solid ${c.border}` }}>
                         <div>
                           <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3 }}>{lang === "nl" ? "Beste week" : lang === "es" ? "Mejor semana" : "Best week"}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: c.text }}>{fmtWhole(pts[peakIdx].revenue)}</div>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: c.text }}>{fmtWhole(pts[peakIdx].revenue)}</div>
                         </div>
                         <div>
                           <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3 }}>{lang === "nl" ? "Gemiddeld" : lang === "es" ? "Promedio" : "Average"}</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: c.text }}>{fmtWhole(avgWeek)}</div>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: c.text }}>{fmtWhole(avgWeek)}</div>
                         </div>
                         <div>
                           <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3 }}>Trend</div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: trendPct > 0 ? c.success : trendPct < 0 ? c.danger : c.text, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: trendPct > 0 ? c.success : trendPct < 0 ? c.danger : c.text, display: "inline-flex", alignItems: "center", gap: 4 }}>
                             {trendPct > 0 ? glyph("up", 11) : trendPct < 0 ? glyph("down", 11) : "—"} {Math.abs(trendPct)}%
                           </div>
                         </div>
@@ -2784,7 +2786,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     type="button"
                     data-agenda-add
                     onClick={() => openAddAppt(calDate)}
-                    style={{ padding: "9px 6px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: `${accent}12`, color: accent, border: `1px solid ${accent}55`, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, fontFamily: "'Jost',sans-serif", width: "100%", whiteSpace: "nowrap" }}
+                    style={{ padding: "9px 6px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: `${accent}12`, color: accent, border: `1px solid ${accent}55`, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, fontFamily: "var(--body-font, 'Jost', sans-serif)", width: "100%", whiteSpace: "nowrap" }}
                     title={t.addAppointment.replace(/^\+\s*/, "")}
                   >
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
@@ -2798,7 +2800,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       setBlockForm({ mode: "time", variant: "generic", from: calDate || todayFmt, to: "", time_start: "09:00", time_end: "17:00", reason: "", service_id: "", repeat: false });
                       setBlockModalOpen(true);
                     }}
-                    style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "'Jost',sans-serif", ...(isMobile ? { width: "100%", justifyContent: "center", padding: "9px 6px", whiteSpace: "nowrap" } : {}) }}
+                    style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "var(--body-font, 'Jost', sans-serif)", ...(isMobile ? { width: "100%", justifyContent: "center", padding: "9px 6px", whiteSpace: "nowrap" } : {}) }}
                     title={lang === "nl" ? "Blokkeer een dag of tijdvak" : lang === "es" ? "Bloquear un día o una franja horaria" : "Block a day or time window"}
                   >
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
@@ -2814,7 +2816,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       setBlockForm({ mode: "day", variant: "service", from: calDate || todayFmt, to: "", time_start: "09:00", time_end: "17:00", reason: "", service_id: "", repeat: false });
                       setBlockModalOpen(true);
                     }}
-                    style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "'Jost',sans-serif", ...(isMobile ? { width: "100%", justifyContent: "center", padding: "9px 6px", whiteSpace: "nowrap" } : {}) }}
+                    style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "var(--body-font, 'Jost', sans-serif)", ...(isMobile ? { width: "100%", justifyContent: "center", padding: "9px 6px", whiteSpace: "nowrap" } : {}) }}
                     title={lang === "nl" ? "Blokkeer één behandeling op een dag, evt. elke week" : lang === "es" ? "Bloquear un tratamiento en un día, o cada semana" : "Block one treatment on a day, optionally weekly"}
                   >
                     <NavIcon name="scissors" size={11} color="currentColor" />
@@ -2829,7 +2831,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       setExcForm({ date: calDate || todayFmt, open: "09:00", close: "17:00" });
                       setExcModalOpen(true);
                     }}
-                    style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "'Jost',sans-serif", ...(isMobile ? { width: "100%", justifyContent: "center", padding: "9px 6px", whiteSpace: "nowrap" } : {}) }}
+                    style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "var(--body-font, 'Jost', sans-serif)", ...(isMobile ? { width: "100%", justifyContent: "center", padding: "9px 6px", whiteSpace: "nowrap" } : {}) }}
                     title={lang === "nl" ? "Werk eenmalig op een dag die normaal vrij is" : lang === "es" ? "Trabaja una vez en un día que normalmente libras" : "Work once on a day you're normally off"}
                   >
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
@@ -2867,19 +2869,19 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               <div className="vl-card" data-period-strip style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 10, marginBottom: 16, padding: "14px 18px" }}>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Totaal" : "Total"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.length}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.length}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Bevestigd" : lang === "es" ? "Confirmada" : "Confirmed"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.filter(a => a.status === "confirmed").length}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.filter(a => a.status === "confirmed").length}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Voltooid" : lang === "es" ? "Completada" : "Completed"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodDone}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodDone}</div>
                 </div>
                 {showMoney && <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Omzet" : lang === "es" ? "Ingresos" : "Revenue"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtWhole(periodRevenue)}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtWhole(periodRevenue)}</div>
                 </div>}
               </div>
 
@@ -3065,7 +3067,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           display: "flex", flexDirection: "column", gap: 10
                         }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, fontWeight: 400, color: c.text }}>{monthName}</div>
+                            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, fontWeight: 400, color: c.text }}>{monthName}</div>
                             {isCurrent && <div style={{ fontSize: 9, padding: "2px 7px", borderRadius: 6, background: `${accent}22`, color: accent, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Nu" : lang === "es" ? "Ahora" : "Now"}</div>}
                           </div>
                           <div>
@@ -3241,7 +3243,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       <span className="vl-ico-tile"><NavIcon name={icon} size={15} color="currentColor" /></span>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
-                        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color, lineHeight: 1 }}>{value}</div>
+                        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color, lineHeight: 1 }}>{value}</div>
                       </div>
                     </div>
                   ))}
@@ -3317,7 +3319,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 22, maxWidth: 520, width: "100%", maxHeight: "80vh", overflowY: "auto", color: c.text }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
                         <div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300 }}>{clientView.name}</div>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300 }}>{clientView.name}</div>
                           {showContact && <div style={{ fontSize: 12, color: c.textMuted, marginTop: 2 }}>{clientView.email}</div>}
                           {showContact && clientView.phone && (
                             <a href={`tel:${clientView.phone}`} style={{ fontSize: 12, color: c.textMuted, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4, marginTop: 3 }}>
@@ -3330,11 +3332,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
                         <div style={{ padding: "8px 10px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 10, textAlign: "center" }}>
                           <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Bezoeken" : lang === "es" ? "Visitas" : "Visits"}</div>
-                          <div style={{ fontSize: 18, fontFamily: "'Cormorant Garamond',serif", color: c.text }}>{clientView.visitCount}</div>
+                          <div style={{ fontSize: 18, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", color: c.text }}>{clientView.visitCount}</div>
                         </div>
                         {showMoney && <div style={{ padding: "8px 10px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 10, textAlign: "center" }}>
                           <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Besteed" : lang === "es" ? "Gastado" : "Spent"}</div>
-                          <div style={{ fontSize: 18, fontFamily: "'Cormorant Garamond',serif", color: accent }}>{fmtWhole(clientView.totalSpent)}</div>
+                          <div style={{ fontSize: 18, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", color: accent }}>{fmtWhole(clientView.totalSpent)}</div>
                         </div>}
                         <div style={{ padding: "8px 10px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 10, textAlign: "center" }}>
                           <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Laatste" : lang === "es" ? "Última" : "Last"}</div>
@@ -3419,7 +3421,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         <span className="vl-ico-tile"><NavIcon name={icon} size={15} color="currentColor" /></span>
                         <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel, textAlign: "right", minWidth: 0 }}>{label}</div>
                       </div>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 300, color, lineHeight: 1 }}>{value}</div>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 300, color, lineHeight: 1 }}>{value}</div>
                       {sub ? <div style={{ fontSize: 10, color: c.textMuted }}>{sub}</div> : null}
                     </div>
                   ))}
@@ -3567,7 +3569,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         </div>
 
                         {/* Price */}
-                        {showMoney && <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, myShare(a))}</div>}
+                        {showMoney && <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, myShare(a))}</div>}
 
                         {/* Action */}
                         <div style={{ flexShrink: 0, minWidth: 90, display: "flex", justifyContent: "flex-end" }}>
@@ -3713,11 +3715,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         </div>
                         {isOn ? (
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1 }}>
-                            <select value={openTime} onChange={e => setWhForm(wh => ({...wh, [day]: dayWithValidBreak({...wh[day], closed: false, open: e.target.value, close: wh[day]?.close || closeTime})}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
+                            <select value={openTime} onChange={e => setWhForm(wh => ({...wh, [day]: dayWithValidBreak({...wh[day], closed: false, open: e.target.value, close: wh[day]?.close || closeTime})}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)", cursor: "pointer" }}>
                               {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                             </select>
                             <span style={{ fontSize: 11, color: c.textLabel }}>—</span>
-                            <select value={closeTime} onChange={e => setWhForm(wh => ({...wh, [day]: dayWithValidBreak({...wh[day], closed: false, open: wh[day]?.open || openTime, close: e.target.value})}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
+                            <select value={closeTime} onChange={e => setWhForm(wh => ({...wh, [day]: dayWithValidBreak({...wh[day], closed: false, open: wh[day]?.open || openTime, close: e.target.value})}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)", cursor: "pointer" }}>
                               {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                             </select>
                           </div>
@@ -4044,7 +4046,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                                   {photoCount > 0 && <><span>·</span><span>{photoCount} {lang === "nl" ? "foto's" : lang === "es" ? "fotos" : "photos"}</span></>}
                                 </div>
                               </div>
-                              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400, color: accent, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>
+                              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400, color: accent, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>
                                 {varCount > 0 ? `${t.from} ${fmtAmt(cur, variantFromPrice(s.variants))}` : `${fmtAmt(cur, parseFloat(s.price))}`}
                               </div>
                               <div style={{ display: "flex", gap: 6, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
@@ -4106,7 +4108,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                                         )}
                                         <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}>{v.duration} {t.min}</div>
                                       </div>
-                                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, color: accent }}>{fmtAmt(cur, parseFloat(v.price))}</div>
+                                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: accent }}>{fmtAmt(cur, parseFloat(v.price))}</div>
                                       <div style={{ display: "flex", gap: 4 }}>
                                         <button onClick={() => { setEditingVar(v.id); setEditVarForm({ name_nl: v.name_nl, name_en: v.name_en || "", price: v.price, duration: v.duration, description_nl: v.description_nl || "", description_en: v.description_en || "" }); }}
                                           style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -4155,7 +4157,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                                     <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, marginBottom: 6 }}>
                                       <span style={{ fontSize: 16, color: accent, lineHeight: 1 }}>+</span>
                                       <div style={{ flex: 1, fontSize: 12, fontWeight: 500, color: c.text }}>{e.name_nl}</div>
-                                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: accent }}>+{fmtAmt(cur, parseFloat(e.price))}</div>
+                                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: accent }}>+{fmtAmt(cur, parseFloat(e.price))}</div>
                                       <div style={{ display: "flex", gap: 4 }}>
                                         <button onClick={() => { setEditingExtra(e.id); setEditExtraForm({ name_nl: e.name_nl, name_en: e.name_en || "", price: e.price }); }}
                                           style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -4233,7 +4235,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               onClick={() => { if (!leaveSaving) setLeaveAsk(null); }}
               style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
               <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center" }}>
-                <div id="unsaved-settings-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>
+                <div id="unsaved-settings-title" style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>
                   {lang === "nl" ? "Wijzigingen opslaan?" : lang === "es" ? "¿Guardar los cambios?" : "Save your changes?"}
                 </div>
                 <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: staffDirtyTabs.length ? 12 : 20 }}>
@@ -4248,7 +4250,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       <button key={k} type="button" data-unsaved-tab={k} disabled={leaveSaving}
                         onClick={() => { setLeaveAsk(null); setStaffSettingsTab(k); }}
                         title={lang === "nl" ? "Bekijk dit tabblad" : lang === "es" ? "Ver esta pestaña" : "View this tab"}
-                        style={{ fontSize: 11, fontWeight: 600, padding: "5px 10px", borderRadius: 8, border: `1px solid ${accent}44`, background: `${accent}12`, color: accent, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                        style={{ fontSize: 11, fontWeight: 600, padding: "5px 10px", borderRadius: 8, border: `1px solid ${accent}44`, background: `${accent}12`, color: accent, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         {tabName(k)}
                       </button>
                     ))}
@@ -4273,7 +4275,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   </button>
                 </div>
                 <button type="button" data-unsaved-stay disabled={leaveSaving} onClick={() => setLeaveAsk(null)}
-                  style={{ marginTop: 10, background: "none", border: "none", color: c.textSub, fontSize: 12, cursor: "pointer", padding: "8px 12px", fontFamily: "'Jost',sans-serif", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  style={{ marginTop: 10, background: "none", border: "none", color: c.textSub, fontSize: 12, cursor: "pointer", padding: "8px 12px", fontFamily: "var(--body-font, 'Jost', sans-serif)", textDecoration: "underline", textUnderlineOffset: 3 }}>
                   {lang === "nl" ? "Verder aanpassen" : lang === "es" ? "Seguir editando" : "Keep editing"}
                 </button>
               </div>
@@ -4288,7 +4290,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               {!addApptDone ? (<>
                 <div style={{ textAlign: "center", marginBottom: 20 }}>
                   <div style={{ marginBottom: 10 }}><NavIcon name="calendar" size={32} color={accent} /></div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300 }}>{t.addAppointment}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300 }}>{t.addAppointment}</div>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div>
@@ -4355,7 +4357,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           const on = (addApptForm.lang || salonLangOf(salonProfile)) === code;
                           return (
                             <button key={code} type="button" role="radio" aria-checked={on} onClick={() => setAddApptForm(f => ({ ...f, lang: code }))}
-                              style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", fontFamily: "'Jost',sans-serif", background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub }}>{label}</button>
+                              style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub }}>{label}</button>
                           );
                         })}
                       </div>
@@ -4450,7 +4452,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
               </>) : (
                 <div style={{ textAlign: "center", padding: "20px 0" }}>
                   <div style={{ marginBottom: 16 }}><NavIcon name="check" size={48} color={c.success} /></div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{t.appointmentAdded}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{t.appointmentAdded}</div>
                   <button className="btn-primary" style={{ marginTop: 16 }} onClick={() => setShowAddAppt(false)}>{t.close}</button>
                 </div>
               )}
@@ -4461,11 +4463,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         {/* Mobile bottom nav */}
         {blockModalOpen && createPortal((
           <div onClick={() => { if (!blockSaving) { setBlockModalOpen(false); setBlockEditId(null); } }}
-               style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+               style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
             <div onClick={e => e.stopPropagation()}
                  style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", maxHeight: "88dvh", overflowY: "auto", color: c.text }}>
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
-                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400 }}>
                   {blockEditId
                     ? (lang === "nl" ? "Blokkade bewerken" : lang === "es" ? "Editar bloqueo" : "Edit block")
                     : blockForm.variant === "service"
@@ -4507,7 +4509,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         background: active ? `${c.danger}1f` : "transparent",
                         color: active ? c.danger : c.textSub,
                         border: `1px solid ${active ? `${c.danger}4d` : c.inputBorder}`,
-                        fontFamily: "'Jost', sans-serif",
+                        fontFamily: "var(--body-font, 'Jost', sans-serif)",
                       }}
                     >{lang === "nl" ? opt.nl : lang === "es" ? opt.es : opt.en}</button>
                   );
@@ -4523,12 +4525,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                       <div><label style={lbl}>{lang === "nl" ? "Van" : lang === "es" ? "Desde" : "From"}</label>
-                        <select className="input-field" value={blockForm.time_start} onChange={e => setBlockForm(f => ({ ...f, time_start: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                        <select className="input-field" value={blockForm.time_start} onChange={e => setBlockForm(f => ({ ...f, time_start: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                           {TIMES.map(tt => <option key={tt} value={tt}>{fmtTime(tt)}</option>)}
                         </select>
                       </div>
                       <div><label style={lbl}>{lang === "nl" ? "Tot" : lang === "es" ? "Hasta" : "To"}</label>
-                        <select className="input-field" value={blockForm.time_end} onChange={e => setBlockForm(f => ({ ...f, time_end: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                        <select className="input-field" value={blockForm.time_end} onChange={e => setBlockForm(f => ({ ...f, time_end: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                           {TIMES.map(tt => <option key={tt} value={tt}>{fmtTime(tt)}</option>)}
                         </select>
                       </div>
@@ -4555,7 +4557,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                   const wd = blockForm.from ? WD[parseDate(blockForm.from).getDay()] : null;
                   return (
                     <div><label style={lbl}>{lang === "nl" ? "Herhalen?" : lang === "es" ? "¿Repetir?" : "Repeat?"}</label>
-                      <select className="input-field" value={blockForm.repeat ? "weekly" : "once"} onChange={e => setBlockForm(f => ({ ...f, repeat: e.target.value === "weekly" }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                      <select className="input-field" value={blockForm.repeat ? "weekly" : "once"} onChange={e => setBlockForm(f => ({ ...f, repeat: e.target.value === "weekly" }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         <option value="once">{lang === "nl" ? "Eenmalig" : lang === "es" ? "Una vez" : "One time"}</option>
                         <option value="weekly">{wd ? (lang === "nl" ? `Elke ${wd}` : lang === "es" ? `Cada ${wd}` : `Every ${wd}`) : (lang === "nl" ? "Elke week op deze dag" : lang === "es" ? "Cada semana este día" : "Every week on this day")}</option>
                       </select>
@@ -4569,7 +4571,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 })()}
                 {blockForm.variant === "service" && (services || []).length > 0 && (
                   <div><label style={lbl}>{lang === "nl" ? "Welke behandeling?" : lang === "es" ? "¿Qué tratamiento?" : "Which treatment?"}</label>
-                    <select className="input-field" value={blockForm.service_id || ""} onChange={e => setBlockForm(f => ({ ...f, service_id: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                    <select className="input-field" value={blockForm.service_id || ""} onChange={e => setBlockForm(f => ({ ...f, service_id: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                       <option value="">{lang === "nl" ? "Kies een behandeling…" : lang === "es" ? "Elige un tratamiento…" : "Choose a treatment…"}</option>
                       {(services || []).map(sv => (
                         <option key={sv.id} value={sv.id}>{svcNameOf(sv)}</option>
@@ -4618,10 +4620,10 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
             collides with a teammate's exception on the same date. */}
         {excModalOpen && createPortal((
           <div onClick={() => !excSaving && setExcModalOpen(false)}
-               style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+               style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
             <div onClick={(e) => e.stopPropagation()}
                  style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 14, padding: 24, maxWidth: 400, width: "100%", color: c.text }}>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
                 {lang === "nl" ? "Extra werkdag" : lang === "es" ? "Día de trabajo extra" : "Extra workday"}
               </div>
               <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18, lineHeight: 1.5 }}>
@@ -4638,12 +4640,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div><label style={lbl}>{lang === "nl" ? "Van" : lang === "es" ? "Desde" : "From"}</label>
-                    <select className="input-field" value={excForm.open} onChange={e => setExcForm(f => ({ ...f, open: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                    <select className="input-field" value={excForm.open} onChange={e => setExcForm(f => ({ ...f, open: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                       {TIMES.map(tt => <option key={tt} value={tt}>{fmtTime(tt)}</option>)}
                     </select>
                   </div>
                   <div><label style={lbl}>{lang === "nl" ? "Tot" : lang === "es" ? "Hasta" : "To"}</label>
-                    <select className="input-field" value={excForm.close} onChange={e => setExcForm(f => ({ ...f, close: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                    <select className="input-field" value={excForm.close} onChange={e => setExcForm(f => ({ ...f, close: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                       {TIMES.map(tt => <option key={tt} value={tt}>{fmtTime(tt)}</option>)}
                     </select>
                   </div>

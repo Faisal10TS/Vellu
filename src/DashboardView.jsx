@@ -193,7 +193,7 @@ function Stat({ label, value, delta, sub, c }) {
   return (
     <div style={{ minWidth: 0 }}>
       <div style={{ fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6, lineHeight: 1.3 }}>{label}</div>
-      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1.05, whiteSpace: "nowrap" }}>{value}</div>
+      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1.05, whiteSpace: "nowrap" }}>{value}</div>
       <div style={{ fontSize: 10, color: c.textMuted, marginTop: 5, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>{delta}{sub}</div>
     </div>
   );
@@ -378,7 +378,7 @@ export default function DashboardView({
     <div className="vl-card" data-dash-today style={{ padding: isMobile ? "16px 14px" : "20px 22px" }}>
       <Label c={c} right={todayDate}>{tx.today}</Label>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300, color: c.text, lineHeight: 1.1 }}>{tx.nAppts(todayAppts.length)}</div>
+        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 300, color: c.text, lineHeight: 1.1 }}>{tx.nAppts(todayAppts.length)}</div>
         {headBits.length > 0 && <div style={{ fontSize: 12, color: c.textSub }}>{headBits.join(" · ")}</div>}
       </div>
       {todayAppts.length === 0 ? (

@@ -62,7 +62,7 @@ export function BreakChip({ day, onChange, lang, c, accent, small = false }) {
   return (
     <button type="button" data-staff-break-toggle={has ? "on" : "off"} onClick={toggle}
       title={has ? (lang === "nl" ? "Pauze weghalen" : lang === "es" ? "Quitar pausa" : "Remove break") : (lang === "nl" ? "Pauze toevoegen" : lang === "es" ? "Añadir pausa" : "Add break")}
-      style={{ padding: small ? "3px 8px" : "5px 10px", borderRadius: 8, fontSize: small ? 9 : 9.5, fontWeight: 600, letterSpacing: "0.05em", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "'Jost',sans-serif",
+      style={{ padding: small ? "3px 8px" : "5px 10px", borderRadius: 8, fontSize: small ? 9 : 9.5, fontWeight: 600, letterSpacing: "0.05em", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "var(--body-font, 'Jost', sans-serif)",
         border: `1px solid ${has ? accent : c.inputBorder}`, background: has ? `${accent}14` : "transparent", color: has ? accent : c.textMuted }}>
       {has ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{label}<svg width="7" height="7" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg></span> : `+ ${label}`}
     </button>
@@ -74,7 +74,7 @@ export function BreakLine({ day, onChange, lang, c, small = false, style, noLabe
   const b = breakMinutesOf(day);
   if (!b) return null;
   const open = day.open || "09:00", close = day.close || "17:30";
-  const sel = { background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: small ? 6 : 8, padding: small ? "3px 4px" : "6px 8px", color: c.text, fontSize: small ? 10 : 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" };
+  const sel = { background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: small ? 6 : 8, padding: small ? "3px 4px" : "6px 8px", color: c.text, fontSize: small ? 10 : 11, fontFamily: "var(--body-font, 'Jost', sans-serif)", cursor: "pointer" };
   const setStart = (v) => {
     // Ligt het eind niet meer ná de nieuwe start: een half uur later.
     const later = OPTS.filter(x => x > v && x < close);

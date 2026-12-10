@@ -298,7 +298,7 @@ function Tile({ label, value, sub, delta, c, accent, isMobile }) {
     <div className="stat-card" style={{ display: "flex", flexDirection: "column", gap: 6, padding: isMobile ? "12px 12px" : "16px 18px", minWidth: 0 }}>
       <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel }}>{label}</div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 26 : 30, fontWeight: 300, color: accent, lineHeight: 1 }}>{value}</div>
+        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 26 : 30, fontWeight: 300, color: accent, lineHeight: 1 }}>{value}</div>
         {delta}
       </div>
       {sub && <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.35 }}>{sub}</div>}
@@ -489,7 +489,7 @@ function ServiceRow({ s, max, last, svc, c, accent, cur, categories }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
           <span style={{ fontSize: 13, fontWeight: 500, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</span>
-          <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 15, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, s.revenue)}</span>
+          <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 15, color: accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, s.revenue)}</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ flex: 1, height: 5, borderRadius: 4, background: c.inputBg, overflow: "hidden" }}>
@@ -765,7 +765,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
         <div style={card}>
           <CardHead title={tx.revenue} c={c} />
           <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 36 : 42, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtAmt(cur, curS.revenue)}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 36 : 42, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtAmt(cur, curS.revenue)}</div>
             <Delta value={cmp ? changePct(curS.revenue, prevS.revenue) : null} c={c} />
             {cmp && <span style={{ fontSize: 11, color: c.textMuted }}>{tx.prevWas(fmtAmt(cur, prevS.revenue))}</span>}
           </div>
@@ -819,7 +819,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
               {curS.productList.slice(0, 5).map((p, i) => (
                 <div key={p.name} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, paddingTop: i ? 10 : 0, marginTop: i ? 10 : 0, borderTop: i ? `1px solid ${c.border}` : "none" }}>
                   <span style={{ fontSize: 13, color: c.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
-                  <span style={{ fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }}>{p.qty}× · <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 15, color: accent }}>{fmtAmt(cur, p.revenue)}</span></span>
+                  <span style={{ fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }}>{p.qty}× · <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 15, color: accent }}>{fmtAmt(cur, p.revenue)}</span></span>
                 </div>
               ))}
             </div>
@@ -850,11 +850,11 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
           } />
           <div style={{ display: "flex", gap: isMobile ? 18 : 32, marginBottom: 16, flexWrap: "wrap" }}>
             <div>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 34 : 40, fontWeight: 300, color: accent, lineHeight: 1 }}>{A.pct != null ? `${A.pct}%` : "—"}</div>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 34 : 40, fontWeight: 300, color: accent, lineHeight: 1 }}>{A.pct != null ? `${A.pct}%` : "—"}</div>
               <div style={{ fontSize: 11, color: c.textMuted, marginTop: 4 }}>{tx.bookedOfOpen}</div>
             </div>
             <div>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 34 : 40, fontWeight: 300, color: c.text, lineHeight: 1 }}>{fmtAmt(cur, A.value)}</div>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 34 : 40, fontWeight: 300, color: c.text, lineHeight: 1 }}>{fmtAmt(cur, A.value)}</div>
               <div style={{ fontSize: 11, color: c.textMuted, marginTop: 4 }}>{tx.alreadyBooked}</div>
             </div>
           </div>
@@ -984,7 +984,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
                   <div style={{ fontSize: 13, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.name}</div>
                   <div style={{ fontSize: 10, color: c.textMuted }}>{tx.visitsN(b.visits12)}</div>
                 </div>
-                <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: accent, whiteSpace: "nowrap" }}>{fmtAmt(cur, b.spend12)}</span>
+                <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: accent, whiteSpace: "nowrap" }}>{fmtAmt(cur, b.spend12)}</span>
               </div>
             ))}
           </div>
@@ -1016,7 +1016,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
                     <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>{r.name}</span>
                     {r.role && <span style={{ fontSize: 10, color: c.textMuted, marginLeft: 8 }}>{r.role}</span>}
                   </div>
-                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, color: accent, lineHeight: 1 }}>{fmtAmt(cur, r.revenue)}</span>
+                  <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, color: accent, lineHeight: 1 }}>{fmtAmt(cur, r.revenue)}</span>
                 </div>
                 <div style={{ height: 4, borderRadius: 4, background: c.inputBg, overflow: "hidden", marginBottom: 8 }}>
                   <div style={{ height: "100%", borderRadius: 4, background: accent, width: `${(r.revenue / maxRev) * 100}%` }} />
@@ -1045,7 +1045,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
             {byStaff.map((g, i) => (
               <div key={g.name || i} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, paddingTop: i ? 10 : 0, marginTop: i ? 10 : 0, borderTop: i ? `1px solid ${c.border}` : "none" }}>
                 <span style={{ fontSize: 13, color: c.text }}>{g.name || "—"}</span>
-                <span style={{ fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }}>{tx.itemsN(g.qty)} · <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 15, color: accent }}>{fmtAmt(cur, g.revenue)}</span></span>
+                <span style={{ fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }}>{tx.itemsN(g.qty)} · <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 15, color: accent }}>{fmtAmt(cur, g.revenue)}</span></span>
               </div>
             ))}
           </div>

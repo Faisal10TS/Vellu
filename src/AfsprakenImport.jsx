@@ -319,14 +319,14 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
   const PREVIEW = 100;
 
   const body = (
-    <div data-appt-import style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }}
+    <div data-appt-import style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}
       onClick={() => { if (phase !== "saving" && !busy) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={L("Afspraken importeren", "Import appointments", "Importar citas")}
         style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, maxWidth: 640, width: "100%", maxHeight: "90vh", display: "flex", flexDirection: "column", color: c.text, overflow: "hidden" }}
         onClick={(e) => e.stopPropagation()}>
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "22px 22px 8px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 400, lineHeight: 1.15 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 400, lineHeight: 1.15 }}>
               {phase === "review" ? L("Controleer de import", "Check the import", "Revisa la importación") : L("Afspraken importeren", "Import appointments", "Importar citas")}
             </div>
             {phase !== "saving" && (

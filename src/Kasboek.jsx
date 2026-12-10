@@ -127,7 +127,7 @@ export default function Kasboek({ supabase, ownerId, day, isToday, dayLabel, cas
       {extra && <div style={{ fontSize: 9, color: c.textMuted, marginTop: 1 }}>{extra}</div>}
     </div>
   );
-  const btnStyle = (active) => ({ flex: "1 0 auto", padding: "7px 8px", fontSize: 9.5, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 8, cursor: "pointer", fontFamily: "'Jost',sans-serif", border: `1px solid ${active ? accent : c.inputBorder}`, background: active ? `${accent}14` : "transparent", color: active ? accent : c.textSub, whiteSpace: "nowrap" });
+  const btnStyle = (active) => ({ flex: "1 0 auto", padding: "7px 8px", fontSize: 9.5, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 8, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", border: `1px solid ${active ? accent : c.inputBorder}`, background: active ? `${accent}14` : "transparent", color: active ? accent : c.textSub, whiteSpace: "nowrap" });
   const fmtTime = (iso) => { try { return formatRegion() === "US" ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : new Date(iso).toLocaleTimeString(dateLocale(lang), { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
   return (
@@ -147,7 +147,7 @@ export default function Kasboek({ supabase, ownerId, day, isToday, dayLabel, cas
       </div>
       <div data-kasboek-expected-row style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "10px 2px 0" }}>
         <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{T("Verwacht in kas", "Expected in drawer", "Esperado en caja")}</span>
-        <span data-kasboek-expected style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, color: accent, fontVariantNumeric: "tabular-nums" }}>{money(expected)}</span>
+        <span data-kasboek-expected style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, color: accent, fontVariantNumeric: "tabular-nums" }}>{money(expected)}</span>
       </div>
       {lastCount && (
         <div data-kasboek-count style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "2px 2px 0", fontSize: 11 }}>
@@ -267,7 +267,7 @@ export default function Kasboek({ supabase, ownerId, day, isToday, dayLabel, cas
             <div data-kasboek-export-format role="group" style={{ display: "inline-flex", border: `1px solid ${c.inputBorder}`, borderRadius: 8, padding: 2, gap: 2 }}>
               {[["pdf", "PDF"], ["xlsx", "Excel"]].map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setExportFormat(k)} aria-pressed={exportFormat === k}
-                  style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", background: exportFormat === k ? accent : "transparent", color: exportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub }}>{l}</button>
+                  style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: exportFormat === k ? accent : "transparent", color: exportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub }}>{l}</button>
               ))}
             </div>
           </div>

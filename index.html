@@ -94,7 +94,7 @@
          - "plain": salonpagina's tonen geen Vellu-woordmerk. -->
     <script>
       (function () {
-        var mode = "dark", plain = false;
+        var mode = "dark", plain = false, appFonts = false;
         try {
           var seg = location.pathname.split("/")[1] || "";
           var session = false;
@@ -111,10 +111,22 @@
             if (salonTheme === "light" || salonTheme === "dark") stored = salonTheme;
           }
           mode = atelierPage || (appPage && !session) ? "atelier" : stored === "light" ? "light" : "dark";
+          // Ingelogd in de salon- of medewerkers-app: die gebruikt DM Sans en
+          // Oswald (fonts.css, useAppFonts). Alvast laden, anders springt de
+          // tekst bij het eerste beeld nog van reserveletter naar DM Sans.
+          appFonts = session && /^(owner|staff)$/.test(seg);
         } catch (e) { /* standaard: donker met woordmerk */ }
         var d = document.documentElement;
         d.setAttribute("data-boot", mode);
         if (plain) d.setAttribute("data-boot-plain", "");
+        if (appFonts) {
+          d.setAttribute("data-boot-app", "");
+          ["/fonts/DMSans-latin.woff2", "/fonts/Oswald-latin.woff2"].forEach(function (h) {
+            var l = document.createElement("link");
+            l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.href = h; l.crossOrigin = "anonymous";
+            document.head.appendChild(l);
+          });
+        }
         var bg = mode === "atelier" ? "#F4EFE6" : mode === "light" ? "#faf9f7" : "#0d0b0a";
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute("content", bg);
@@ -139,6 +151,11 @@
       .vl-boot-mark {
         font-family: 'Jost', system-ui, sans-serif; font-weight: 300; font-size: 26px; line-height: 1;
         letter-spacing: 0.22em; padding-left: 0.22em; animation: vl-boot-in 0.5s ease both;
+      }
+      /* In de app (ingelogd, /owner of /staff) het app-logo: Oswald, zoals in de zijbalk. */
+      html[data-boot-app] .vl-boot-mark {
+        font-family: 'Oswald', system-ui, sans-serif; font-weight: 400; font-size: 34px;
+        letter-spacing: 0.02em; padding-left: 0.02em;
       }
       .vl-boot[data-plain] .vl-boot-mark, html[data-boot-plain] .vl-boot:not([data-mode]) .vl-boot-mark { display: none; }
       .vl-boot-bar { width: 56px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }

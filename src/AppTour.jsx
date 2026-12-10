@@ -125,11 +125,11 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   const btn = {
     padding: "9px 18px", borderRadius: 8, fontSize: 12, fontWeight: 600,
     letterSpacing: "0.04em", cursor: "pointer", border: "1px solid transparent",
-    fontFamily: "'Jost', sans-serif"
+    fontFamily: "var(--body-font, 'Jost', sans-serif)"
   };
 
   return createPortal((
-    <div style={{ position: "fixed", inset: 0, zIndex: 500, fontFamily: "'Jost', sans-serif" }}>
+    <div style={{ position: "fixed", inset: 0, zIndex: 500, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
       {/* Dimmer. With a target we use a huge spread shadow so the cut-out is a
           single element (no four-rectangle maths, and it animates cleanly). */}
       {rect ? (
@@ -176,7 +176,7 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
           </div>
         </div>
 
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 23, fontWeight: 300, marginBottom: 6, lineHeight: 1.25 }}>
+        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 23, fontWeight: 300, marginBottom: 6, lineHeight: 1.25 }}>
           {step.title}
         </div>
         <div style={{ fontSize: 12.5, color: c.textSub, lineHeight: 1.65, marginBottom: 18 }}>

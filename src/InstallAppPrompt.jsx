@@ -158,7 +158,7 @@ export default function InstallAppPrompt({
             borderRadius: 8, padding: "8px 16px",
             fontSize: 11, fontWeight: 600, letterSpacing: "0.06em",
             textTransform: "uppercase", cursor: "pointer",
-            fontFamily: "'Jost',sans-serif", flexShrink: 0,
+            fontFamily: "var(--body-font, 'Jost', sans-serif)", flexShrink: 0,
           }}
         >{installLabel}</button>
         <button
@@ -202,7 +202,7 @@ export default function InstallAppPrompt({
                 style={{ width: 56, height: 56, borderRadius: 13, border: `1px solid ${c.border}`, marginBottom: 12 }}
                 onError={e => { e.target.style.display = "none"; }}
               />
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 4 }}>{ios.iosTitle}</div>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 4 }}>{ios.iosTitle}</div>
               <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.5, maxWidth: 320, margin: "0 auto" }}>{ios.iosIntro}</div>
             </div>
 
@@ -244,7 +244,7 @@ export default function InstallAppPrompt({
                 width: "100%", background: BRAND, color: BRAND_INK, border: "none",
                 borderRadius: 8, padding: "14px", fontSize: 13, fontWeight: 600,
                 letterSpacing: "0.08em", textTransform: "uppercase",
-                cursor: "pointer", fontFamily: "'Jost',sans-serif",
+                cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)",
               }}
             >{ios.iosDone}</button>
           </div>

@@ -27,6 +27,7 @@ import {
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate,
   formatRegion,
 } from "./shared.jsx";
+import { useAppFonts } from "./appFonts.js";
 import Kasboek from "./Kasboek.jsx";
 import AfsprakenImport from "./AfsprakenImport.jsx";
 import { readTableBytes, findHeaderRow, ImportError } from "./afsprakenImport.js";
@@ -100,10 +101,10 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
   }, []);
 
   return createPortal((
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 400, fontFamily: "'Jost', sans-serif" }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 400, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
       <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 18, maxWidth: 420, width: "100%", color: c.text }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22 }}>{lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22 }}>{lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"}</div>
           <button onClick={onClose} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 4 }}>×</button>
         </div>
         {hint && <div style={{ fontSize: 11, color: c.textSub, marginBottom: 10 }}>{hint}</div>}
@@ -230,7 +231,7 @@ function QRCodeModal({ url, salonName, lang, c, accent, onClose }) {
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4, gap: 12 }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300 }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300 }}>
             {lang === "nl" ? "QR-code" : lang === "es" ? "Código QR" : "QR code"}
           </div>
           <button onClick={onClose} aria-label="Close"
@@ -388,7 +389,7 @@ function RescheduleModal({ appt, onClose, onSuccess, lang, c, accent, toast, sta
           padding: 24, maxWidth: 420, width: "100%", maxHeight: "90vh", overflowY: "auto",
         }}
       >
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 4 }}>
+        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 4 }}>
           {lang === "nl" ? "Afspraak verplaatsen" : lang === "es" ? "Reprogramar cita" : "Reschedule appointment"}
         </div>
         <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18 }}>
@@ -435,7 +436,7 @@ function RescheduleModal({ appt, onClose, onSuccess, lang, c, accent, toast, sta
                 style={{
                   background: c.inputBg, border: `1px solid ${c.inputBorder}`, borderRadius: 14,
                   padding: "10px 12px", color: c.text, fontSize: 13,
-                  fontFamily: "'Jost',sans-serif", width: "100%", cursor: "pointer",
+                  fontFamily: "var(--body-font, 'Jost', sans-serif)", width: "100%", cursor: "pointer",
                 }}
               >
                 <option value="">{lang === "nl" ? "Geen voorkeur" : lang === "es" ? "Sin preferencia" : "No preference"}</option>
@@ -597,7 +598,7 @@ function ReferralBlock({ salonData, lang, c, accent, toast }) {
           <div style={{ fontSize: 9, color: c.textMuted, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 4 }}>
             {lang === "nl" ? "Aanmeldingen" : lang === "es" ? "Registros" : "Sign-ups"}
           </div>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: accent, lineHeight: 1 }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, color: accent, lineHeight: 1 }}>
             {salonData.referral_count || 0}
           </div>
         </div>
@@ -605,7 +606,7 @@ function ReferralBlock({ salonData, lang, c, accent, toast }) {
           <div style={{ fontSize: 9, color: c.textMuted, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 4 }}>
             {lang === "nl" ? "Dagen tegoed" : lang === "es" ? "Días de crédito" : "Days credit"}
           </div>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: accent, lineHeight: 1 }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, color: accent, lineHeight: 1 }}>
             {creditOpen}
           </div>
           {creditRedeemed > 0 && (
@@ -705,7 +706,7 @@ function ReferralEventCard({ salonData, lang, c, accent, toast, isMobile }) {
           {daysLeft <= 1 ? L("laatste dag", "last day", "último día") : L(`nog ${daysLeft} dagen`, `${daysLeft} days left`, `quedan ${daysLeft} días`)} · {L(`t/m ${until}`, `until ${until}`, `hasta el ${until}`)}
         </span>
       </div>
-      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 22 : 26, fontWeight: 400, lineHeight: 1.15, color: c.text, marginBottom: 6 }}>
+      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 22 : 26, fontWeight: 400, lineHeight: 1.15, color: c.text, marginBottom: 6 }}>
         {L(`Nodig een salon uit: zij krijgen ${newReward} gratis, jij ${reward} tegoed`, `Invite a salon: they get ${newReward} free, you get ${reward} of credit`, `Invita a un salón: ellos reciben ${newReward} gratis y tú ${reward} de crédito`)}
       </div>
       {/* Het tegoed voor de verwijzer volgt pas op de eerste betaling van de
@@ -950,7 +951,7 @@ function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, 
                 <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 6, color: st.color, border: `1px solid ${st.border}`, background: st.bg }}>{st.label}</span>
                 {!r.used_at && r.expires_on >= today && (
                   <button type="button" onClick={() => copyText(r.code)} title={lang === "nl" ? "Code kopiëren" : lang === "es" ? "Copiar código" : "Copy code"}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 9px", borderRadius: 6, fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", background: "transparent", color: accent, border: `1px solid ${accent}55`, fontFamily: "'Jost',sans-serif" }}>
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 9px", borderRadius: 6, fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", background: "transparent", color: accent, border: `1px solid ${accent}55`, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                     <NavIcon name="copy" size={10} color="currentColor" />{lang === "nl" ? "Kopieer" : lang === "es" ? "Copiar" : "Copy"}
                   </button>
                 )}
@@ -958,7 +959,7 @@ function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, 
                     een telefoonnummer van deze klant kennen. */}
                 {!r.used_at && r.expires_on >= today && contact[String(r.client_email || "").toLowerCase()]?.phone && (
                   <a href={getWhatsAppUrl(contact[String(r.client_email || "").toLowerCase()].phone, waMsg(r), countryCode)} target="_blank" rel="noopener noreferrer"
-                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 9px", borderRadius: 6, fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", textDecoration: "none", color: "#25D366", border: "1px solid #25D36655", background: "transparent", fontFamily: "'Jost',sans-serif" }}>
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 9px", borderRadius: 6, fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", textDecoration: "none", color: "#25D366", border: "1px solid #25D36655", background: "transparent", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="#25D366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.885 3.488"/></svg>
                     WhatsApp
                   </a>
@@ -1088,7 +1089,7 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
                 background: active ? accent : "transparent",
                 color: active ? c.btnOnDark : c.textSub,
                 border: `1px solid ${active ? accent : c.inputBorder}`,
-                fontFamily: "'Jost', sans-serif",
+                fontFamily: "var(--body-font, 'Jost', sans-serif)",
               }}
             >
               {lang === "nl" ? s.nl : lang === "es" ? s.es : s.en}
@@ -1650,7 +1651,7 @@ function RevenueReportBlock({ salonData, completedAppts, lang, c, accent, toast,
               border: `1px solid ${period === p.key ? accent : c.inputBorder}`,
               color: period === p.key ? accent : c.textSub,
               cursor: "pointer",
-              fontFamily: "'Jost',sans-serif",
+              fontFamily: "var(--body-font, 'Jost', sans-serif)",
               transition: "all 0.2s",
             }}
           >{p.label}</button>
@@ -1675,7 +1676,7 @@ function RevenueReportBlock({ salonData, completedAppts, lang, c, accent, toast,
                   border: `1px solid ${staffFilter === st.id ? accent : c.inputBorder}`,
                   color: staffFilter === st.id ? accent : c.textSub,
                   cursor: "pointer",
-                  fontFamily: "'Jost',sans-serif",
+                  fontFamily: "var(--body-font, 'Jost', sans-serif)",
                   transition: "all 0.2s",
                 }}
               >{st.name}</button>
@@ -2429,16 +2430,16 @@ function CopyExtrasModal({ source, services, categories, lang, accent, cur, onCl
       {aan && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
     </span>
   );
-  const rij = { display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 8, cursor: "pointer", width: "100%", background: "transparent", border: "none", textAlign: "left", fontFamily: "'Jost',sans-serif", color: c.text };
+  const rij = { display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 8, cursor: "pointer", width: "100%", background: "transparent", border: "none", textAlign: "left", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text };
   const kop = { fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, fontWeight: 600 };
 
   return createPortal((
     <div onClick={() => { if (!bezig) onClose(); }}
-      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
       <div data-copy-extras onClick={e => e.stopPropagation()}
         style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 20, maxWidth: 480, width: "100%", maxHeight: "88dvh", overflowY: "auto", color: c.text }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>{L("Extra's kopiëren", "Copy extras", "Copiar extras")}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400 }}>{L("Extra's kopiëren", "Copy extras", "Copiar extras")}</div>
           <button type="button" disabled={bezig} onClick={onClose} aria-label={L("Sluiten", "Close", "Cerrar")}
             style={{ background: "transparent", border: `1px solid ${c.border}`, borderRadius: 8, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: c.textSub, flexShrink: 0, padding: 0 }}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -2453,7 +2454,7 @@ function CopyExtrasModal({ source, services, categories, lang, accent, cur, onCl
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
           <div style={kop}>{L("Welke extra's", "Which extras", "Qué extras")}</div>
           <button type="button" onClick={() => setKies(kies.length === bronExtras.length ? [] : bronExtras.map(e => e.id))}
-            style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "'Jost',sans-serif" }}>
+            style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {kies.length === bronExtras.length ? L("Niets", "None", "Ninguno") : L("Alles", "All", "Todos")}
           </button>
         </div>
@@ -2472,7 +2473,7 @@ function CopyExtrasModal({ source, services, categories, lang, accent, cur, onCl
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
           <div style={kop}>{L("Naar welke diensten", "To which services", "A qué servicios")}</div>
           <button type="button" onClick={() => setDoel(alles ? [] : anderen.map(sv => sv.id))}
-            style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "'Jost',sans-serif" }}>
+            style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {alles ? L("Niets", "None", "Ninguno") : L("Alle diensten", "All services", "Todos los servicios")}
           </button>
         </div>
@@ -3102,7 +3103,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
     return (
       <Layout>
         <AtelierSkin />
-        <div className="atelier" data-trial-autostart={autoStarting ? "starting" : "loading"} style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "'Jost',sans-serif", color: c.text, textAlign: "center", position: "relative" }}>
+        <div className="atelier" data-trial-autostart={autoStarting ? "starting" : "loading"} style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, textAlign: "center", position: "relative" }}>
           {/* Altijd een uitweg, ook als het wachten lang duurt. */}
           <div style={{ position: "absolute", top: 24, right: 24, maxWidth: "calc(100% - 48px)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             <button className="btn-ghost" data-trial-autostart-logout style={{ fontSize: 10, padding: "6px 14px", width: "auto" }} onClick={onLogout}>{t.logout}</button>
@@ -3112,7 +3113,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
               </div>
             )}
           </div>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {autoStarting ? L("Welkom bij Vellu!", "Welcome to Vellu!", "¡Bienvenido a Vellu!") : L("Een momentje", "One moment", "Un momento")}
           </div>
           {autoStarting && (
@@ -3146,9 +3147,9 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
     return (
       <Layout>
         <AtelierSkin />
-        <div className="atelier" style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "'Jost',sans-serif", color: c.text, textAlign: "center" }}>
+        <div className="atelier" style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, textAlign: "center" }}>
           {postCheckout !== "checking" && <div style={{ marginBottom: 24 }}><NavIcon name="check" size={48} color={c.success} /></div>}
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {title}
           </div>
           <div style={{ fontSize: 14, color: c.textSub, maxWidth: 420 }}>
@@ -3197,14 +3198,14 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
       <div className="atelier" style={{
         background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column",
         alignItems: "center", padding: "0 24px 40px",
-        fontFamily: "'Jost',sans-serif", color: c.text, position: "relative"
+        fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, position: "relative"
       }}>
 
         <div style={{ position: "absolute", top: "10%", left: "50%", transform: "translateX(-50%)", width: "80%", maxWidth: 600, height: "50%", background: `radial-gradient(ellipse at center, ${accent}08 0%, transparent 70%)`, pointerEvents: "none" }} />
 
         {/* Header */}
         <div style={{ width: "100%", maxWidth: 720, padding: "24px 0", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
-          <div style={{ fontFamily: "'Jost',sans-serif", fontSize: 22, fontWeight: 300, letterSpacing: "0.18em" }}>vellu</div>
+          <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1 }}>vellu</div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {/* Geen thema-toggle: dit scherm draagt de vaste Atelier-huid. */}
             <LangToggle lang={lang} setLang={setLang} />
@@ -3222,7 +3223,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
         <div style={{ maxWidth: 720, width: "100%", position: "relative", zIndex: 10, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }} className="fade-up">
           <div style={{ textAlign: "center", marginBottom: 28 }}>
             <div style={{ marginBottom: 16 }}><NavIcon name="crown" size={36} color={accent} /></div>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{t.choosePlan}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{t.choosePlan}</div>
             <div style={{ fontSize: 13, color: c.textLabel }}>
               {canTrial
                 ? (trialDays > 14
@@ -3289,7 +3290,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
                   <div style={{ textAlign: "center", marginBottom: 20 }}>
                     <div style={{ fontSize: 14, fontWeight: 600, letterSpacing: "0.06em", marginBottom: 4 }}>{plan.name}</div>
                     <div style={{ fontSize: 12, color: c.textLabel, marginBottom: 12, minHeight: 16 }}>{plan.desc}</div>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 48, fontWeight: 300, color: accent, lineHeight: 1 }}>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 48, fontWeight: 300, color: accent, lineHeight: 1 }}>
                       {p.display}<span style={{ fontSize: 16, color: c.textLabel }}>{p.suffix}</span>
                     </div>
                     {p.sub && (
@@ -3659,7 +3660,7 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
   return (
     // Eigen lettertype: als pop-up hangt dit venster buiten de app-opmaak, en
     // dan viel de lopende tekst op de telefoon terug op Times (Faisal 11-11).
-    <div data-price-import={phase} style={{ color: c.text, fontFamily: "'Jost',sans-serif", position: "relative" }}>
+    <div data-price-import={phase} style={{ color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", position: "relative" }}>
       {showClose && onCancel && phase !== "saving" && (
         <button type="button" data-price-import-close onClick={onCancel} aria-label={L("Sluiten", "Close", "Cerrar")}
           style={{ position: "absolute", top: -6, right: -4, zIndex: 2, width: 32, height: 32, borderRadius: "50%", border: `1px solid ${c.border}`, background: panelBg || c.bg, color: c.textSub, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>
@@ -3668,7 +3669,7 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
       )}
       {phase === "pick" && (
         <div>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 400, lineHeight: 1.15, marginBottom: 6 }}>{L("Je prijslijst inlezen", "Read your price list", "Leer tu lista de precios")}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 400, lineHeight: 1.15, marginBottom: 6 }}>{L("Je prijslijst inlezen", "Read your price list", "Leer tu lista de precios")}</div>
           <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6, marginBottom: 18 }}>{L("Maak een foto van je prijslijst of kies een foto of PDF. Wij zetten alle behandelingen met prijs en tijd voor je klaar; jij controleert ze en voegt ze in één keer toe.", "Take a photo of your price list or choose a photo or PDF. We set up every treatment with its price and time; you check them and add them all at once.", "Haz una foto de tu lista de precios o elige una foto o PDF. Preparamos todos los tratamientos con precio y duración; tú los revisas y los añades de una vez.")}</div>
           <input ref={inputRef} data-price-import-input type="file" accept="image/*,application/pdf" multiple style={{ display: "none" }} onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
           {files.length > 0 && (
@@ -3698,7 +3699,7 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
       {phase === "reading" && (
         <div style={{ textAlign: "center", padding: "28px 4px" }}>
           <div style={{ width: 32, height: 32, margin: "0 auto 18px", border: `2px solid ${c.border}`, borderTopColor: accent, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 6 }}>{L("We lezen je prijslijst…", "Reading your price list…", "Leyendo tu lista de precios…")}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 6 }}>{L("We lezen je prijslijst…", "Reading your price list…", "Leyendo tu lista de precios…")}</div>
           <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6 }}>{slow
             ? L("Een lange prijslijst kan een paar minuten duren. Laat dit scherm open, we zijn er nog mee bezig.", "A long price list can take a few minutes. Keep this screen open, we're still on it.", "Una lista larga puede tardar unos minutos. Deja esta pantalla abierta, seguimos con ello.")
             : L("Dit duurt meestal een halve tot een hele minuut. Laat dit scherm open.", "This usually takes half a minute to a minute. Keep this screen open.", "Suele tardar entre medio minuto y un minuto. Deja esta pantalla abierta.")}</div>
@@ -3707,7 +3708,7 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
 
       {phase === "failed" && (
         <div data-price-import-failed style={{ textAlign: "center", padding: "16px 4px" }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 8 }}>{L("Dit lukte niet helemaal", "That didn't quite work", "Esto no funcionó del todo")}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 8 }}>{L("Dit lukte niet helemaal", "That didn't quite work", "Esto no funcionó del todo")}</div>
           <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6, marginBottom: 8 }}>
             {failedImportId
               ? <>
@@ -3727,7 +3728,7 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
 
       {(phase === "review" || phase === "saving") && result && (
         <div>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 400, lineHeight: 1.15, marginBottom: 6 }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 400, lineHeight: 1.15, marginBottom: 6 }}>
             {L(`We vonden ${result.count} ${result.count === 1 ? "behandeling" : "behandelingen"}`, `We found ${result.count} ${result.count === 1 ? "treatment" : "treatments"}`, `Encontramos ${result.count} ${result.count === 1 ? "tratamiento" : "tratamientos"}`)}
           </div>
           <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6, marginBottom: 12 }}>{L("Controleer de namen, prijzen en tijden; je kunt alles hier aanpassen. Een tijd met 'geschat' stond niet op je lijst.", "Check the names, prices and times; you can change everything here. A time marked 'estimated' wasn't on your list.", "Revisa los nombres, precios y duraciones; puedes cambiarlo todo aquí. Una duración marcada 'estimada' no estaba en tu lista.")}</div>
@@ -3887,14 +3888,14 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
   };
 
   const H = ({ children }) => (
-    <div style={{ fontSize: "clamp(26px, 5vw, 32px)", marginBottom: 6, fontFamily: "'Cormorant Garamond',serif", fontWeight: 400, lineHeight: 1.12, color: INK }}>{children}</div>
+    <div style={{ fontSize: "clamp(26px, 5vw, 32px)", marginBottom: 6, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontWeight: 400, lineHeight: 1.12, color: INK }}>{children}</div>
   );
   const Sub = ({ children, mb = 26 }) => (
     <div style={{ fontSize: 13.5, color: c.textSub, marginBottom: mb, lineHeight: 1.6 }}>{children}</div>
   );
   const inputStyle = { borderRadius: R, fontSize: 14, padding: "12px 14px", colorScheme: "only light" };
   const optStyle = { background: c.bgCard, color: INK };
-  const selStyle = { background: c.bgCard, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "7px 8px", color: INK, fontSize: 12, fontFamily: "'Jost',sans-serif", cursor: "pointer", colorScheme: "only light" };
+  const selStyle = { background: c.bgCard, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "7px 8px", color: INK, fontSize: 12, fontFamily: "var(--body-font, 'Jost', sans-serif)", cursor: "pointer", colorScheme: "only light" };
   const toggleDay = (day, isClosed) => update(d => { if (!d.business_hours) d.business_hours = {...DEFAULT_HOURS}; d.business_hours[day] = { ...d.business_hours[day], closed: !isClosed }; return d; });
 
   return (
@@ -3902,12 +3903,12 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
       <AtelierSkin />
       <ToastContainer toasts={toast.toasts} />
 
-      <div className="atelier" data-onboarding style={{ background: c.bg, minHeight: "100dvh", fontFamily: "'Jost',sans-serif", color: c.text, display: "flex", flexDirection: "column", alignItems: "center", padding: "0 20px calc(32px + env(safe-area-inset-bottom, 0px))", position: "relative", boxSizing: "border-box" }}>
+      <div className="atelier" data-onboarding style={{ background: c.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, display: "flex", flexDirection: "column", alignItems: "center", padding: "0 20px calc(32px + env(safe-area-inset-bottom, 0px))", position: "relative", boxSizing: "border-box" }}>
         <div aria-hidden="true" style={{ position: "absolute", top: "8%", left: "50%", transform: "translateX(-50%)", width: "80%", maxWidth: 600, height: "46%", background: `radial-gradient(ellipse at center, ${accent}0d 0%, transparent 70%)`, pointerEvents: "none" }} />
 
         {/* Kop: woordmerk + taal. Geen themaknop: vaste Atelier-huid. */}
         <div style={{ width: "100%", maxWidth: 520, padding: "calc(22px + env(safe-area-inset-top, 0px)) 0 22px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0, position: "relative", zIndex: 5 }}>
-          <div style={{ fontFamily: "'Jost',sans-serif", fontSize: 22, fontWeight: 300, letterSpacing: "0.18em", color: INK }}>vellu</div>
+          <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: INK }}>vellu</div>
           {setLang && <LangToggle lang={lang} setLang={setLang} />}
         </div>
 
@@ -4046,7 +4047,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
           {step === 3 && (
             <div style={{ textAlign: "center", padding: "6px 0" }}>
               <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 56, height: 56, borderRadius: 12, background: `${accent}1f`, marginBottom: 18 }}><NavIcon name="check" size={26} color={accent} /></div>
-              <div style={{ fontSize: "clamp(28px, 5vw, 34px)", fontFamily: "'Cormorant Garamond',serif", fontWeight: 400, marginBottom: 8, color: INK, lineHeight: 1.12 }}>{t.onboardingDone}</div>
+              <div style={{ fontSize: "clamp(28px, 5vw, 34px)", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontWeight: 400, marginBottom: 8, color: INK, lineHeight: 1.12 }}>{t.onboardingDone}</div>
               <div style={{ fontSize: 13.5, color: c.textSub, marginBottom: 10, lineHeight: 1.6 }}>{t.onboardingDoneSub}</div>
               <div style={{ display: "inline-block", fontSize: 13, color: INK, marginBottom: 28, fontWeight: 500, padding: "8px 14px", borderRadius: R, background: c.bg, border: `1px solid ${AT.PUTTY}` }}>vellu.cc/{salonData.id}</div>
               <button className="btn-primary" style={{ width: "100%", padding: "15px 20px", fontSize: 12 }} onClick={finish}>{t.onboardingFinish}</button>
@@ -4473,9 +4474,9 @@ function ClientImportSummary({ cols, plan, lang, c }) {
 // Gedeeld door Klanten > Importeren en Instellingen > Klanten importeren.
 function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
   return createPortal((
-    <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => !busy && onCancel()}>
+    <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => !busy && onCancel()}>
       <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 560, width: "100%", maxHeight: "88vh", display: "flex", flexDirection: "column", color: c.text }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Import controleren" : lang === "es" ? "Revisar importación" : "Review import"}</div>
+        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Import controleren" : lang === "es" ? "Revisar importación" : "Review import"}</div>
         <div style={{ fontSize: 12, color: c.textSub, marginBottom: 8 }}>
           {lang === "nl"
             ? `${preview.rows.length} klanten gevonden in ${preview.fileName}`
@@ -5763,12 +5764,12 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
           transform (the .fade-up container) doesn't scope our
           position:fixed and push the modal off-center. */}
       {selected && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => setSelected(null)}>
+        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => setSelected(null)}>
           <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 460, width: "100%", maxHeight: "88vh", overflowY: "auto", color: c.text }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 18 }}>
               <div style={{ width: 52, height: 52, borderRadius: "50%", background: `${accent}1a`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, fontSize: 16, flexShrink: 0 }}>{initials(selected.name)}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>{selected.name}</div>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400 }}>{selected.name}</div>
               </div>
               {/* Samenvoegen zat hier als icoontje, maar dat las als "scan"
                   (Faisal, 08-09) — nu een benoemde knop onder de contactgegevens. */}
@@ -6008,7 +6009,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
                 <div data-client-receivable style={{ background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
                   <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
                     <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.warning }}>{lang === "nl" ? "Nog te ontvangen" : lang === "es" ? "Por cobrar" : "Still to receive"}</div>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, selected.outstanding)}</div>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, selected.outstanding)}</div>
                   </div>
                   <div style={{ fontSize: 11, color: c.textSub, marginTop: 4 }}>
                     {openSorted.length} {openSorted.length === 1 ? (lang === "nl" ? "post" : lang === "es" ? "partida" : "item") : (lang === "nl" ? "posten" : lang === "es" ? "partidas" : "items")}{oldest ? ` · ${lang === "nl" ? "oudste" : lang === "es" ? "la más antigua" : "oldest"} ${ageLabel(oldest.date, lang)}` : ""}
@@ -6066,11 +6067,11 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
 
       {/* Add customer modal */}
       {addOpen && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => !saving && setAddOpen(false)}>
+        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => !saving && setAddOpen(false)}>
           {/* maxHeight + eigen scroll, zoals de klantkaart: op een telefoon was
               dit venster hoger dan het scherm en niet te scrollen. */}
           <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 420, width: "100%", maxHeight: "88vh", overflowY: "auto", color: c.text }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Klant toevoegen" : lang === "es" ? "Añadir cliente" : "Add customer"}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Klant toevoegen" : lang === "es" ? "Añadir cliente" : "Add customer"}</div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18 }}>{lang === "nl" ? "Voeg handmatig een klant toe aan je lijst." : lang === "es" ? "Añade un cliente a tu lista manualmente." : "Manually add a client to your list."}</div>
             {(() => { const lbl = { fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4, display: "block" }; return (
             <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 18 }}>
@@ -6111,9 +6112,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
           appointments of the source are rewritten to the survivor's email
           and the source's manual_clients row is removed. */}
       {mergeSource && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => !merging && setMergeSource(null)}>
+        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => !merging && setMergeSource(null)}>
           <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 20, maxWidth: 460, width: "100%", maxHeight: "80vh", overflowY: "auto", color: c.text }} onClick={e => e.stopPropagation()}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400, marginBottom: 4 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400, marginBottom: 4 }}>
               {lang === "nl" ? "Samenvoegen met…" : lang === "es" ? "Combinar con…" : "Merge into…"}
             </div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14, lineHeight: 1.5 }}>
@@ -6176,9 +6177,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
       {/* Duplicate list — clients grouped by matching phone. Owner picks
           which of each pair should survive; the other is merged into it. */}
       {showDupes && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => setShowDupes(false)}>
+        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => setShowDupes(false)}>
           <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 20, maxWidth: 520, width: "100%", maxHeight: "82vh", overflowY: "auto", color: c.text }} onClick={e => e.stopPropagation()}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400, marginBottom: 4 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400, marginBottom: 4 }}>
               {lang === "nl" ? "Mogelijke duplicates" : lang === "es" ? "Posibles duplicados" : "Possible duplicates"}
             </div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14, lineHeight: 1.5 }}>
@@ -6271,10 +6272,10 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
 
       {/* Waitlist modal — review incoming waitlist requests and reach out. */}
       {showWaitlist && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => setShowWaitlist(false)}>
+        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => setShowWaitlist(false)}>
           <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 20, maxWidth: 560, width: "100%", maxHeight: "82vh", overflowY: "auto", color: c.text }} onClick={e => e.stopPropagation()}>
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400 }}>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400 }}>
                 {lang === "nl" ? "Wachtlijst" : lang === "es" ? "Lista de espera" : "Waitlist"}
               </div>
               <button onClick={() => setShowWaitlist(false)}
@@ -6446,12 +6447,12 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
           clients with appointment history are soft-hidden via the manual_clients
           `hidden` flag so their appointment history is preserved. */}
       {editing && createPortal((
-        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 320, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={() => !editSaving && !deleting && setEditing(null)}>
+        <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 320, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={() => !editSaving && !deleting && setEditing(null)}>
           {/* maxHeight + eigen scroll: met verjaardag en "Zakelijke klant" was
               dit venster op een telefoon ~800 px hoog — titel en "Klant
               verwijderen" vielen buiten beeld en het scrolde niet. */}
           <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 24, maxWidth: 420, width: "100%", maxHeight: "88vh", overflowY: "auto", color: c.text }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Klant bewerken" : lang === "es" ? "Editar cliente" : "Edit customer"}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Klant bewerken" : lang === "es" ? "Editar cliente" : "Edit customer"}</div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18 }}>
               {(editing.appts || []).length > 0
                 ? (lang === "nl" ? "Wijzigingen overschrijven de gegevens uit de afspraakhistorie." : lang === "es" ? "Los cambios sustituyen los datos del historial de citas." : "Changes override the data from appointment history.")
@@ -7033,7 +7034,7 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
       style={{ position: "fixed", inset: 0, background: cover ? c.bg : c.overlay, ...(cover ? {} : { backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)" }), zIndex: cover ? 2000 : 520, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div ref={boxRef} onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center", boxShadow: "0 30px 60px -30px rgba(0,0,0,0.45)" }}>
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 10, color: accent }}><LockIcon size={22} /></div>
-        <div id="salon-pc-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>{title}</div>
+        <div id="salon-pc-title" style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>{title}</div>
         <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: 18 }}>{sub}</div>
         <PinBoxes key={`${mode}-${first === null ? 1 : 2}`} value={pin} onChange={(v) => { setPin(v); if (v && !waiting) setErr(""); }} onDone={done} c={c} accent={accent}
           disabled={busy || waiting} error={(!!err || waiting) && !pin}
@@ -7045,7 +7046,7 @@ function SalonPcDialog({ mode, cfg, lang, c, accent, isMobile, onClose, onUnlock
         </div>
         {mode === "unlock" && !forgot && (
           <button type="button" data-salon-pc-forgot onClick={() => setForgot(true)}
-            style={{ background: "none", border: "none", padding: 4, marginTop: 2, fontSize: 11, color: c.textMuted, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2, fontFamily: "'Jost',sans-serif" }}>
+            style={{ background: "none", border: "none", padding: 4, marginTop: 2, fontSize: 11, color: c.textMuted, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {L("Pincode vergeten?", "Forgot the PIN?", "¿Olvidaste el PIN?")}
           </button>
         )}
@@ -7123,6 +7124,7 @@ const PLANNING_LIST_PREVIEW = 5;
 
 // ─── OWNER DASHBOARD ─────────────────────────────────────────
 function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate }) {
+  useAppFonts();
   const { colors: themeC, theme } = useTheme();
   useDashboardScrollbars();
   const t = T[lang];
@@ -13992,7 +13994,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             const share = agendaStaff ? staffShareOf(a, agendaStaff, salonData.services || [], salonData.staff || []) : total;
             const split = agendaStaff && Math.abs(share - total) >= 0.005;
             return (<>
-              <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, color: accent }}>{fmtAmt(cur, (split ? share : total))}</span>
+              <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: accent }}>{fmtAmt(cur, (split ? share : total))}</span>
               {split && (
                 <span style={{ fontSize: 9, color: c.textMuted, letterSpacing: "0.06em", textTransform: "uppercase", marginTop: -2 }}>
                   {lang === "nl" ? `haar deel · totaal ${fmtAmt(cur, total)}` : lang === "es" ? `su parte · total ${fmtAmt(cur, total)}` : `her part · total ${fmtAmt(cur, total)}`}
@@ -14041,12 +14043,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         const tab = editing ? "note" : (noteTab[a.id] || (prev && !a.visit_advice ? "prev" : "note"));
         const tabBtn = (key, label, extra) => (
           <button type="button" data-note-tab={key} onClick={() => setNoteTab(s => ({ ...s, [a.id]: key }))} aria-selected={tab === key}
-            style={{ background: "transparent", border: "none", borderBottom: `2px solid ${tab === key ? accent : "transparent"}`, padding: "7px 10px", fontSize: 9.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: tab === key ? accent : c.textLabel, cursor: "pointer", fontFamily: "'Jost',sans-serif", display: "inline-flex", alignItems: "center", gap: 6, marginBottom: -1 }}>
+            style={{ background: "transparent", border: "none", borderBottom: `2px solid ${tab === key ? accent : "transparent"}`, padding: "7px 10px", fontSize: 9.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: tab === key ? accent : c.textLabel, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "inline-flex", alignItems: "center", gap: 6, marginBottom: -1 }}>
             {label}{extra}
           </button>
         );
         const chip = (on, label, onClick, tone) => (
-          <button type="button" onClick={onClick} disabled={!true} style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 6, cursor: true ? "pointer" : "default", border: `1px solid ${on ? tone : c.inputBorder}`, background: on ? `${tone}1f` : "transparent", color: on ? tone : c.textSub, fontFamily: "'Jost',sans-serif" }}>{label}</button>
+          <button type="button" onClick={onClick} disabled={!true} style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 6, cursor: true ? "pointer" : "default", border: `1px solid ${on ? tone : c.inputBorder}`, background: on ? `${tone}1f` : "transparent", color: on ? tone : c.textSub, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>{label}</button>
         );
         return (
           <div data-visit-notes style={{ marginBottom: 8, border: `1px solid ${c.border}`, borderRadius: 10, overflow: "hidden", background: c.bg }}>
@@ -14069,7 +14071,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <div data-advice-editor>
                   <textarea className="input-field" autoFocus rows={2} maxLength={600} value={adviceEdit.text} onChange={e => setAdviceEdit(s => ({ ...s, text: e.target.value }))}
                     placeholder={L("Wat heb je meegegeven? Bijv. elke dag nagelriemolie, over 3 weken terug", "What did you advise? e.g. cuticle oil every day, back in 3 weeks", "¿Qué le aconsejaste? p. ej. aceite de cutículas a diario, volver en 3 semanas")}
-                    style={{ width: "100%", fontSize: 12, padding: "8px 10px", resize: "vertical", minHeight: 56, fontFamily: "'Jost',sans-serif" }} />
+                    style={{ width: "100%", fontSize: 12, padding: "8px 10px", resize: "vertical", minHeight: 56, fontFamily: "var(--body-font, 'Jost', sans-serif)" }} />
                   <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                     <button type="button" className="btn-primary" data-advice-save style={{ fontSize: 10, padding: "8px 14px", flex: 1 }} onClick={() => saveAdvice(a.id, adviceEdit.text)}>{L("Opslaan", "Save", "Guardar")}</button>
                     <button type="button" className="btn-ghost" style={{ fontSize: 10, padding: "8px 12px" }} onClick={() => setAdviceEdit(null)}>{L("Annuleer", "Cancel", "Cancelar")}</button>
@@ -14083,7 +14085,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {canEdit && <NavIcon name="edit" size={10} color={c.textMuted} />}
                 </div>
               ) : canEdit ? (
-                <button type="button" data-advice-add onClick={() => setAdviceEdit({ id: a.id, text: "" })} style={{ width: "100%", background: "transparent", border: `1px dashed ${c.inputBorder}`, borderRadius: 8, padding: "8px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontFamily: "'Jost',sans-serif" }}>
+                <button type="button" data-advice-add onClick={() => setAdviceEdit({ id: a.id, text: "" })} style={{ width: "100%", background: "transparent", border: `1px dashed ${c.inputBorder}`, borderRadius: 8, padding: "8px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                   <NavIcon name="plus" size={11} color="currentColor" /> {L("Notitie toevoegen", "Add a note", "Añadir nota")}
                 </button>
               ) : null}
@@ -14240,7 +14242,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           corrigeren loopt via Bewerk; daarna vraagt Vellu of er een
           gecorrigeerde factuur naar de klant moet. */}
       {a.status === "completed" && (a.invoice_sent || a.client_email) && (() => {
-        const pill = { display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 9px", borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", fontFamily: "'Jost',sans-serif", whiteSpace: "nowrap", opacity: processingApptId ? 0.5 : 1 };
+        const pill = { display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 9px", borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", whiteSpace: "nowrap", opacity: processingApptId ? 0.5 : 1 };
         const hasMail = !!String(a.client_email || "").trim();
         return (
           <div data-invoice-line style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: a.invoice_sent ? 6 : 4 }}>
@@ -14331,7 +14333,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             {/* Verkeerd aangetikt bij afronden? Hier achteraf corrigeren. */}
             {a.status === "completed" && canChangePayMethod(full) && (
               <button type="button" data-pay-method-change onClick={() => openPayMethodModal(full)} disabled={!!processingApptId}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                 <NavIcon name="edit" size={9} color="currentColor" />
                 {lang === "nl" ? "Wijzig" : lang === "es" ? "Cambiar" : "Change"}
               </button>
@@ -14729,11 +14731,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           direct action. Portal'd to escape the .fade-up transform context. */}
       {blockModalOpen && createPortal((
         <div onClick={() => { if (!blockSaving) { setBlockModalOpen(false); setBlockEditId(null); } }}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={(e) => e.stopPropagation()}
                style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", color: c.text, maxHeight: "88dvh", overflowY: "auto" }}>
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400 }}>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400 }}>
                 {blockEditId
                   ? (lang === "nl" ? "Blokkade bewerken" : lang === "es" ? "Editar bloqueo" : "Edit block")
                   : blockForm.variant === "service"
@@ -14777,7 +14779,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       background: active ? `${c.danger}1f` : "transparent",
                       color: active ? c.danger : c.textSub,
                       border: `1px solid ${active ? `${c.danger}4d` : c.inputBorder}`,
-                      fontFamily: "'Jost', sans-serif",
+                      fontFamily: "var(--body-font, 'Jost', sans-serif)",
                     }}
                   >{lang === "nl" ? opt.nl : lang === "es" ? opt.es : opt.en}</button>
                 );
@@ -14793,12 +14795,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                     <div><label style={lbl}>{lang === "nl" ? "Van" : lang === "es" ? "Desde" : "From"}</label>
-                      <select className="input-field" value={blockForm.time_start} onChange={e => setBlockForm(f => ({ ...f, time_start: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                      <select className="input-field" value={blockForm.time_start} onChange={e => setBlockForm(f => ({ ...f, time_start: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         {genTimes(salonData.slot_interval_minutes || 30).map(tt => <option key={tt} value={tt}>{fmtTime(tt)}</option>)}
                       </select>
                     </div>
                     <div><label style={lbl}>{lang === "nl" ? "Tot" : lang === "es" ? "Hasta" : "To"}</label>
-                      <select className="input-field" value={blockForm.time_end} onChange={e => setBlockForm(f => ({ ...f, time_end: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                      <select className="input-field" value={blockForm.time_end} onChange={e => setBlockForm(f => ({ ...f, time_end: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         {genTimes(salonData.slot_interval_minutes || 30).map(tt => <option key={tt} value={tt}>{fmtTime(tt)}</option>)}
                       </select>
                     </div>
@@ -14828,7 +14830,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 const wd = blockForm.from ? WD[parseDate(blockForm.from).getDay()] : null;
                 return (
                   <div><label style={lbl}>{lang === "nl" ? "Herhalen?" : lang === "es" ? "¿Repetir?" : "Repeat?"}</label>
-                    <select className="input-field" value={blockForm.repeat ? "weekly" : "once"} onChange={e => setBlockForm(f => ({ ...f, repeat: e.target.value === "weekly" }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                    <select className="input-field" value={blockForm.repeat ? "weekly" : "once"} onChange={e => setBlockForm(f => ({ ...f, repeat: e.target.value === "weekly" }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                       <option value="once">{lang === "nl" ? "Eenmalig" : lang === "es" ? "Una vez" : "One time"}</option>
                       <option value="weekly">{wd ? (lang === "nl" ? `Elke ${wd}` : lang === "es" ? `Cada ${wd}` : `Every ${wd}`) : (lang === "nl" ? "Elke week op deze dag" : lang === "es" ? "Cada semana este día" : "Every week on this day")}</option>
                     </select>
@@ -14842,7 +14844,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               })()}
               {(salonData.staff || []).length > 0 && (
                 <div><label style={lbl}>{lang === "nl" ? "Voor wie?" : lang === "es" ? "¿Quién?" : "Who?"}</label>
-                  <select className="input-field" value={blockForm.staff_id} onChange={e => setBlockForm(f => ({ ...f, staff_id: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                  <select className="input-field" value={blockForm.staff_id} onChange={e => setBlockForm(f => ({ ...f, staff_id: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                     <option value="">{lang === "nl" ? "Iedereen (hele salon)" : lang === "es" ? "Todos (todo el salón)" : "Everyone (whole salon)"}</option>
                     {(salonData.staff || []).map(s => (
                       <option key={s.id} value={s.id}>{s.name}</option>
@@ -14861,7 +14863,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               )}
               {blockForm.variant === "service" && (salonData.services || []).length > 0 && (
                 <div><label style={lbl}>{lang === "nl" ? "Welke behandeling?" : lang === "es" ? "¿Qué tratamiento?" : "Which treatment?"}</label>
-                  <select className="input-field" value={blockForm.service_id || ""} onChange={e => setBlockForm(f => ({ ...f, service_id: e.target.value }))} style={{ width: "100%", fontFamily: "'Jost',sans-serif" }}>
+                  <select className="input-field" value={blockForm.service_id || ""} onChange={e => setBlockForm(f => ({ ...f, service_id: e.target.value }))} style={{ width: "100%", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                     <option value="">{lang === "nl" ? "Kies een behandeling…" : lang === "es" ? "Elige un tratamiento…" : "Choose a treatment…"}</option>
                     {(salonData.services || []).map(sv => (
                       <option key={sv.id} value={sv.id}>{lang === "nl" ? (sv.name_nl || sv.name) : lang === "es" ? (sv.name_es || sv.name_en || sv.name_nl || sv.name) : (sv.name_en || sv.name_nl || sv.name)}</option>
@@ -14917,10 +14919,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
       {invoicePickerFor && createPortal((
         <div onClick={() => setInvoicePickerFor(null)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", color: c.text }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
               {lang === "nl" ? "Welk factuurprofiel?" : lang === "es" ? "¿Qué perfil de facturación?" : "Which invoice profile?"}
             </div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18 }}>
@@ -14967,10 +14969,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           appointment; the invoice that follows includes them automatically. */}
       {productSaleFor && createPortal((
         <div onClick={() => setProductSaleFor(null)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", color: c.text, maxHeight: "80vh", overflowY: "auto" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
               {productSaleFor === "walkin"
                 ? (lang === "nl" ? "Losse verkoop" : lang === "es" ? "Venta directa" : "Walk-in sale")
                 : (lang === "nl" ? "Product verkopen" : lang === "es" ? "Vender producto" : "Sell a product")}
@@ -15077,7 +15079,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               return tot > 0 ? (
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14, padding: "10px 14px", background: `${accent}10`, border: `1px solid ${accent}30`, borderRadius: 10 }}>
                   <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Totaal extra" : lang === "es" ? "Total adicional" : "Total extra"}</span>
-                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, color: accent }}>+{fmtAmt(cur, tot)}</span>
+                  <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, color: accent }}>+{fmtAmt(cur, tot)}</span>
                 </div>
               ) : null;
             })()}
@@ -15145,12 +15147,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         );
         return (
           <div onClick={close}
-               style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 345, fontFamily: "'Jost', sans-serif", color: c.text }}>
+               style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 345, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
             <div onClick={e => e.stopPropagation()}
                  style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 22, maxWidth: 430, width: "100%", maxHeight: "85vh", overflowY: "auto" }}>
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 12 }}>
                 <div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, lineHeight: 1.15 }}>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, lineHeight: 1.15 }}>
                     <NavIcon name="kassa" size={15} color="currentColor" /> {lang === "nl" ? "Verkoop" : lang === "es" ? "Venta" : "Sale"}
                   </div>
                   <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>
@@ -15189,7 +15191,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {redeemed > 0 && <Row label={lang === "nl" ? "Kadobon ingewisseld" : lang === "es" ? "Tarjeta canjeada" : "Gift card redeemed"} value={`−${fmtAmt(cur, redeemed)}`} tone={c.success} />}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
                     <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{lang === "nl" ? "Totaal" : "Total"}</span>
-                    <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 21, color: accent }}>{fmtAmt(cur, (parseFloat(sale.service_price) || 0))}</span>
+                    <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 21, color: accent }}>{fmtAmt(cur, (parseFloat(sale.service_price) || 0))}</span>
                   </div>
                 </div>
               </div>
@@ -15242,10 +15244,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           bon inwisselt (bij een behandeling of losse verkoop). */}
       {showVouchers && createPortal((
         <div onClick={() => setShowVouchers(false)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 340, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 340, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 22, maxWidth: 520, width: "100%", maxHeight: "80vh", overflowY: "auto" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, marginBottom: 4 }}><NavIcon name="gift" size={14} color="currentColor" /> {lang === "nl" ? "Kadobonnen" : lang === "es" ? "Tarjetas regalo" : "Gift cards"}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, marginBottom: 4 }}><NavIcon name="gift" size={14} color="currentColor" /> {lang === "nl" ? "Kadobonnen" : lang === "es" ? "Tarjetas regalo" : "Gift cards"}</div>
             <div style={{ fontSize: 11, color: c.textSub, marginBottom: 14 }}>
               {lang === "nl" ? "Wisselt een klant een bon in? Boek het bedrag hier af — het restsaldo blijft geldig." : lang === "es" ? "¿Un cliente canjea una tarjeta? Descuenta el importe aquí." : "Client redeeming a card? Deduct the amount here — the rest stays valid."}
             </div>
@@ -15334,10 +15336,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           CSV opens in Excel. */}
       {showOrderList && createPortal((
         <div onClick={() => setShowOrderList(false)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 480, width: "100%", color: c.text, maxHeight: "80vh", overflowY: "auto" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
               {lang === "nl" ? "Bestellijst" : lang === "es" ? "Lista de pedidos" : "Order list"}
             </div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16 }}>
@@ -15402,7 +15404,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         const dateLabel = new Date(a.date + "T12:00:00").toLocaleDateString(dateLocale(lang), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
         return (
         <div data-appt-sheet onClick={() => setApptDetail(null)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.42)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center", padding: isMobile ? 0 : 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.42)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center", padding: isMobile ? 0 : 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div role="dialog" aria-modal="true" aria-label={a.client_name} data-appt-sheet-panel onClick={(e) => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: isMobile ? "16px 16px 0 0" : 16, padding: isMobile ? "8px 14px calc(14px + env(safe-area-inset-bottom, 0px))" : "14px 18px 18px", maxWidth: isMobile ? "100%" : 520, width: "100%", maxHeight: isMobile ? "88dvh" : "85dvh", overflowY: "auto", boxShadow: "0 24px 60px -18px rgba(0,0,0,0.55)" }}>
             {isMobile && <div aria-hidden="true" style={{ width: 36, height: 4, borderRadius: 2, background: c.inputBorder, margin: "0 auto 10px" }} />}
@@ -15423,13 +15425,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
       {editingAppt && createPortal((
         <div onClick={() => !editApptSaving && setEditingAppt(null)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={(e) => e.stopPropagation()}
                style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 14, padding: 24, maxWidth: 420, width: "100%", color: c.text, maxHeight: "88dvh", overflowY: "auto" }}>
             {/* maxHeight + overflowY: op een telefoon is het formulier (twee
                 behandelingen met extra's, korting, notitie) hoger dan het
                 scherm; zonder schuifvak vielen Opslaan of de bovenste velden weg. */}
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
               {lang === "nl" ? "Afspraak bewerken" : lang === "es" ? "Editar cita" : "Edit appointment"}
             </div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 18 }}>
@@ -15563,7 +15565,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 <button key={ex.id} type="button" onClick={() => toggleRowExtra(r.key, ex)}
                                   style={{
                                     padding: "6px 11px", borderRadius: 8, fontSize: 10, cursor: "pointer",
-                                    fontWeight: on ? 600 : 400, fontFamily: "'Jost',sans-serif", transition: "all 0.2s",
+                                    fontWeight: on ? 600 : 400, fontFamily: "var(--body-font, 'Jost', sans-serif)", transition: "all 0.2s",
                                     background: on ? `${accent}18` : c.inputBg,
                                     border: `1px solid ${on ? accent : c.inputBorder}`,
                                     color: on ? accent : c.textSub,
@@ -15635,8 +15637,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               {discountNum > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: `${accent}10`, border: `1px solid ${accent}33`, borderRadius: 12 }}>
                   <span style={{ fontSize: 11, color: c.textSub }}>{lang === "nl" ? "Klant betaalt" : lang === "es" ? "El cliente paga" : "Client pays"}</span>
-                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, color: accent }}>
-                    <span style={{ fontSize: 12, color: c.textMuted, textDecoration: "line-through", marginRight: 8, fontFamily: "'Jost',sans-serif" }}>{fmtAmt(cur, basePrice)}</span>
+                  <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, color: accent }}>
+                    <span style={{ fontSize: 12, color: c.textMuted, textDecoration: "line-through", marginRight: 8, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>{fmtAmt(cur, basePrice)}</span>
                     {fmtAmt(cur, finalPrice)}
                   </span>
                 </div>
@@ -15718,7 +15720,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         // heeft letterlijk niets meer om verkeerd te ankeren.
         ...(isMobile ? { height: "100dvh", overflow: "hidden" } : {}),
         display: "flex",
-        fontFamily: "'Jost',sans-serif",
+        fontFamily: "var(--body-font, 'Jost', sans-serif)",
         color: c.text
       }}>
         
@@ -15739,7 +15741,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           }}>
             {/* Sidebar Header */}
             <div style={{ padding: "18px 24px 14px", borderBottom: "1px solid " + c.border, flexShrink: 0 }}>
-              <div style={{ fontFamily: "'Jost',sans-serif", fontSize: 22, fontWeight: 300, letterSpacing: "0.18em" }}>vellu</div>
+              <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1 }}>vellu</div>
             </div>
 
             {/* Salon-kaart (restyle 16-09): logo-tegel, naam, stad · plan, en de
@@ -15750,7 +15752,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                   {salonData.logo_url
                     ? <img src={salonData.logo_url} alt="" style={{ width: 38, height: 38, borderRadius: 10, objectFit: "cover", border: `1px solid ${c.border}`, flexShrink: 0 }} />
-                    : <div style={{ width: 38, height: 38, borderRadius: 10, background: accent, color: onAccentInk(accent, c.btnOnDark), display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Cormorant Garamond',serif", fontSize: 20, flexShrink: 0 }}>{((salonData.name || "V").trim()[0] || "V").toUpperCase()}</div>}
+                    : <div style={{ width: 38, height: 38, borderRadius: 10, background: accent, color: onAccentInk(accent, c.btnOnDark), display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, flexShrink: 0 }}>{((salonData.name || "V").trim()[0] || "V").toUpperCase()}</div>}
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{salonData.name}</div>
                     <div style={{ fontSize: 11, color: c.textLabel, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[salonData.city, salonData.plan === "professional" ? "Professional" : salonData.plan === "starter" ? "Starter" : null].filter(Boolean).join(" · ")}</div>
@@ -15871,7 +15873,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               gap: 8
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, fontWeight: 400, letterSpacing: "0.06em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{salonData.name}</div>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, fontWeight: 400, letterSpacing: "0.06em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{salonData.name}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                 {salonPc && pcUnlocked && (
@@ -15901,7 +15903,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 alignItems: "center"
               }}>
                 <div>
-                  <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300, marginBottom: 4 }}>
+                  <h1 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 300, marginBottom: 4 }}>
                     {navItems.find(([k]) => k === view)?.[2] || t.dashboard}
                   </h1>
                   <div style={{ fontSize: 12, color: c.textLabel }}>
@@ -16019,7 +16021,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 if (steps.every(x => x.done)) return null;
                 return (
                 <div data-welcome-checklist style={{ background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, padding: "24px 22px", marginBottom: 20 }}>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{t.welcomeVellu}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{t.welcomeVellu}</div>
                   <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16, lineHeight: 1.6 }}>{t.followSteps}</div>
                   {steps.map((step, i) => (
                     <div key={i} onClick={step.action} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, cursor: "pointer", marginBottom: 4, background: step.done ? `${accent}08` : "transparent", border: `1px solid ${step.done ? accent + "22" : c.border}` }}>
@@ -16305,7 +16307,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           <div style={{ width: 40, height: 40, borderRadius: "50%", background: `${c.success}1a`, border: `1px solid ${c.success}55`, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}>
                             <NavIcon name="check" size={17} color={c.success} />
                           </div>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, color: accent, lineHeight: 1.1 }}>{fmtAmt(cur, (parseFloat(sale.service_price) || 0))}</div>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, color: accent, lineHeight: 1.1 }}>{fmtAmt(cur, (parseFloat(sale.service_price) || 0))}</div>
                           <div style={{ fontSize: 11, color: sale.paid_at ? c.success : c.warning, marginTop: 3 }}>
                             {sale.paid_at ? `${L("Betaald", "Paid", "Pagado")} · ${payTxt} · ${fmtTime(sale.time)}` : `${L("Nog niet betaald", "Not paid yet", "Pendiente de pago")} · ${payTxt}`}
                           </div>
@@ -16323,7 +16325,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 </div>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
                                   <span style={{ fontSize: 11, fontWeight: 600, color: c.text }}>{L("Wisselgeld (kassa uit)", "Change to give back", "Cambio a devolver")}</span>
-                                  <span data-kassa-change-done-amount style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, terug)}</span>
+                                  <span data-kassa-change-done-amount style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, color: c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, terug)}</span>
                                 </div>
                               </div>
                             );
@@ -16444,7 +16446,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     )}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: (redeemPreview > 0 || discountPreview > 0) ? "2px 0 12px" : "12px 0" }}>
                       <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{redeemPreview > 0 ? L("Nog te betalen", "Left to pay", "A pagar") : L("Totaal", "Total", "Total")}</span>
-                      <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: accent }}>{fmtAmt(cur, tot)}</span>
+                      <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, color: accent }}>{fmtAmt(cur, tot)}</span>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                       {/* Klantkiezer: typen zoekt in de bestaande klanten; kiezen
@@ -16520,7 +16522,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         const snel = [...new Set(coupures.map(n => Math.ceil(tot / n) * n).filter(v => v > tot + 0.004))].sort((a, b) => a - b).slice(0, 3);
                         const knop = (label, val, actief) => (
                           <button key={label} type="button" onClick={() => setKassaCashIn(val)}
-                            style={{ flex: "1 0 auto", padding: "7px 8px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "'Jost',sans-serif", border: `1px solid ${actief ? accent : c.inputBorder}`, background: actief ? `${accent}14` : "transparent", color: actief ? accent : c.textSub, whiteSpace: "nowrap" }}>{label}</button>
+                            style={{ flex: "1 0 auto", padding: "7px 8px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", border: `1px solid ${actief ? accent : c.inputBorder}`, background: actief ? `${accent}14` : "transparent", color: actief ? accent : c.textSub, whiteSpace: "nowrap" }}>{label}</button>
                         );
                         return (
                           <div data-kassa-cash style={{ padding: "10px 12px", borderRadius: 12, background: c.inputBg, border: `1px solid ${c.inputBorder}` }}>
@@ -16537,7 +16539,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               <span style={{ fontSize: 11, fontWeight: 600, color: teWeinig ? c.danger : c.text }}>
                                 {teWeinig ? L("Nog te ontvangen", "Still to receive", "Falta por recibir") : L("Wisselgeld", "Change to give back", "Cambio a devolver")}
                               </span>
-                              <span data-kassa-change-amount style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: teWeinig ? c.danger : c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, Math.abs(verschil))}</span>
+                              <span data-kassa-change-amount style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, color: teWeinig ? c.danger : c.success, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, Math.abs(verschil))}</span>
                             </div>
                           </div>
                         );
@@ -16627,7 +16629,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               const stat = (label, value, sub) => (
                 <div style={{ padding: "12px 14px", borderRadius: 12, background: c.inputBg, border: `1px solid ${c.border}`, minWidth: 0 }}>
                   <div style={{ fontSize: 9.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>{label}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.text, lineHeight: 1 }}>{value}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, color: c.text, lineHeight: 1 }}>{value}</div>
                   {sub && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 5 }}>{sub}</div>}
                 </div>
               );
@@ -16644,7 +16646,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               return (
                 <div className="vl-card" data-kassa-overview style={{ padding: isMobile ? 14 : 20 }}>
                   <div data-kassa-sold-nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
-                    <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, color: c.text }}>
+                    <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, color: c.text }}>
                       {isToday ? L("Vandaag", "Today", "Hoy") : dayLabel}
                     </span>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -16712,7 +16714,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       <div data-kassa-report-format role="group" aria-label={L("Bestandsformaat", "File format", "Formato de archivo")} style={{ display: "inline-flex", border: `1px solid ${c.inputBorder}`, borderRadius: 8, padding: 2, gap: 2 }}>
                         {[["pdf", "PDF"], ["xlsx", "Excel"]].map(([k, l]) => (
                           <button key={k} type="button" onClick={() => setProductReportFormat(k)} aria-pressed={productReportFormat === k}
-                            style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", background: productReportFormat === k ? accent : "transparent", color: productReportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, transition: "all 0.15s" }}>{l}</button>
+                            style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: productReportFormat === k ? accent : "transparent", color: productReportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, transition: "all 0.15s" }}>{l}</button>
                         ))}
                       </div>
                       <span style={{ flex: 1 }} />
@@ -16919,7 +16921,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       background: c.bgCard, color: c.textSub,
                       border: `1px solid ${c.inputBorder}`,
                       display: "inline-flex", alignItems: "center", gap: 6,
-                      fontFamily: "'Jost', sans-serif",
+                      fontFamily: "var(--body-font, 'Jost', sans-serif)",
                       ...(isMobile ? { justifyContent: "center", width: "100%", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : {}),
                     }}
                     title={lang === "nl" ? "Blokkeer een tijd of dag" : lang === "es" ? "Bloquear una hora o un día" : "Block a time or day"}
@@ -16941,7 +16943,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       background: c.bgCard, color: c.textSub,
                       border: `1px solid ${c.inputBorder}`,
                       display: "inline-flex", alignItems: "center", gap: 6,
-                      fontFamily: "'Jost', sans-serif",
+                      fontFamily: "var(--body-font, 'Jost', sans-serif)",
                       ...(isMobile ? { justifyContent: "center", width: "100%", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : {}),
                     }}
                     title={lang === "nl" ? "Blokkeer één behandeling op een dag (evt. wekelijks) voor een medewerker of de hele salon" : lang === "es" ? "Bloquear un tratamiento en un día (o cada semana) para un miembro o todo el salón" : "Block one treatment on a day (optionally weekly) for a staff member or the whole salon"}
@@ -17050,13 +17052,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points={pts} /></svg>
                   </div>
                 );
-                const knop = { padding: "9px 6px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontFamily: "'Jost', sans-serif", width: "100%", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+                const knop = { padding: "9px 6px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", background: c.bgCard, color: c.textSub, border: `1px solid ${c.inputBorder}`, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontFamily: "var(--body-font, 'Jost', sans-serif)", width: "100%", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
                 return (
                   <div data-day-header style={{ marginBottom: 14 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {pijl(-1, L("Vorige dag", "Previous day", "Día anterior"), "15 18 9 12 15 6")}
                       <div style={{ flex: 1, textAlign: "center", minWidth: 0 }}>
-                        <div data-day-title style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 22 : 26, fontWeight: 300, lineHeight: 1.1, textTransform: "capitalize", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titel}</div>
+                        <div data-day-title style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 22 : 26, fontWeight: 300, lineHeight: 1.1, textTransform: "capitalize", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titel}</div>
                         <div style={{ fontSize: 10, color: c.textLabel, marginTop: 3, letterSpacing: "0.04em", display: "flex", justifyContent: "center", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                           <span>{dayCount} {dayCount === 1 ? L("afspraak", "appointment", "cita") : L("afspraken", "appointments", "citas")}{pcLocked ? "" : ` · ${fmtWhole(expected)} ${L("verwacht", "expected", "previsto")}`}</span>
                           {!isTodaySel && <span role="button" tabIndex={0} onClick={() => setCalDate(todayStr)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCalDate(todayStr); } }} style={{ cursor: "pointer", color: `color-mix(in srgb, ${accent} 45%, ${c.text})`, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", fontSize: 9 }}>{t.backToToday}</span>}
@@ -17128,21 +17130,21 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               <div data-agenda-period-stats style={{ display: "grid", gridTemplateColumns: pcLocked ? "repeat(3, 1fr)" : "repeat(4, 1fr)", gap: 10, marginBottom: 16, padding: "14px 18px", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 14, boxShadow: "0 22px 40px -26px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.04)", opacity: periodExtraLoading ? 0.5 : 1 }}>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Totaal" : "Total"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.length}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodAppts.length}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Bevestigd" : lang === "es" ? "Confirmada" : "Confirmed"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodConfirmed}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodConfirmed}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Voltooid" : lang === "es" ? "Completada" : "Completed"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodDone}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: c.text, lineHeight: 1 }}>{periodDone}</div>
                 </div>
                 {/* Saloncomputer op slot: geen omzet in beeld voor het team. */}
                 {!pcLocked && (
                 <div data-agenda-revenue>
                   <div style={{ fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>{lang === "nl" ? "Omzet" : lang === "es" ? "Ingresos" : "Revenue"}</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtAmt(cur, periodRevenue)}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, color: accent, lineHeight: 1 }}>{fmtAmt(cur, periodRevenue)}</div>
                 </div>
                 )}
               </div>
@@ -17609,7 +17611,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           // op de kaart opent het paneel met alle knoppen.
                           const prijs = agendaStaff ? staffShareOf(a, agendaStaff, salonData.services || [], salonData.staff || []) : parseFloat(a.service_price || 0);
                           const priceEl = (
-                            <span data-appt-price style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 13, color, lineHeight: "14px", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Math.abs(prijs % 1) > 0.004 ? fmtAmt(cur, prijs) : fmtWhole(prijs)}</span>
+                            <span data-appt-price style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 13, color, lineHeight: "14px", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Math.abs(prijs % 1) > 0.004 ? fmtAmt(cur, prijs) : fmtWhole(prijs)}</span>
                           );
                           return (
                             <div key={a._slotKey || a.id} onClick={() => setApptDetail(a)} title={`${fmtTime(a.time)}–${fmtTime(endTime)} · ${a.client_name} · ${a.service_name}${a.staff_name ? ` · ${a.staff_name}` : ""}`}
@@ -17884,7 +17886,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           display: "flex", flexDirection: "column", gap: 10
                         }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, fontWeight: 400, color: c.text }}>{monthName}</div>
+                            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, fontWeight: 400, color: c.text }}>{monthName}</div>
                             {isCurrent && <div style={{ fontSize: 9, padding: "2px 7px", borderRadius: 6, background: `${accent}22`, color: accent, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Nu" : lang === "es" ? "Ahora" : "Now"}</div>}
                           </div>
                           <div>
@@ -18213,7 +18215,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           background: invoiceStaffFilter === st.id ? `${accent}18` : c.inputBg,
                           border: `1px solid ${invoiceStaffFilter === st.id ? accent : c.inputBorder}`,
                           color: invoiceStaffFilter === st.id ? accent : c.textSub,
-                          cursor: "pointer", fontFamily: "'Jost',sans-serif", transition: "all 0.2s",
+                          cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", transition: "all 0.2s",
                         }}
                       >{st.name}</button>
                     ))}
@@ -18242,7 +18244,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <span className="vl-ico-tile"><NavIcon name={x.icon} size={15} color="currentColor" /></span>
                         <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel, textAlign: "right" }}>{x.label}</div>
                       </div>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: isMobile ? 24 : 26, fontWeight: 300, color: x.color, lineHeight: 1 }}>{x.value}</div>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: isMobile ? 24 : 26, fontWeight: 300, color: x.color, lineHeight: 1 }}>{x.value}</div>
                       <div style={{ fontSize: 10, color: c.textMuted }}>{x.sub}</div>
                     </div>
                   ))}
@@ -18465,11 +18467,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             met het totaal eronder als er al deels is betaald. */}
                         {receivable && paidAmountOf(a) > 0 ? (
                           <div style={{ flexShrink: 0, textAlign: "right" }}>
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, outstandingOf(a))}</div>
+                            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, color: c.warning, lineHeight: 1 }}>{fmtAmt(cur, outstandingOf(a))}</div>
                             <div style={{ fontSize: 9, color: c.textMuted, marginTop: 2 }}>{lang === "nl" ? "van" : lang === "es" ? "de" : "of"} {fmtAmt(cur, parseFloat(a.service_price || 0))}</div>
                           </div>
                         ) : (
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, color: invoiceFilter === "receivable" ? c.warning : accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, parseFloat(a.service_price || 0))}</div>
+                          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, color: invoiceFilter === "receivable" ? c.warning : accent, flexShrink: 0, lineHeight: 1 }}>{fmtAmt(cur, parseFloat(a.service_price || 0))}</div>
                         )}
 
                         {/* Medewerker-chip tussen prijs en knoppen (Faisal 30-08) —
@@ -18516,7 +18518,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 // bedrag aanpassen, opnieuw versturen (30-11-2026).
                                 <button type="button" data-invoice-open onClick={() => openInvDesk(a)}
                                   title={lang === "nl" ? "Factuur bekijken, bedrag aanpassen of opnieuw versturen" : lang === "es" ? "Ver la factura, cambiar el importe o reenviarla" : "View the invoice, change the amount or send it again"}
-                                  style={{ fontSize: 10, color: c.success, display: "inline-flex", alignItems: "center", gap: isMobile ? 4 : 5, padding: isMobile ? "6px 9px" : "6px 12px", borderRadius: 8, background: `${c.success}14`, border: `1px solid ${c.success}33`, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                                  style={{ fontSize: 10, color: c.success, display: "inline-flex", alignItems: "center", gap: isMobile ? 4 : 5, padding: isMobile ? "6px 9px" : "6px 12px", borderRadius: 8, background: `${c.success}14`, border: `1px solid ${c.success}33`, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                                   <NavIcon name="check" size={10} color={c.success} /> {t.sent}
                                   <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 1 }}><polyline points="9 6 15 12 9 18" /></svg>
                                 </button>
@@ -18553,7 +18555,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 // (Faisal 25-09: "way too big for nothing").
                                 <button type="button" data-receive-btn onClick={() => openPayModal(a)}
                                   aria-label={lang === "nl" ? "Betaling ontvangen" : lang === "es" ? "Pago recibido" : "Payment received"}
-                                  style={{ height: 30, width: "auto", padding: "0 10px", borderRadius: 8, border: `1px solid ${accent}66`, background: `${accent}14`, color: accent, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, fontSize: 10, fontWeight: 700, fontFamily: "'Jost',sans-serif", whiteSpace: "nowrap", flexShrink: 0 }}>
+                                  style={{ height: 30, width: "auto", padding: "0 10px", borderRadius: 8, border: `1px solid ${accent}66`, background: `${accent}14`, color: accent, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, fontSize: 10, fontWeight: 700, fontFamily: "var(--body-font, 'Jost', sans-serif)", whiteSpace: "nowrap", flexShrink: 0 }}>
                                   {cur} {isMobile ? (lang === "nl" ? "Ontvangen" : lang === "es" ? "Recibido" : "Received") : (lang === "nl" ? "Betaling ontvangen" : lang === "es" ? "Pago recibido" : "Payment received")}
                                 </button>
                               ) : (
@@ -18561,7 +18563,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 aria-label={paidToggleTitle}
                                 data-paid-toggle
                                 onClick={() => (a.paid_at && canChangePayMethod(a)) ? openPayMethodModal(a) : togglePaid(a)}
-                                style={{ height: 30, minWidth: 30, padding: a.paid_at && !isMobile ? "0 10px" : 0, borderRadius: 8, border: `1px solid ${a.paid_at ? `${c.success}44` : c.inputBorder}`, background: a.paid_at ? `${c.success}14` : "transparent", color: a.paid_at ? c.success : c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 10, fontWeight: 700, fontFamily: "'Jost',sans-serif", flexShrink: 0 }}
+                                style={{ height: 30, minWidth: 30, padding: a.paid_at && !isMobile ? "0 10px" : 0, borderRadius: 8, border: `1px solid ${a.paid_at ? `${c.success}44` : c.inputBorder}`, background: a.paid_at ? `${c.success}14` : "transparent", color: a.paid_at ? c.success : c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 10, fontWeight: 700, fontFamily: "var(--body-font, 'Jost', sans-serif)", flexShrink: 0 }}
                                 title={paidToggleTitle}
                               >
                                 {/* Mobiel: alleen het €-teken — groen gevuld = betaald;
@@ -18664,9 +18666,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             // die tab, dus hier een eigen korte variant met dezelfde maandnamen.
             const dLabel = (ds) => { const d = parseDate(ds); return `${d.getDate()} ${(lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN)[d.getMonth()]} ${d.getFullYear()}`; };
             return (
-              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={close}>
                 <div data-pay-modal style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 22, maxWidth: 440, width: "100%", color: c.text, maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 2 }}>{lang === "nl" ? "Betaling ontvangen" : lang === "es" ? "Pago recibido" : "Payment received"}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 2 }}>{lang === "nl" ? "Betaling ontvangen" : lang === "es" ? "Pago recibido" : "Payment received"}</div>
                   <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14 }}>{a.client_name} · {dLabel(a.date)} · {ageLabel(a.date, lang)}</div>
                   <div style={{ fontSize: 12, color: c.textSub, marginBottom: 12, lineHeight: 1.5 }}>{a.service_name}</div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
@@ -18754,9 +18756,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               ? (lang === "nl" ? `Gaat uit het kasboek van ${dLabel}.` : lang === "es" ? `Sale del libro de caja del ${dLabel}.` : `Leaves the cash book of ${dLabel}.`)
               : "";
             return (
-              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 410, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 410, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={close}>
                 <div data-pay-method-modal style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 22, maxWidth: 400, width: "100%", color: c.text, maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, marginBottom: 2 }}>{lang === "nl" ? "Betaalwijze wijzigen" : lang === "es" ? "Cambiar forma de pago" : "Change payment method"}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 2 }}>{lang === "nl" ? "Betaalwijze wijzigen" : lang === "es" ? "Cambiar forma de pago" : "Change payment method"}</div>
                   <div style={{ fontSize: 12, color: c.textSub, marginBottom: 4 }}>{a.client_name} · {dLabel} · {fmtAmt(cur, a.service_price)}</div>
                   <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14, lineHeight: 1.5 }}>{a.service_name}</div>
                   <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>{lang === "nl" ? "Hoe is er betaald?" : lang === "es" ? "¿Cómo se pagó?" : "How was it paid?"}</div>
@@ -18834,7 +18836,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             const head = (title) => (
               <>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 2 }}>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, flex: 1, minWidth: 0 }}>{title}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, flex: 1, minWidth: 0 }}>{title}</div>
                   <button type="button" aria-label={L("Sluiten", "Close", "Cerrar")} onClick={close} disabled={invDeskBusy}
                     style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                     <NavIcon name="xmark" size={12} color="currentColor" />
@@ -18974,7 +18976,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               );
             }
             return (
-              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 405, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 405, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={close}>
                 <div data-inv-desk={invDesk.mode} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: 22, maxWidth: 420, width: "100%", color: c.text, maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
                   {body}
                 </div>
@@ -19001,11 +19003,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             const close = () => { if (processingApptId !== a.id) closeInvoicePreview(); };
             const chip = (on) => ({ padding: "6px 10px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${on ? accent : c.inputBorder}`, background: on ? `${accent}14` : "transparent", color: on ? accent : c.textSub, whiteSpace: "nowrap" });
             return (
-              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 420, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 10 : 16, fontFamily: "'Jost', sans-serif", color: c.text }} onClick={close}>
+              <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(8px)", zIndex: 420, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 10 : 16, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }} onClick={close}>
                 <div data-invoice-preview style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 16, padding: isMobile ? 14 : 20, maxWidth: 680, width: "100%", color: c.text, height: isMobile ? "94vh" : "min(92vh, 860px)", display: "flex", flexDirection: "column" }} onClick={(e) => e.stopPropagation()}>
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 6 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400, lineHeight: 1.15 }}>{L("Voorbeeld factuur", "Invoice preview", "Vista previa de la factura")}</div>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400, lineHeight: 1.15 }}>{L("Voorbeeld factuur", "Invoice preview", "Vista previa de la factura")}</div>
                       <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>{L("Zo krijgt de klant hem. Er is nog niets verstuurd.", "This is what the client gets. Nothing has been sent.", "Así la recibe el cliente. Aún no se ha enviado nada.")}</div>
                     </div>
                     <button type="button" aria-label={L("Sluiten", "Close", "Cerrar")} onClick={close}
@@ -19223,10 +19225,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   month. */}
               {upgradeConfirm && createPortal((
                 <div onClick={() => !changingPlan && setUpgradeConfirm(false)}
-                     style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+                     style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
                   <div onClick={(e) => e.stopPropagation()}
                        style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 14, padding: 24, maxWidth: 460, width: "100%", color: c.text }}>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 300, marginBottom: 10 }}>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 300, marginBottom: 10 }}>
                       {lang === "nl" ? "Upgraden naar Professional?" : lang === "es" ? "¿Actualizar a Professional?" : "Upgrade to Professional?"}
                     </div>
                     <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6, marginBottom: 16 }}>
@@ -20750,7 +20752,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         return (
                           <button key={x.id} type="button" data-main-cat-pick={x.id}
                             onClick={() => setGroupForm(f => ({ ...f, catIds: aan ? f.catIds.filter(id => id !== x.id) : [...(f.catIds || []), x.id] }))}
-                            style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", background: "transparent", border: "none", borderBottom: `1px solid ${c.border}`, cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "'Jost',sans-serif", fontSize: 13 }}>
+                            style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", background: "transparent", border: "none", borderBottom: `1px solid ${c.border}`, cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 13 }}>
                             <span aria-hidden="true" style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: `1.5px solid ${aan ? accent : c.inputBorder}`, background: aan ? accent : "transparent", color: c.btnOnDark }}>
                               {aan && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="5 12.5 10 17 19 7.5" /></svg>}
                             </span>
@@ -21076,7 +21078,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div data-service-name style={{ fontSize: 14, fontWeight: 500, color: c.text, lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{lang === "nl" ? s.name_nl : lang === "es" ? (s.name_es || s.name_en || s.name_nl) : (s.name_en || s.name_nl)}</div>
                               {isMobile && (
-                                <div data-service-price style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 17, fontWeight: 400, color: accent, lineHeight: 1.1, marginTop: 2, whiteSpace: "nowrap" }}>{displayPrice}</div>
+                                <div data-service-price style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 17, fontWeight: 400, color: accent, lineHeight: 1.1, marginTop: 2, whiteSpace: "nowrap" }}>{displayPrice}</div>
                               )}
                               <div data-service-meta style={{ fontSize: 11, color: c.textMuted, marginTop: 3, lineHeight: 1.4 }}>
                                 {[
@@ -21146,7 +21148,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 );
                               })()}
                             </div>
-                            {!isMobile && <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 400, color: accent, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>{displayPrice}</div>}
+                            {!isMobile && <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, color: accent, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>{displayPrice}</div>}
                             <div style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", color: c.textMuted, transform: isExpanded ? "rotate(180deg)" : "none", transition: "transform 0.2s", flexShrink: 0 }}>
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
                             </div>
@@ -21187,7 +21189,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   <div style={{ display: "flex", gap: 4, background: c.inputBg, border: `1px solid ${c.border}`, borderRadius: 8, padding: 4, marginTop: 14 }}>
                                     {segs.map(sg => (
                                       <button key={sg.k} type="button" onClick={() => setSvcSeg(sg.k)}
-                                        style={{ flex: 1, border: "none", borderRadius: 6, padding: "7px 0", fontSize: 11, fontWeight: 600, cursor: "pointer", fontFamily: "'Jost',sans-serif",
+                                        style={{ flex: 1, border: "none", borderRadius: 6, padding: "7px 0", fontSize: 11, fontWeight: 600, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)",
                                           background: svcSeg === sg.k ? accent : "transparent", color: svcSeg === sg.k ? c.btnOnDark : c.textSub, transition: "all 0.15s" }}>
                                         {lang === "nl" ? sg.nl : lang === "es" ? sg.es : sg.en}
                                       </button>
@@ -21288,7 +21290,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                               <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}>{v.duration} {t.min}</div>
                                             </div>
                                             <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: "auto" }}>
-                                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, color: accent, flexShrink: 0 }}>{fmtAmt(cur, parseFloat(v.price))}</div>
+                                            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: accent, flexShrink: 0 }}>{fmtAmt(cur, parseFloat(v.price))}</div>
                                             <div style={{ display: "flex", gap: 4 }}>
                                               <button aria-label={lang === "nl" ? "Bewerk variant" : lang === "es" ? "Editar variante" : "Edit variant"} onClick={() => { setEditingVariant(v.id); setEditVariantForm({ name_nl: v.name_nl, name_en: v.name_en || "", name_es: v.name_es || "", price: v.price, duration: v.duration, description_nl: v.description_nl || "", description_en: v.description_en || "", description_es: v.description_es || "", per_unit: !!v.per_unit }); }}
                                                 style={{ height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${accent}55`, background: `${accent}14`, color: accent, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 600 }}>
@@ -21317,7 +21319,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                             return (
                                               <div style={{ marginTop: 4, marginLeft: 30 }}>
                                                 <button type="button" onClick={() => setVariantPriceFold(open ? null : v.id)}
-                                                  style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "'Jost',sans-serif", display: "inline-flex", alignItems: "center", gap: 5 }}>
+                                                  style={{ background: "transparent", border: "none", color: accent, fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 2, fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "inline-flex", alignItems: "center", gap: 5 }}>
                                                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
                                                     style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)", transition: "transform 0.15s", flexShrink: 0 }}>
                                                     <polyline points="6 9 12 15 18 9" />
@@ -21692,7 +21694,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                   telefoon nooit een losse punt vooraan een regel staan. */}
                                               <div style={{ display: "flex", alignItems: "baseline", columnGap: 10, rowGap: 0, flexWrap: "wrap", marginTop: 2 }}>
                                                 <span style={{ whiteSpace: "nowrap" }}>
-                                                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: accent, lineHeight: 1.1 }}>+{fmtAmt(cur, parseFloat(e.price))}</span>
+                                                  <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: accent, lineHeight: 1.1 }}>+{fmtAmt(cur, parseFloat(e.price))}</span>
                                                   {e.per_unit && <span style={{ fontSize: 11, color: c.textMuted, marginLeft: 4 }}>{lang === "nl" ? "per stuk" : lang === "es" ? "por unidad" : "per item"}</span>}
                                                 </span>
                                                 {(parseInt(e.duration) || 0) > 0 && (
@@ -21834,7 +21836,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             const actief = svcCatFilter === chp.id;
                             return (
                               <button key={chp.id} type="button" onClick={() => setSvcCatFilter(actief && chp.id !== "all" ? "all" : chp.id)}
-                                style={{ flexShrink: 0, padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600, fontFamily: "'Jost',sans-serif", whiteSpace: "nowrap",
+                                style={{ flexShrink: 0, padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 600, fontFamily: "var(--body-font, 'Jost', sans-serif)", whiteSpace: "nowrap",
                                   background: actief ? accent : "transparent", color: actief ? c.btnOnDark : c.textSub,
                                   border: `1px solid ${actief ? accent : c.border}`, transition: "all 0.15s" }}>
                                 {chp.label}
@@ -21924,7 +21926,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     return next;
                                   });
                                 }}
-                                style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "6px 4px", background: "transparent", border: "none", cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "'Jost',sans-serif" }}
+                                style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "6px 4px", background: "transparent", border: "none", cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}
                               >
                                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
                                   style={{ transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.15s", color: c.textMuted, flexShrink: 0 }}>
@@ -21997,13 +21999,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               {toonGreep && <DragHandle listeners={drag.listeners} attributes={drag.attributes} color={c.textMuted} />}
                               <button
                                 onClick={() => setCollapsedGroups(prev => { const next = new Set(prev); if (next.has(it.key)) next.delete(it.key); else next.add(it.key); return next; })}
-                                style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "2px 4px", background: "transparent", border: "none", cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "'Jost',sans-serif" }}>
+                                style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "2px 4px", background: "transparent", border: "none", cursor: "pointer", color: c.text, textAlign: "left", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
                                   style={{ transform: dicht ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.15s", color: c.textMuted, flexShrink: 0 }}>
                                   <polyline points="6 9 12 15 18 9" />
                                 </svg>
                                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                                  <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, fontWeight: 600, lineHeight: 1.1, color: accent, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{catNameOf(it.group, lang)}</span>
+                                  <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 20, fontWeight: 600, lineHeight: 1.1, color: accent, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{catNameOf(it.group, lang)}</span>
                                   <span style={{ fontSize: 10, color: c.textMuted, marginTop: 2, lineHeight: 1.35 }}>{meta}</span>
                                 </span>
                               </button>
@@ -22494,7 +22496,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           </div>
                           <div style={{ width: isMobile ? "auto" : 62, textAlign: isMobile ? "left" : "right", flexShrink: 0 }}>
                             {isMobile && <div style={{ fontSize: 7.5, fontWeight: 600, letterSpacing: "0.03em", textTransform: "uppercase", color: c.textLabel, marginBottom: 1 }}>{lang === "nl" ? "Verkoop" : lang === "es" ? "Venta" : "Sale"}</div>}
-                            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: accent, lineHeight: 1.1 }}>{fmtAmt(cur, parseFloat(p.price))}</div>
+                            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: accent, lineHeight: 1.1 }}>{fmtAmt(cur, parseFloat(p.price))}</div>
                           </div>
                           <div style={{ width: isMobile ? "auto" : 72, textAlign: isMobile ? "left" : "right", flexShrink: 0 }}>
                             {isMobile && <div style={{ fontSize: 7.5, fontWeight: 600, letterSpacing: "0.03em", textTransform: "uppercase", color: c.textLabel, marginBottom: 1 }}>{lang === "nl" ? "Voorraad" : lang === "es" ? "Stock" : "Stock"}</div>}
@@ -22714,7 +22716,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                           color: accountTypeInfo === type ? accent : c.textMuted,
                           cursor: "pointer", padding: 0,
                           display: "inline-flex", alignItems: "center", justifyContent: "center",
-                          fontSize: 10, fontWeight: 700, fontFamily: "'Jost',sans-serif", lineHeight: 1,
+                          fontSize: 10, fontWeight: 700, fontFamily: "var(--body-font, 'Jost', sans-serif)", lineHeight: 1,
                         }}>i</button>
                       <NavIcon name={icon} size={14} color={salonData.account_type === type ? accent : c.textSub} />
                       <div style={{ fontSize: 10, fontWeight: 600, color: salonData.account_type === type ? accent : c.textSub, marginTop: 2 }}>{label}</div>
@@ -23411,11 +23413,11 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                               </div>
                               {isOn ? (
                                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                                  <select value={openTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = dayWithValidBreak({ ...(wh[day] || {}), closed: false, open: e.target.value, close: wh[day]?.close || closeTime }); return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "'Jost',sans-serif" }}>
+                                  <select value={openTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = dayWithValidBreak({ ...(wh[day] || {}), closed: false, open: e.target.value, close: wh[day]?.close || closeTime }); return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                                     {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                                   </select>
                                   <span style={{ fontSize: 10, color: c.textMuted }}>–</span>
-                                  <select value={closeTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = dayWithValidBreak({ ...(wh[day] || {}), closed: false, open: wh[day]?.open || openTime, close: e.target.value }); return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "'Jost',sans-serif" }}>
+                                  <select value={closeTime} onChange={e => { setEditStaffForm(f => { const wh = {...(f.working_hours || {})}; wh[day] = dayWithValidBreak({ ...(wh[day] || {}), closed: false, open: wh[day]?.open || openTime, close: e.target.value }); return {...f, working_hours: wh}; }); }} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 6, padding: "3px 4px", color: c.text, fontSize: 10, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                                     {TIMES.map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                                   </select>
                                   {!isMobile && <BreakChip small day={shownDay} onChange={setStaffDay} lang={lang} c={c} accent={accent} />}
@@ -23640,7 +23642,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         // tot 21:00 per half uur, dus 07:30, 09:15 of 22:00 waren
                         // niet in te stellen.
                         const hourOpts = genTimes(15, 5, 23.5);
-                        const selStyle = { background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", cursor: "pointer" };
+                        const selStyle = { background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)", cursor: "pointer" };
                         const setDay = (patch) => update(d => {
                           if (!d.business_hours) d.business_hours = {...DEFAULT_HOURS};
                           const next = { ...d.business_hours[day], ...patch };
@@ -24358,11 +24360,11 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                     <input type="date" className="input-field" value={newException.date} onChange={e => setNewException(f => ({...f, date: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", flex: 1, minWidth: 120 }} />
                     {/* Zelfde kwartierraster (05:00–23:30) als de openingstijden. */}
-                    <select value={newException.open} onChange={e => setNewException(f => ({...f, open: e.target.value}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif" }}>
+                    <select value={newException.open} onChange={e => setNewException(f => ({...f, open: e.target.value}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                       {timeOptionsWith(genTimes(15, 5, 23.5), newException.open).map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                     </select>
                     <span style={{ color: c.textMuted, fontSize: 11, alignSelf: "center" }}>—</span>
-                    <select value={newException.close} onChange={e => setNewException(f => ({...f, close: e.target.value}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif" }}>
+                    <select value={newException.close} onChange={e => setNewException(f => ({...f, close: e.target.value}))} style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "6px 8px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                       {timeOptionsWith(genTimes(15, 5, 23.5), newException.close).map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                     </select>
                   </div>
@@ -24370,7 +24372,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     <div style={{ marginTop: 8 }}>
                       <div style={{ fontSize: 9, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, fontWeight: 600, marginBottom: 4 }}>{lang === "nl" ? "Voor wie?" : lang === "es" ? "¿Quién?" : "Who?"}</div>
                       <select value={newException.staff_id} onChange={e => setNewException(f => ({...f, staff_id: e.target.value}))}
-                        style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "8px 10px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", width: "100%" }}>
+                        style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "8px 10px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)", width: "100%" }}>
                         <option value="" style={{ background: c.selectBg }}>{lang === "nl" ? "Iedereen (hele salon)" : lang === "es" ? "Todos (todo el salón)" : "Everyone (whole salon)"}</option>
                         {(salonData.staff || []).map(m => (
                           <option key={m.id} value={m.id} style={{ background: c.selectBg }}>{m.name}</option>
@@ -24691,11 +24693,11 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       // anders toont de select iets anders dan er wordt opgeslagen.
                       const grid = genTimes(salonData.slot_interval_minutes || 30, 5, 23.5, hoursForDate(newBlocked.from)?.open || null);
                       return (<>
-                      <select className="input-field" value={newBlocked.time_start || "09:00"} onChange={e => setNewBlocked(f => ({...f, time_start: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", minWidth: 75, background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, color: c.text, fontFamily: "'Jost',sans-serif" }}>
+                      <select className="input-field" value={newBlocked.time_start || "09:00"} onChange={e => setNewBlocked(f => ({...f, time_start: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", minWidth: 75, background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         {timeOptionsWith(grid, newBlocked.time_start || "09:00").map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                       </select>
                       <span style={{ color: c.textMuted, fontSize: 11, alignSelf: "center" }}>—</span>
-                      <select className="input-field" value={newBlocked.time_end || "17:30"} onChange={e => setNewBlocked(f => ({...f, time_end: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", minWidth: 75, background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, color: c.text, fontFamily: "'Jost',sans-serif" }}>
+                      <select className="input-field" value={newBlocked.time_end || "17:30"} onChange={e => setNewBlocked(f => ({...f, time_end: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", minWidth: 75, background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         {timeOptionsWith(grid, newBlocked.time_end || "17:30").map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                       </select>
                       </>);
@@ -24711,7 +24713,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     <div style={{ marginTop: 8 }}>
                       <div style={{ fontSize: 9, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, fontWeight: 600, marginBottom: 4 }}>{lang === "nl" ? "Voor wie?" : lang === "es" ? "¿Quién?" : "Who?"}</div>
                       <select value={newBlocked.staff_id} onChange={e => setNewBlocked(f => ({...f, staff_id: e.target.value}))}
-                        style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "8px 10px", color: c.text, fontSize: 11, fontFamily: "'Jost',sans-serif", width: "100%" }}>
+                        style={{ background: c.bgCardHover, border: "1px solid " + c.inputBorder, borderRadius: 8, padding: "8px 10px", color: c.text, fontSize: 11, fontFamily: "var(--body-font, 'Jost', sans-serif)", width: "100%" }}>
                         <option value="" style={{ background: c.selectBg }}>{lang === "nl" ? "Iedereen (hele salon)" : lang === "es" ? "Todos (todo el salón)" : "Everyone (whole salon)"}</option>
                         {(salonData.staff || []).map(m => (
                           <option key={m.id} value={m.id} style={{ background: c.selectBg }}>{m.name}</option>
@@ -25563,7 +25565,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                         <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>
                           {lang === "nl" ? "Huidig abonnement" : lang === "es" ? "Plan actual" : "Current plan"}
                         </div>
-                        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300, lineHeight: 1.1, marginBottom: 4 }}>
+                        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 300, lineHeight: 1.1, marginBottom: 4 }}>
                           {planLabel}
                         </div>
                         <div style={{ fontSize: 12, color: c.textSub }}>
@@ -26070,10 +26072,10 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       donkere laag was te zien; gevonden 14-10-2026). */}
                   {cancelConfirmOpen && createPortal((
                     <div onClick={() => !cancelBusy && setCancelConfirmOpen(false)}
-                         style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "'Jost', sans-serif", color: c.text }}>
+                         style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
                       <div onClick={(e) => e.stopPropagation()} data-cancel-modal role="dialog" aria-modal="true"
                            style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 14, padding: 24, maxWidth: 420, width: "100%", maxHeight: "calc(100vh - 48px)", overflowY: "auto", color: c.text }}>
-                        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, marginBottom: 8 }}>
+                        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, marginBottom: 8 }}>
                           {lang === "nl" ? "Abonnement opzeggen?" : lang === "es" ? "¿Cancelar suscripción?" : "Cancel subscription?"}
                         </div>
                         <div style={{ fontSize: 13, color: c.textSub, marginBottom: 18, lineHeight: 1.5 }}>
@@ -26628,7 +26630,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr 0.7fr", gap: 8, marginBottom: 10 }}>
                     <input className="input-field" placeholder={t.discountCode} value={newDiscount.code} onChange={e => setNewDiscount(d => ({...d, code: e.target.value.toUpperCase()}))} style={{ fontSize: 12, padding: "10px 12px", fontFamily: "monospace", letterSpacing: "0.04em" }} />
                     <input className="input-field" placeholder={t.discountAmount} type="number" value={newDiscount.amount} onChange={e => setNewDiscount(d => ({...d, amount: e.target.value}))} style={{ fontSize: 12, padding: "10px 12px" }} />
-                    <select value={newDiscount.type} onChange={e => setNewDiscount(d => ({...d, type: e.target.value}))} style={{ background: c.inputBg, border: "1px solid " + c.inputBorder, borderRadius: 14, padding: "10px 12px", color: c.text, fontSize: 12, fontFamily: "'Jost',sans-serif", cursor: "pointer" }}>
+                    <select value={newDiscount.type} onChange={e => setNewDiscount(d => ({...d, type: e.target.value}))} style={{ background: c.inputBg, border: "1px solid " + c.inputBorder, borderRadius: 14, padding: "10px 12px", color: c.text, fontSize: 12, fontFamily: "var(--body-font, 'Jost', sans-serif)", cursor: "pointer" }}>
                       <option value="percent" style={{ background: c.selectBg }}>%</option>
                       <option value="fixed" style={{ background: c.selectBg }}>{cur}</option>
                     </select>
@@ -27148,7 +27150,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
             wisselen loopt via eigen edge-function-knoppen). */}
         {view === "instellingen" && settingsTab !== "diensten" && settingsTab !== "billing" && (
           <div style={{ position: "fixed", bottom: isMobile ? "calc(80px + env(safe-area-inset-bottom, 0px))" : 24, left: isMobile ? 0 : 260, right: 0, display: "flex", justifyContent: "center", zIndex: 99, pointerEvents: "none" }}>
-            <button style={{ background: accent, color: c.btnOnDark, border: "none", borderRadius: 8, padding: isMobile ? "12px 36px" : "14px 48px", fontFamily: "'Jost',sans-serif", fontSize: isMobile ? 12 : 13, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", pointerEvents: "auto", boxShadow: `0 4px 20px ${accent}44, 0 8px 32px rgba(0,0,0,0.5)` }} data-settings-save data-settings-dirty={settingsDirty ? "1" : "0"} onClick={() => { saveSettings(); }}>{saved ? t.saved : t.save}</button>
+            <button style={{ background: accent, color: c.btnOnDark, border: "none", borderRadius: 8, padding: isMobile ? "12px 36px" : "14px 48px", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: isMobile ? 12 : 13, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", pointerEvents: "auto", boxShadow: `0 4px 20px ${accent}44, 0 8px 32px rgba(0,0,0,0.5)` }} data-settings-save data-settings-dirty={settingsDirty ? "1" : "0"} onClick={() => { saveSettings(); }}>{saved ? t.saved : t.save}</button>
           </div>
         )}
 
@@ -27176,7 +27178,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
               onClick={() => { if (!leaveSaving) setLeaveAsk(null); }}
               style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
               <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: isMobile ? "24px 20px 16px" : "28px 26px 18px", maxWidth: 380, width: "100%", textAlign: "center" }}>
-                <div id="unsaved-settings-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>
+                <div id="unsaved-settings-title" style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 300, color: c.text, marginBottom: 8, lineHeight: 1.2 }}>
                   {lang === "nl" ? "Wijzigingen opslaan?" : lang === "es" ? "¿Guardar los cambios?" : "Save your changes?"}
                 </div>
                 <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.55, marginBottom: tabs.length ? 12 : 20 }}>
@@ -27191,7 +27193,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                       <button key={k} type="button" data-unsaved-tab={k} disabled={leaveSaving}
                         onClick={() => { setLeaveAsk(null); setSettingsTab(k); }}
                         title={lang === "nl" ? "Bekijk dit tabblad" : lang === "es" ? "Ver esta pestaña" : "View this tab"}
-                        style={{ fontSize: 11, fontWeight: 600, padding: "5px 10px", borderRadius: 8, border: `1px solid ${accent}44`, background: `${accent}12`, color: accent, cursor: "pointer", fontFamily: "'Jost',sans-serif" }}>
+                        style={{ fontSize: 11, fontWeight: 600, padding: "5px 10px", borderRadius: 8, border: `1px solid ${accent}44`, background: `${accent}12`, color: accent, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
                         {tabName(k)}
                       </button>
                     ))}
@@ -27216,7 +27218,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   </button>
                 </div>
                 <button type="button" data-unsaved-stay disabled={leaveSaving} onClick={() => setLeaveAsk(null)}
-                  style={{ marginTop: 10, background: "none", border: "none", color: c.textSub, fontSize: 12, cursor: "pointer", padding: "8px 12px", fontFamily: "'Jost',sans-serif", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  style={{ marginTop: 10, background: "none", border: "none", color: c.textSub, fontSize: 12, cursor: "pointer", padding: "8px 12px", fontFamily: "var(--body-font, 'Jost', sans-serif)", textDecoration: "underline", textUnderlineOffset: 3 }}>
                   {lang === "nl" ? "Verder aanpassen" : lang === "es" ? "Seguir editando" : "Keep editing"}
                 </button>
               </div>
@@ -27234,7 +27236,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
               {!addApptDone ? (<>
                 <div style={{ textAlign: "center", marginBottom: 20 }}>
                   <div style={{ marginBottom: 10 }}><NavIcon name="calendar" size={32} color={accent} /></div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300 }}>{t.addAppointment}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300 }}>{t.addAppointment}</div>
                   <div style={{ fontSize: 11, color: c.textSub, marginTop: 4 }}>{t.addAppointmentDesc}</div>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -27837,7 +27839,7 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
               </>) : (
                 <div style={{ textAlign: "center", padding: "20px 0" }}>
                   <div style={{ marginBottom: 16 }}><NavIcon name="check" size={48} color={c.success} /></div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{t.appointmentAdded}</div>
+                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{t.appointmentAdded}</div>
                   <button className="btn-primary" style={{ marginTop: 16 }} onClick={() => setShowAddAppt(false)}>{t.close}</button>
                 </div>
               )}

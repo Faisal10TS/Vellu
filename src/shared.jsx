@@ -4075,7 +4075,7 @@ function PTitle({ children, sub }) {
   const { colors: c } = useTheme();
   return (
     <div style={{ marginBottom: 20 }}>
-      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontWeight: 300, fontSize: 26, color: c.text }}>{children}</div>
+      <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontWeight: 300, fontSize: 26, color: c.text }}>{children}</div>
       {sub && <div style={{ fontSize: 11, color: c.textLabel, letterSpacing: "0.04em", marginTop: 5 }}>{sub}</div>}
     </div>
   );
@@ -4255,7 +4255,7 @@ function Header({ title, subtitle, right, onBack, accent, lang }) {
           </button>
         )}
         <div>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 21, fontWeight: 400, letterSpacing: "0.06em" }}>{title}</div>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 21, fontWeight: 400, letterSpacing: "0.06em" }}>{title}</div>
           {subtitle && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 3, letterSpacing: "0.08em" }}>{subtitle}</div>}
         </div>
       </div>
