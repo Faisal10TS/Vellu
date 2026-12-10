@@ -14,6 +14,42 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026 (TTNB Den Haag): naast 10/20/25/50/100% nu ook "Anders" bij de
+    // no-show-vergoeding: elk heel percentage van 1 tot en met 100.
+    id: "2026-12-10e",
+    date: "2026-12-10",
+    title: { nl: "Eigen percentage voor no-shows", en: "Your own no-show percentage", es: "Tu propio porcentaje por ausencia" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Bij de no-show-vergoeding kun je nu ook Anders kiezen en zelf een percentage invullen, van 1 tot en met 100. Staat de no-show-zin van Vellu in je boekingsbeleid, dan verandert die meteen mee.",
+          en: "For the no-show fee you can now choose Custom and enter your own percentage, from 1 to 100. If Vellu's no-show sentence is in your booking policy, it changes with it right away.",
+          es: "En la tarifa por ausencia ahora puedes elegir Otro y escribir tu propio porcentaje, del 1 al 100. Si la frase de ausencias de Vellu está en tu política de reservas, cambia al momento.",
+        },
+      },
+    ],
+  },
+  {
+    // 10-12-2026 (TTNB Den Haag): onder het boekingsbeleid stond in de Engelse
+    // app alleen "Auto-translated to Dutch" en "Edit NL version", alsof er geen
+    // Spaanse versie was (die was er wel). AutoTranslateField toont en bewerkt
+    // nu beide andere talen, overal waar het veld een Spaanse kolom heeft.
+    id: "2026-12-10d",
+    date: "2026-12-10",
+    title: { nl: "Ook de Spaanse versie bewerken", en: "Edit the Spanish version too", es: "Edita también las otras versiones" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Je boekingsbeleid, diensten en producten worden automatisch vertaald naar Engels en Spaans. Onder elk veld kun je nu allebei de vertalingen openen en zelf aanpassen. Wat je daar zelf aanpast, blijft zoals je het schreef. Verander je daarna je eigen tekst, of kloppen de percentages of uren na een nieuwe instelling niet meer, dan vertaalt Vellu opnieuw.",
+          en: "Your booking policy, services and products are translated into Dutch and Spanish automatically. Below each field you can now open either translation and edit it yourself. What you change there stays as you wrote it. If you later change your own text, or a new setting makes its percentages or hours out of date, Vellu translates it again.",
+          es: "Tu política de reservas, servicios y productos se traducen automáticamente al neerlandés y al inglés. Debajo de cada campo ahora puedes abrir cualquiera de las dos traducciones y editarla tú. Lo que cambies ahí se queda tal como lo escribiste. Si luego cambias tu propio texto, o un ajuste nuevo deja desfasados sus porcentajes u horas, Vellu lo vuelve a traducir.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: bij openen/verversen wisselde het scherm tussen licht en
     // donker (donkere spinner, dan lichte app). Nu één opstartscherm in het
     // gekozen thema (index.html + AppSplash in shared.jsx).

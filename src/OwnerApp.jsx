@@ -508,6 +508,10 @@ const referralPromoText = (salonData, lang, promo) => {
 };
 // Zonder nummer: WhatsApp vraagt zelf aan wie — de eigenaar kiest de collega.
 const referralWhatsAppUrl = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+// WhatsApp-logo (kleur van de tekst) op de knoppen die via WhatsApp delen.
+function WhatsAppGlyph({ size = 14 }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.885 3.488"/></svg>;
+}
 // Loopt de actie nog? useReferralPromo onthoudt de actie per sessie, dus een
 // dashboard dat de nacht van de einddatum openstaat bleef "1 maand gratis"
 // beloven terwijl de server al weer 2 weken gaf. Na ends_at gedragen kaart en
@@ -627,7 +631,7 @@ function ReferralBlock({ salonData, lang, c, accent, toast }) {
       {/* WhatsApp voorop: daar leven de collega's van een nail tech. */}
       <a href={referralWhatsAppUrl(promoText)} target="_blank" rel="noopener noreferrer" className="btn-primary"
         style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", fontSize: 11, textDecoration: "none", marginBottom: 8, pointerEvents: code ? "auto" : "none", opacity: code ? 1 : 0.5 }}>
-        <NavIcon name="chat" size={14} color="currentColor" /> {lang === "nl" ? "Stuur via WhatsApp" : lang === "es" ? "Enviar por WhatsApp" : "Send via WhatsApp"}
+        <WhatsAppGlyph size={15} /> {lang === "nl" ? "Stuur via WhatsApp" : lang === "es" ? "Enviar por WhatsApp" : "Send via WhatsApp"}
       </a>
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn-ghost" style={{ flex: 1, fontSize: 11 }} onClick={copy} disabled={!code}>
@@ -714,7 +718,7 @@ function ReferralEventCard({ salonData, lang, c, accent, toast, isMobile }) {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <a href={referralWhatsAppUrl(text)} target="_blank" rel="noopener noreferrer" className="btn-primary" data-referral-event-wa
           style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, width: isMobile ? "100%" : "auto", fontSize: 11, padding: "11px 18px", textDecoration: "none" }}>
-          <NavIcon name="chat" size={14} color="currentColor" /> {L("Stuur via WhatsApp", "Send via WhatsApp", "Enviar por WhatsApp")}
+          <WhatsAppGlyph size={15} /> {L("Stuur via WhatsApp", "Send via WhatsApp", "Enviar por WhatsApp")}
         </a>
         <button className="btn-ghost" data-referral-event-copy onClick={copy} style={{ flex: isMobile ? 1 : "0 0 auto", fontSize: 11, padding: "11px 16px" }}>
           {copied ? L("Gekopieerd", "Copied", "Copiado") : L("Kopieer bericht", "Copy message", "Copiar mensaje")}
@@ -1769,20 +1773,32 @@ function TranslateBtn({ sourceText, sourceLang, targetLang, onResult, accent }) 
 // een andere component) niets hoeft te weten.
 const ES_TYPED_IN_EN = new Set();
 // NL-teksten die de eigenaar in diezelfde Spaanse modus zelf in de NL-editor
-// zette ("Editar versión NL"). Die laat opslaan staan; een NL-tekst van
-// eerder (oud beleid) wordt wel opnieuw uit het nieuwe Spaans vertaald.
+// zette, bij een veld ZONDER es-kolom (zie hierboven). Die laat opslaan staan.
+// Het boekingsbeleid heeft sinds 12-11-2026 een es-kolom en houdt zelf
+// bewerkte vertalingen bij via onHandEdit (policyEditRef in OwnerApp).
 const NL_SET_IN_ES = new Set();
 
-// Single-input bilingual field. Owner only edits ONE language (the current
-// UI lang). The other language is auto-filled on save via autoFillTranslations
-// unless the owner clicks "andere taal" to open a manual editor.
-// Spaanse interface: met esValue/onEsChange (tabel heeft een es-kolom) bewerkt
-// het veld de es-waarde en vult opslaan NL en EN vanuit het Spaans. Zonder die
-// props (geen es-kolom) komt de invoer in de EN-kolom en wordt hij bij opslaan
-// vanuit het Spaans naar NL en EN vertaald (zie ES_TYPED_IN_EN).
-function AutoTranslateField({ nlValue, enValue, setNl, setEn, esValue, onEsChange, lang, accent, placeholder, textarea, rows, label, hintSuffix }) {
+// Single-input multilingual field. Owner only edits ONE language (the current
+// UI lang). The other languages are auto-filled on save via
+// autoFillTranslations unless the owner opens one of them ("NL-versie
+// bewerken", "Edit ES version", ...) and edits it by hand.
+// Met esValue/onEsChange (tabel heeft een es-kolom) zijn er twee andere talen
+// en zijn ze allebei te bewerken (sinds 10-12-2026; daarvoor alleen NL of EN,
+// waardoor het leek alsof er geen Spaanse versie was). In de Spaanse interface
+// bewerkt het veld dan de es-waarde en vult opslaan NL en EN vanuit het Spaans.
+// Zonder die props (geen es-kolom) komt Spaanse invoer in de EN-kolom en
+// wordt hij bij opslaan vanuit het Spaans naar NL en EN vertaald (zie
+// ES_TYPED_IN_EN).
+// onHandEdit(lg, waarde, hoe): optioneel, gemeld bij elke wijziging, met hoe =
+// "typed" (getypt in een "andere taal"-editor), "translated" (de vertaalknop
+// daar) of "source" (het hoofdveld, lg = de eigen taal). Het boekingsbeleid
+// gebruikt het om een zelf aangepaste vertaling bij opslaan niet opnieuw te
+// vertalen; de formulieren van Diensten vergelijken met de opgeslagen rij en
+// hebben het niet nodig.
+function AutoTranslateField({ nlValue, enValue, setNl, setEn, esValue, onEsChange, onHandEdit, lang, accent, placeholder, textarea, rows, label, hintSuffix }) {
   const { colors: c } = useTheme();
-  const [showOther, setShowOther] = useState(false);
+  // Welke andere taal open staat om zelf te bewerken (null = geen).
+  const [openLg, setOpenLg] = useState(null);
   const isNl = lang === "nl";
   const isEs = lang === "es";
   const hasEs = typeof onEsChange === "function";
@@ -1803,49 +1819,83 @@ function AutoTranslateField({ nlValue, enValue, setNl, setEn, esValue, onEsChang
   // Zonder es-kolom staat in de EN-kolom alleen Spaans als de eigenaar het
   // net typte; anders is het opgeslagen Engels en vertaalt de knop vanuit EN.
   const esInEn = isEs && !hasEs && ES_TYPED_IN_EN.has(String(enValue || "").trim());
-  const setNlInEs = (v) => { const k = String(v || "").trim(); if (k) NL_SET_IN_ES.add(k); setNl(v); };
-  const other = isNl
-    ? { val: enValue, set: setEn, sourceLang: "NL", targetLang: "EN-US", label: "EN", labelLong: "Engels" }
-    : isEs
-    ? { val: nlValue, set: setNlInEs, sourceLang: hasEs || esInEn ? "ES" : "EN", targetLang: "NL", label: "NL", labelLong: "Neerlandés" }
-    : { val: nlValue, set: setNl, sourceLang: "EN", targetLang: "NL", label: "NL", labelLong: "Dutch" };
+  // De andere talen. Met es-kolom: de twee talen naast de eigen taal. Zonder:
+  // alleen NL of EN (in de Spaanse interface NL).
+  const VAL = { nl: nlValue, en: enValue, es: esValue };
+  const SET = { nl: setNl, en: setEn, es: onEsChange };
+  const TGT = { nl: "NL", en: "EN-US", es: "ES" };
+  const NAME = isNl
+    ? { nl: "Nederlandse", en: "Engelse", es: "Spaanse" }
+    : isEs ? { nl: "neerlandés", en: "inglés", es: "español" }
+    : { nl: "Dutch", en: "English", es: "Spanish" };
+  const otherLgs = hasEs ? (isNl ? ["en", "es"] : isEs ? ["nl", "en"] : ["nl", "es"]) : [isNl ? "en" : "nl"];
+  // Wijziging in een "andere taal"-editor (getypt of met de vertaalknop):
+  // melden via onHandEdit, en in de Spaanse interface zonder es-kolom NL
+  // onthouden (NL_SET_IN_ES).
+  const byHand = (lg, how) => (v) => {
+    if (lg === "nl" && isEs && !hasEs) { const k = String(v || "").trim(); if (k) NL_SET_IN_ES.add(k); }
+    if (onHandEdit) onHandEdit(lg, v, how);
+    SET[lg](v);
+  };
+  const others = otherLgs.map(lg => ({ lg, code: lg.toUpperCase(), val: VAL[lg], set: byHand(lg, "typed"), fromButton: byHand(lg, "translated"), targetLang: TGT[lg] }));
+  // Het hoofdveld is de bron: typen daarin meldt de eigen taal als "source".
+  const ownLg = isNl ? "nl" : isEs ? (hasEs ? "es" : "en") : "en";
+  const setCurrent = (v) => { if (onHandEdit) onHandEdit(ownLg, v, "source"); current.set(v); };
+  // Bron van de vertaalknop: de eigen taal. Spaans zonder es-kolom staat in de
+  // EN-kolom; alleen als de eigenaar het net typte is het Spaans.
+  const sourceLang = isNl ? "NL" : isEs ? (hasEs || esInEn ? "ES" : "EN") : "EN";
+  const open = others.find(o => o.lg === openLg) || null;
   const El = textarea ? "textarea" : "input";
   const inputStyle = textarea
     ? { fontSize: 13, padding: "10px 12px", width: "100%", fontFamily: "inherit", lineHeight: 1.5, resize: "vertical" }
     : { fontSize: 13, padding: "10px 12px", width: "100%" };
-  // Spaans mét es-kolom: klaar als NL én EN er staan.
-  const done = isEs && hasEs ? !!(nlValue || "").trim() && !!(enValue || "").trim() : !!(other.val || "").trim();
+  // Welke andere talen al een tekst hebben ("NL + ES klaar").
+  const filled = others.filter(o => String(o.val || "").trim()).map(o => o.code);
+  const hint = isNl
+    ? (hasEs ? "Wordt automatisch vertaald naar Engels en Spaans" : "Wordt automatisch vertaald naar Engels")
+    : isEs
+    ? (hasEs ? "Se traduce automáticamente al neerlandés y al inglés" : "Sin versión en español: al guardar se traduce al neerlandés y al inglés")
+    : (hasEs ? "Auto-translated to Dutch and Spanish" : "Auto-translated to Dutch");
+  const doneWord = isNl ? "klaar" : isEs ? "listo" : "done";
+  const editLabel = (code) => isNl ? `${code}-versie bewerken` : isEs ? `Editar versión ${code}` : `Edit ${code} version`;
+  const panelTitle = open ? (isNl ? `${NAME[open.lg]} versie` : isEs ? `Versión en ${NAME[open.lg]}` : `${NAME[open.lg]} version`) : "";
   return (
     <div>
       {label && <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 4, letterSpacing: "0.06em", textTransform: "uppercase" }}>{label}</div>}
-      <El className="input-field" value={current.val || ""} onChange={e => current.set(e.target.value)}
+      <El className="input-field" value={current.val || ""} onChange={e => setCurrent(e.target.value)}
         placeholder={placeholder} style={inputStyle} {...(textarea ? { rows: rows || 4 } : {})} />
-      {!showOther ? (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, fontSize: 10, color: c.textMuted, gap: 8, flexWrap: "wrap" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
-            {isNl ? `Wordt automatisch vertaald naar Engels` : isEs ? (hasEs ? `Se traduce automáticamente al neerlandés y al inglés` : `Sin versión en español: al guardar se traduce al neerlandés y al inglés`) : `Auto-translated to Dutch`}
-            {done && <span style={{ color: c.success || accent, marginLeft: 4 }}>· {isNl ? "EN klaar" : isEs ? (hasEs ? "NL + EN listo" : "NL listo") : "NL done"}</span>}
-            {hintSuffix}
-          </span>
-          <button type="button" onClick={() => setShowOther(true)}
-            style={{ background: "transparent", border: "none", color: accent, cursor: "pointer", fontSize: 10, textDecoration: "underline", padding: 0 }}>
-            {isNl ? `${other.label}-versie bewerken` : lang === "es" ? `Editar versión ${other.label}` : `Edit ${other.label} version`}
-          </button>
-        </div>
-      ) : (
-        <div style={{ marginTop: 8, background: c.bg, border: `1px dashed ${c.border}`, borderRadius: 10, padding: 10 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+      <div data-translate-hint style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, fontSize: 10, color: c.textMuted, columnGap: 8, rowGap: 2, flexWrap: "wrap" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
+          {hint}
+          {filled.length > 0 && <span data-translate-done style={{ color: c.success || accent, marginLeft: 4 }}>· {filled.join(" + ")} {doneWord}</span>}
+          {hintSuffix}
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          {others.map(o => (
+            <button key={o.lg} type="button" data-translate-edit={o.lg} aria-expanded={openLg === o.lg}
+              onClick={() => setOpenLg(v => (v === o.lg ? null : o.lg))}
+              style={{ background: "transparent", border: "none", color: accent, cursor: "pointer", fontSize: 10, textDecoration: "underline", padding: "4px 0", fontWeight: openLg === o.lg ? 700 : 400 }}>
+              {editLabel(o.code)}
+            </button>
+          ))}
+        </span>
+      </div>
+      {open && (
+        <div data-translate-panel={open.lg} style={{ marginTop: 6, background: c.bg, border: `1px dashed ${c.border}`, borderRadius: 10, padding: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8 }}>
             <span style={{ fontSize: 9, color: c.textLabel, letterSpacing: "0.06em", textTransform: "uppercase", fontWeight: 600 }}>
-              {isNl ? `Naam (${other.label})` : lang === "es" ? `Nombre (${other.label})` : `Name (${other.label})`}
+              {panelTitle}
             </span>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <TranslateBtn sourceText={current.val} sourceLang={other.sourceLang} targetLang={other.targetLang} accent={accent} onResult={other.set} />
-              <button type="button" onClick={() => setShowOther(false)}
-                style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 12, padding: 0, lineHeight: 1 }}>×</button>
+              <TranslateBtn sourceText={current.val} sourceLang={sourceLang} targetLang={open.targetLang} accent={accent} onResult={open.fromButton} />
+              <button type="button" onClick={() => setOpenLg(null)} aria-label={isNl ? "Sluiten" : isEs ? "Cerrar" : "Close"}
+                style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", padding: 2, lineHeight: 0, display: "inline-flex" }}>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>
+              </button>
             </div>
           </div>
-          <El className="input-field" value={other.val || ""} onChange={e => other.set(e.target.value)}
+          <El className="input-field" value={open.val || ""} onChange={e => open.set(e.target.value)} aria-label={panelTitle}
             style={inputStyle} {...(textarea ? { rows: rows || 4 } : {})} />
         </div>
       )}
@@ -7289,6 +7339,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // opslaan). Opslaan vergelijkt hiermee welke taal de eigenaar veranderde,
   // zodat de vertalingen die taal volgen (zie de opslagknop).
   const policyLoadedRef = useRef({ nl: "", en: "", es: "" });
+  // Hoe en in welke volgorde de eigenaar het beleid sinds het laden aanpaste
+  // (via onHandEdit van AutoTranslateField). Per taal het volgnummer van de
+  // laatste wijziging: src = getypt in het hoofdveld (eigen tekst), hand =
+  // getypt in "… versie bewerken" (zelf aangepaste vertaling; de vertaalknop
+  // zet hand terug op 0, dat is machinewerk). Vellu's eigen zinnen (chips,
+  // "Zin toevoegen") toetst Opslaan op hun getallen, niet op volgorde.
+  // Opslaan leest hieruit wat de bron is en
+  // welke vertaling na de laatste bronwijziging zelf is aangepast. Leeg na
+  // laden, opslaan en "Niet opslaan".
+  const policyEditsLeeg = () => ({ seq: 0, src: { nl: 0, en: 0, es: 0 }, hand: { nl: 0, en: 0, es: 0 } });
+  const policyEditRef = useRef(policyEditsLeeg());
   // Spaanse interface, salon met beleid maar nog zonder Spaanse versie (alles
   // van vóór 12-11-2026): één keer vertalen uit EN (of NL), zodat het veld niet
   // leeg lijkt. Pas Opslaan bewaart het. Als "geladen" gemarkeerd, dus Opslaan
@@ -7323,6 +7384,33 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (!salonData.no_show_fee_enabled) { setNoShowFeeAsk(v); return; }
     update(d => { d.no_show_fee_pct = v; return d; });
   };
+  // Een chip of een eigen percentage (sinds 10-12-2026: elk heel getal 1-100).
+  // Ander percentage: een eerder door Vellu toegevoegde no-show-zin verandert
+  // mee. Anders bleef de oude 20% in het beleid staan (en verdween de
+  // waarschuwing, want het beleid noemt no-shows), en zette opnieuw aanzetten
+  // er een tweede zin naast. Zelf geschreven tekst blijft staan; daarvoor is
+  // de waarschuwing onder de chips.
+  const pickNoShowFee = (v) => {
+    if (v !== 0) update(d => {
+      // Late-annuleringszin (03-12-2026) gaat mee: zelfde percentage.
+      const h = Number(d.cancel_deadline_hours) || 0;
+      const nl = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy, noShowFeeSentence, "nl", v), "nl", v, h);
+      const en = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy_en, noShowFeeSentence, "en", v), "en", v, h);
+      const es = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy_es, noShowFeeSentence, "es", v), "es", v, h);
+      if (nl !== (d.booking_policy || "")) d.booking_policy = nl;
+      if (en !== (d.booking_policy_en || "")) d.booking_policy_en = en;
+      if (es !== (d.booking_policy_es || "")) d.booking_policy_es = es;
+      return d;
+    });
+    chooseNoShowFee(v);
+  };
+  // Eigen percentage: null = veld dicht (behalve als het huidige percentage
+  // geen chip is), anders wat er getypt staat.
+  const [noShowCustom, setNoShowCustom] = useState(null);
+  const noShowBeforeEditRef = useRef(null);
+  // Alleen direct na een klik op "Anders" krijgt het veld de focus, niet bij
+  // elke keer dat het tabblad opnieuw opent (toetsenbord op de telefoon).
+  const noShowFocusRef = useRef(false);
   // Elke knop op het instellingenscherm die HARD wegnavigeert (Mollie-checkout,
   // Google-koppeling, abonnementspagina) gooit alles weg wat nog niet via de
   // grote Opslaan-knop is bewaard. Eén gedeelde bevestiging in plaats van vier
@@ -7834,6 +7922,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [copyExtrasFrom, setCopyExtrasFrom] = useState(null); // dienst-id: extra's kopiëren naar andere diensten
   const [editExtraForm, setEditExtraForm] = useState({ name_nl: "", name_en: "", price: "", duration: "", per_unit: false });
   const [settingsTab, setSettingsTab] = useState("salon");
+  // Eigen no-show-percentage: wie het tabblad verlaat, laat een nog niet
+  // toegepast getal achter; terugkomen toont weer het opgeslagen percentage.
+  useEffect(() => { setNoShowCustom(null); }, [settingsTab, view]);
   // Plan gating: ONLY the paid Starter plan is limited. Trials and comped
   // accounts (plan == null) get the full Professional experience so they
   // feel what they'd lose by picking Starter at conversion time.
@@ -8099,6 +8190,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           if (m.email && m.notes) clientNotesMap[m.email.toLowerCase()] = m.notes;
         }
         policyLoadedRef.current = { nl: (data.booking_policy || "").trim(), en: (data.booking_policy_en || "").trim(), es: (data.booking_policy_es || "").trim() };
+        policyEditRef.current = policyEditsLeeg();
         setSalonData(prev => ({
           ...prev,
           owner_id: data.id,
@@ -8809,6 +8901,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const base = settingsBaseRef.current;
     if (!base) return;
     const raw = JSON.parse(base.rawJson);
+    // Het beleid gaat terug naar wat geladen was: geen zelf aangepaste vertaling meer.
+    policyEditRef.current = policyEditsLeeg();
+    setNoShowCustom(null);
     update(d => {
       const cur = Array.isArray(d.invoice_profiles) ? d.invoice_profiles : [];
       for (const k of SETTINGS_RAW_KEYS) { if (k in raw) d[k] = raw[k]; else delete d[k]; }
@@ -8834,38 +8929,115 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       setSettingsTab("salon");
       return false;
     }
-    // Boekingsbeleid in drie talen. De taal van de interface is de
-    // bron; de andere twee zijn vertalingen, die autoFillTranslations
-    // vult als ze leeg zijn. Wat de eigenaar sinds het laden
-    // veranderde (policyLoadedRef) bepaalt wat opnieuw moet:
-    //  - Spaanse interface, Spaanse tekst veranderd: NL en EN
-    //    opnieuw uit het Spaans (NL niet als de eigenaar die zelf in
-    //    "Editar versión NL" aanpaste). Zo deed het veld het ook
-    //    vóór de es-kolom.
-    //  - NL/EN-interface, NL of EN veranderd: de Spaanse versie
-    //    opnieuw. Die ziet de eigenaar hier niet, dus anders bleef
-    //    hij ongemerkt het oude beleid tonen. EN blijft zoals altijd
-    //    alleen gevuld als hij leeg is.
+    // Boekingsbeleid in drie talen (opnieuw opgezet 10-12-2026). De
+    // eigenaar typt in het hoofdveld zijn eigen tekst; de andere talen
+    // zijn vertalingen, die hij in "… versie bewerken" zelf kan
+    // aanpassen. policyEditRef weet per taal wat er sinds het laden
+    // getypt is en in welke volgorde:
+    //  - Eigen tekst veranderd (getypt in een hoofdveld): dat is de
+    //    bron. In de Spaanse interface worden NL en EN opnieuw vertaald,
+    //    in de NL/EN-interface ES. Behalve een vertaling die de eigenaar
+    //    NA die laatste bronwijziging zelf aanpaste: die blijft staan.
+    //    De andere van NL/EN blijft zoals altijd alleen gevuld als hij
+    //    leeg is.
+    //  - Geen eigen tekst veranderd: een zelf aangepaste vertaling
+    //    blijft gewoon staan, ook na wisselen van schermtaal.
+    //  - Veranderden de getallen in Vellu's eigen zinnen (no-show, late
+    //    annulering: chips, "Zin toevoegen"), dan blijft elke vertaling
+    //    (ook de andere van NL/EN) alleen staan als hij die getallen even
+    //    vaak noemt als de bron; anders opnieuw, zodat klanten nooit een
+    //    oud percentage of een oude termijn zien. Woordkeus telt niet.
     // Mislukt een vertaling, dan blijft de oude NL/EN-tekst staan
     // (een leeg NL-beleid heft de akkoordplicht bij boeken op); een
     // lege ES valt op de boekingspagina terug op EN.
     const polIn = { booking_policy: salonData.booking_policy || "", booking_policy_en: salonData.booking_policy_en || "", booking_policy_es: salonData.booking_policy_es || "" };
     const polLoaded = policyLoadedRef.current || { nl: "", en: "", es: "" };
     const polWork = { ...polIn };
-    if (lang === "es") {
-      const esNow = polIn.booking_policy_es.trim();
-      if (esNow && esNow !== polLoaded.es) {
-        if (!NL_SET_IN_ES.has(polIn.booking_policy.trim())) polWork.booking_policy = "";
-        polWork.booking_policy_en = "";
+    const POL_KEY = { nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" };
+    const polNow = (lg) => polIn[POL_KEY[lg]].trim();
+    const veranderd = (lg) => polNow(lg) !== polLoaded[lg];
+    const ed = policyEditRef.current || policyEditsLeeg();
+    // Wat er tijdens het opslaan nog getypt wordt, hoort bij de volgende keer.
+    const polSeqStart = ed.seq;
+    const ownLg = lang === "es" ? "es" : lang === "en" ? "en" : "nl";
+    // Zonder eigen tekst (eigen taal leeg) is de andere van NL/EN de
+    // enige tekst; ook in "… versie bewerken" aangepast telt die dan als bron.
+    const reserve = ownLg === "en" ? "nl" : ownLg === "nl" ? "en" : null;
+    const eigenLeeg = !polNow(ownLg);
+    const bronSeq = (lg) => Math.max(ed.src[lg] || 0, lg === reserve && eigenLeeg ? (ed.hand[lg] || 0) : 0);
+    const bronnen = ["nl", "en", "es"].filter(lg => bronSeq(lg) > 0 && veranderd(lg));
+    // Vellu's eigen zinnen (no-show, late annulering) in een tekst.
+    const zinnenVan = (lg, t) => velluPolicySentences(t, lg, noShowFeeSentence).zinnen;
+    const getalTokens = (t) => (String(t || "").match(/\d+(?:[.,]\d+)?/g) || []).map(g => g.replace(",", "."));
+    const telling = (lijst) => lijst.reduce((m, g) => m.set(g, (m.get(g) || 0) + 1), new Map());
+    // Getallen (percentage, uren) die in Vellu's zinnen van de bron sinds het
+    // laden kwamen of verdwenen, bijv. 20 en 25 na de 25%-chip.
+    const veranderdeGetallen = (bron) => {
+      const nu = telling(zinnenVan(bron, polNow(bron)).flatMap(getalTokens));
+      const was = telling(zinnenVan(bron, polLoaded[bron]).flatMap(getalTokens));
+      return [...new Set([...nu.keys(), ...was.keys()])].filter(g => (nu.get(g) || 0) !== (was.get(g) || 0));
+    };
+    // Noemt de vertaling elk van die getallen even vaak als de bron (de
+    // hele tekst)? Dan staat er geen oud percentage of oude termijn in.
+    // Woordkeus maakt niet uit: ook een DeepL- of eigen zin telt mee.
+    const getallenInPas = (bron, d, getallen) => {
+      const b = telling(getalTokens(polNow(bron))), v = telling(getalTokens(polNow(d)));
+      return getallen.every(g => (b.get(g) || 0) === (v.get(g) || 0));
+    };
+    const doelenVan = (b) => (b === "es" ? ["nl", "en"] : ["es"]);
+    let polBron;
+    if (bronnen.length) {
+      polBron = bronnen.includes(ownLg) ? ownLg : bronnen.reduce((a, b) => (bronSeq(b) > bronSeq(a) ? b : a));
+      const vanaf = bronSeq(polBron);
+      const getallen = veranderdeGetallen(polBron);
+      for (const d of doelenVan(polBron)) {
+        // Na de laatste eigen tekst zelf aangepast: blijft, mits de getallen
+        // van Vellu's zinnen (als die veranderden) er goed in staan.
+        const houden = (ed.hand[d] || 0) > vanaf && veranderd(d) && getallenInPas(polBron, d, getallen);
+        if (!houden) polWork[POL_KEY[d]] = "";
       }
-    } else if (polIn.booking_policy.trim() !== polLoaded.nl || polIn.booking_policy_en.trim() !== polLoaded.en) {
-      polWork.booking_policy_es = "";
+    } else {
+      polBron = !eigenLeeg ? ownLg : (reserve && polNow(reserve) ? reserve : ownLg);
+      const getallen = polNow(polBron) ? veranderdeGetallen(polBron) : [];
+      if (getallen.length) {
+        // Alleen Vellu's zinnen veranderden (chip, "Zin toevoegen"). Een
+        // vertaling blijft als de eigenaar hem zelf aanpaste of de zin er
+        // letterlijk mee veranderde, en de getallen kloppen; anders opnieuw.
+        const zinGetallen = (lg, t) => zinnenVan(lg, t).map(z => getalTokens(z).join("/")).sort();
+        const verschil = (lg, t0, t1) => {
+          const a = zinGetallen(lg, t0), b = zinGetallen(lg, t1);
+          const weg = a.filter(x => { const i = b.indexOf(x); if (i < 0) return true; b.splice(i, 1); return false; });
+          return `${weg.sort().join("|")}>${b.sort().join("|")}`;
+        };
+        const bronVerschil = verschil(polBron, polLoaded[polBron], polNow(polBron));
+        for (const d of doelenVan(polBron)) {
+          const zelf = (ed.hand[d] || 0) > 0 && veranderd(d);
+          const meeVeranderd = verschil(d, polLoaded[d], polNow(d)) === bronVerschil;
+          if (!((zelf || meeVeranderd) && getallenInPas(polBron, d, getallen))) polWork[POL_KEY[d]] = "";
+        }
+      }
     }
-    const filledPolicy = await autoFillTranslations(polWork, [{ nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" }], lang);
+    // De andere van NL/EN (NL/EN-scherm) vult Opslaan normaal alleen als hij
+    // leeg is. Veranderden Vellu's getallen en noemt hij ze niet goed (bijv.
+    // een DeepL-zin met nog 20%), dan ook die opnieuw; behalve als de
+    // eigenaar hem deze keer zelf als eigen tekst typte.
+    const anderNlEn = polBron === "nl" ? "en" : polBron === "en" ? "nl" : null;
+    if (anderNlEn && polNow(polBron) && polNow(anderNlEn) && !((ed.src[anderNlEn] || 0) > 0 && veranderd(anderNlEn))) {
+      const getallen = veranderdeGetallen(polBron);
+      if (getallen.length && !getallenInPas(polBron, anderNlEn, getallen)) polWork[POL_KEY[anderNlEn]] = "";
+    }
+    const filledPolicy = await autoFillTranslations(polWork, [{ nl: "booking_policy", en: "booking_policy_en", es: "booking_policy_es" }], polBron);
     if (!String(filledPolicy.booking_policy || "").trim()) filledPolicy.booking_policy = polIn.booking_policy;
     if (!String(filledPolicy.booking_policy_en || "").trim()) filledPolicy.booking_policy_en = polIn.booking_policy_en;
+    // Alleen de velden die het vertalen veranderde terugzetten, en alleen als
+    // de eigenaar er tijdens het wachten niet in typte.
     if (filledPolicy.booking_policy !== polIn.booking_policy || filledPolicy.booking_policy_en !== polIn.booking_policy_en || filledPolicy.booking_policy_es !== polIn.booking_policy_es) {
-      update(d => { d.booking_policy = filledPolicy.booking_policy; d.booking_policy_en = filledPolicy.booking_policy_en; d.booking_policy_es = filledPolicy.booking_policy_es; return d; });
+      update(d => {
+        for (const k of ["booking_policy", "booking_policy_en", "booking_policy_es"]) {
+          if (filledPolicy[k] !== polIn[k] && (d[k] || "") === polIn[k]) d[k] = filledPolicy[k];
+        }
+        return d;
+      });
     }
     // Extra factuurprofielen leven in ÉÉN jsonb-kolom, inclusief hun
     // next_invoice_number-teller die sendInvoiceWith ophoogt. Een
@@ -8917,6 +9089,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     } else {
       // Settings saved successfully
       policyLoadedRef.current = { nl: (filledPolicy.booking_policy || "").trim(), en: (filledPolicy.booking_policy_en || "").trim(), es: (filledPolicy.booking_policy_es || "").trim() };
+      // Zelf aangepaste vertalingen zijn nu opgeslagen. Ze blijven staan
+      // tot de eigenaar de brontekst weer verandert (zie hierboven).
+      if (policyEditRef.current.seq === polSeqStart) policyEditRef.current = policyEditsLeeg();
       setSaved(true); setTimeout(() => setSaved(false), 2000);
       // Nieuwe momentopname: dit is nu wat er in de database staat.
       settingsBaseRef.current = settingsBaseOf({ ...salonData, invoice_profiles: mergedProfiles, booking_policy: filledPolicy.booking_policy, booking_policy_en: filledPolicy.booking_policy_en, booking_policy_es: filledPolicy.booking_policy_es });
@@ -24695,6 +24870,14 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                   setNl={v => update(d => { d.booking_policy = v; return d; })}
                   setEn={v => update(d => { d.booking_policy_en = v; return d; })}
                   onEsChange={v => update(d => { d.booking_policy_es = v; return d; })}
+                  onHandEdit={(lg, v, how) => {
+                    // Volgorde van de wijzigingen voor Opslaan (zie policyEditRef).
+                    // De vertaalknop is machinewerk: geen zelf aangepaste vertaling.
+                    const ed = policyEditRef.current;
+                    if (how === "source") ed.src[lg] = ++ed.seq;
+                    else if (how === "typed") ed.hand[lg] = ++ed.seq;
+                    else ed.hand[lg] = 0;
+                  }}
                   lang={lang} accent={accent}
                   textarea rows={6}
                   placeholder={t.bookingPolicyPlaceholder}
@@ -25988,43 +26171,100 @@ const zeker = await showConfirm(lang === "nl" ? "Dit product verwijderen? Je ver
                     ? "Porcentaje del importe de la cita que cobras si un cliente no se presenta. Los clientes lo ven al reservar, y en una ausencia el importe aparece en la tarjeta de la cita con una solicitud de pago por WhatsApp. El cobro lo haces tú."
                     : "Percentage of the appointment price you charge when a client does not show up. Clients see it when booking, and on a no-show the amount appears on the appointment card with a WhatsApp payment request. Collecting it is up to you."}
                 </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {[0, 10, 20, 25, 50, 100].map(v => {
-                    const active = v === 0 ? !salonData.no_show_fee_enabled : (!!salonData.no_show_fee_enabled && (salonData.no_show_fee_pct ?? 20) === v);
-                    return (
-                      <div key={v} data-no-show-fee-opt={v}
-                        onClick={() => {
-                          // Ander percentage: een eerder door Vellu toegevoegde
-                          // no-show-zin verandert mee. Anders bleef de oude 20% in
-                          // het beleid staan (en verdween de waarschuwing, want het
-                          // beleid noemt no-shows), en zette opnieuw aanzetten er
-                          // een tweede zin naast. Zelf geschreven tekst blijft
-                          // staan; daarvoor is de waarschuwing hieronder.
-                          if (v !== 0) update(d => {
-                            // Late-annuleringszin (03-12-2026) gaat mee: zelfde percentage.
-                            const h = Number(d.cancel_deadline_hours) || 0;
-                            const nl = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy, noShowFeeSentence, "nl", v), "nl", v, h);
-                            const en = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy_en, noShowFeeSentence, "en", v), "en", v, h);
-                            const es = replaceLateCancelSentence(replaceNoShowSentence(d.booking_policy_es, noShowFeeSentence, "es", v), "es", v, h);
-                            if (nl !== (d.booking_policy || "")) d.booking_policy = nl;
-                            if (en !== (d.booking_policy_en || "")) d.booking_policy_en = en;
-                            if (es !== (d.booking_policy_es || "")) d.booking_policy_es = es;
-                            return d;
-                          });
-                          chooseNoShowFee(v);
-                        }}
-                        style={{
-                          padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 11,
-                          fontWeight: active ? 600 : 400,
-                          background: active ? `${accent}18` : c.inputBg,
-                          border: `1px solid ${active ? accent : c.inputBorder}`,
-                          color: active ? accent : c.textSub,
-                          transition: "all 0.2s",
-                        }}
-                      >{v === 0 ? (lang === "nl" ? "Uit" : lang === "es" ? "Desactivado" : "Off") : `${v}%`}</div>
-                    );
-                  })}
-                </div>
+                {(() => {
+                  // Vaste chips plus "Anders" (verzoek van een salon, 10-12-2026):
+                  // elk heel percentage van 1 t/m 100, zelfde patroon als de
+                  // tweede herinnering. Staat de vergoeding aan, dan werkt typen
+                  // meteen bij (ook Vellu's zinnen in het beleid, via
+                  // pickNoShowFee); ongeldige invoer zet het percentage terug op
+                  // dat van vóór het typen. Staat hij uit, dan pas met de knop
+                  // Aanzetten, die net als de chips eerst de beleidsvraag stelt.
+                  const PRESETS = [10, 20, 25, 50, 100];
+                  const aan = !!salonData.no_show_fee_enabled;
+                  const cur = Number(salonData.no_show_fee_pct ?? 20);
+                  const customOn = noShowCustom !== null || (aan && !PRESETS.includes(cur));
+                  const draft = noShowCustom !== null ? noShowCustom : String(cur);
+                  const parsed = /^\d{1,3}$/.test(draft) ? Number(draft) : NaN;
+                  const draftOk = parsed >= 1 && parsed <= 100;
+                  const chip = (on) => ({
+                    padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 11,
+                    fontWeight: on ? 600 : 400,
+                    background: on ? `${accent}18` : c.inputBg,
+                    border: `1px solid ${on ? accent : c.inputBorder}`,
+                    color: on ? accent : c.textSub,
+                    transition: "all 0.2s",
+                  });
+                  return (
+                    <>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {[0, ...PRESETS].map(v => {
+                          const active = v === 0 ? !aan : (aan && !customOn && cur === v);
+                          return (
+                            <div key={v} data-no-show-fee-opt={v} role="button" tabIndex={0}
+                              onClick={() => { setNoShowCustom(null); pickNoShowFee(v); }}
+                              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setNoShowCustom(null); pickNoShowFee(v); } }}
+                              style={chip(active)}
+                            >{v === 0 ? (lang === "nl" ? "Uit" : lang === "es" ? "Desactivado" : "Off") : `${v}%`}</div>
+                          );
+                        })}
+                        <div data-no-show-fee-opt="custom" role="button" tabIndex={0}
+                          onClick={() => { if (customOn) return; noShowBeforeEditRef.current = aan ? cur : null; noShowFocusRef.current = true; setNoShowCustom(aan ? String(cur) : ""); }}
+                          onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !customOn) { e.preventDefault(); noShowBeforeEditRef.current = aan ? cur : null; noShowFocusRef.current = true; setNoShowCustom(aan ? String(cur) : ""); } }}
+                          style={chip(customOn)}
+                        >{lang === "nl" ? "Anders" : lang === "es" ? "Otro" : "Custom"}</div>
+                      </div>
+                      {customOn && (
+                        <div style={{ marginTop: 12 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                            <input className="input-field" data-no-show-fee-custom type="text" inputMode="numeric" maxLength={4}
+                              ref={el => { if (el && noShowFocusRef.current) { noShowFocusRef.current = false; el.focus(); } }}
+                              aria-label={lang === "nl" ? "Eigen percentage voor de no-show-vergoeding" : lang === "es" ? "Porcentaje propio de la tarifa por ausencia" : "Custom no-show fee percentage"}
+                              aria-invalid={draft !== "" && !draftOk}
+                              value={draft}
+                              onFocus={() => { noShowBeforeEditRef.current = aan ? cur : null; }}
+                              onChange={e => {
+                                // Alleen cijfers tellen; "12,5" of "150" blijft
+                                // tekst met de rode melding en verandert niets.
+                                const v = e.target.value.slice(0, 4);
+                                setNoShowCustom(v);
+                                if (!aan) return;
+                                const n = /^\d{1,3}$/.test(v) ? Number(v) : NaN;
+                                const back = noShowBeforeEditRef.current ?? cur;
+                                if (n >= 1 && n <= 100) { if (n !== cur) pickNoShowFee(n); }
+                                else if (back !== cur) pickNoShowFee(back);
+                              }}
+                              onKeyDown={e => {
+                                if (e.key !== "Enter") return;
+                                if (!aan && draftOk) { if (PRESETS.includes(parsed)) setNoShowCustom(null); pickNoShowFee(parsed); }
+                                else e.currentTarget.blur();
+                              }}
+                              onBlur={() => {
+                                // Een vaste keuze (bijv. 25) wordt weer die chip.
+                                if (!aan) return;
+                                setNoShowCustom(draftOk && !PRESETS.includes(parsed) ? String(parsed) : null);
+                              }}
+                              style={{ width: 64, fontSize: 13, padding: "9px 10px", textAlign: "center" }} />
+                            <span style={{ fontSize: 12, color: c.textSub }}>
+                              {lang === "nl" ? "% van het afspraakbedrag" : lang === "es" ? "% del importe de la cita" : "% of the appointment price"}
+                            </span>
+                            {!aan && (
+                              <button type="button" className="btn-ghost" data-no-show-fee-custom-on disabled={!draftOk}
+                                onClick={() => { if (PRESETS.includes(parsed)) setNoShowCustom(null); pickNoShowFee(parsed); }}
+                                style={{ fontSize: 10, padding: "8px 14px", opacity: draftOk ? 1 : 0.5 }}>
+                                {lang === "nl" ? "Aanzetten" : lang === "es" ? "Activar" : "Turn on"}
+                              </button>
+                            )}
+                          </div>
+                          <div role={draft !== "" && !draftOk ? "alert" : undefined} style={{ fontSize: 11, color: draft !== "" && !draftOk ? c.danger : c.textLabel, marginTop: 6, lineHeight: 1.5 }}>
+                            {draft !== "" && !draftOk
+                              ? (lang === "nl" ? "Vul een heel percentage in, van 1 tot en met 100." : lang === "es" ? "Escribe un porcentaje entero, del 1 al 100." : "Enter a whole percentage, from 1 to 100.")
+                              : (lang === "nl" ? "Hele procenten, van 1 tot en met 100." : lang === "es" ? "Porcentajes enteros, del 1 al 100." : "Whole percentages, from 1 to 100.")}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 {salonData.no_show_fee_enabled && !policyMentionsNoShowFee() && (
                   <div data-no-show-fee-warn style={{ marginTop: 12, padding: "10px 12px", background: `${c.warning}12`, border: `1px solid ${c.warning}44`, borderRadius: 10, fontSize: 11, color: c.textSub, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <NavIcon name="alerttri" size={12} color={c.warning} />
@@ -28683,6 +28923,20 @@ function replaceLateCancelSentence(text, l, pct, hours) {
   const P = "\u0001", H = "\u0002";
   const patroon = lateCancelSentence(P, l, H).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(P, "\\d+(?:[.,]\\d+)?").replace(H, "\\d+");
   return String(text || "").replace(new RegExp(patroon, "g"), () => lateCancelSentence(pct, l, hours));
+}
+
+// Vellu's eigen beleidszinnen in een tekst (no-show en late annulering, elk
+// percentage en elk aantal uren): `zinnen` zoals ze erin staan, `rest` de
+// tekst zonder die zinnen en met witruimte samengevoegd. Voor het opslaan van
+// het boekingsbeleid (10-12-2026): is alleen zo'n zin veranderd, dan
+// veranderde de eigenaar zelf niets aan de tekst. noShowSentence = de
+// noShowFeeSentence van OwnerApp.
+function velluPolicySentences(text, l, noShowSentence) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const P = "\u0001", H = "\u0002", NUM = "\\d+(?:[.,]\\d+)?";
+  const re = new RegExp(`${esc(noShowSentence(P, l)).replace(P, NUM)}|${esc(lateCancelSentence(P, l, H)).replace(P, NUM).replace(H, "\\d+")}`, "g");
+  const t = String(text || "");
+  return { rest: t.replace(re, " ").replace(/\s+/g, " ").trim(), zinnen: t.match(re) || [] };
 }
 
 // Percentages in de zinnen van het beleid die no-shows noemen (voor de
