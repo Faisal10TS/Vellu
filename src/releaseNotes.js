@@ -14,6 +14,22 @@
 
 export const RELEASES = [
   {
+    // 10-12-2026: melding "mogelijke duplicates" strenger (src/clientDupes.js).
+    id: "2026-12-10k",
+    date: "2026-12-10",
+    title: { nl: "Minder valse dubbelen", en: "Fewer false duplicates", es: "Menos duplicados falsos" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Klanten: de melding \"mogelijke duplicates\" toont alleen nog kaarten die echt op elkaar lijken: dezelfde naam, of hetzelfde nummer met dezelfde voornaam. Gezinsleden die één nummer delen, en een nummer dat bij 5 of meer klanten staat (zoals een bedrijfs- of salonnummer), tellen niet meer mee.",
+          en: "Clients: the \"possible duplicates\" notice now only shows cards that really look alike: the same name, or the same number with the same first name. Family members sharing one number, and a number used by 5 or more clients (such as a company or salon number), no longer count.",
+          es: "Clientes: el aviso de \"posibles duplicados\" ahora solo muestra fichas que de verdad se parecen: el mismo nombre, o el mismo número con el mismo nombre de pila. Los familiares que comparten un número, y un número que tienen 5 o más clientes (como el de una empresa o del salón), ya no cuentan.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: nieuwe lettertypen in de salon- en medewerkers-app: Oswald
     // (titels, getallen, logo) en DM Sans (tekst). Boekingspagina ongewijzigd.
     id: "2026-12-10j",

@@ -53,6 +53,7 @@ import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import AnalyticsView from "./AnalyticsView.jsx";
 import DashboardView from "./DashboardView.jsx";
 import { cropImgStyle } from "./photoCrop.js";
+import { clientDupePairs } from "./clientDupes.js";
 
 // Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
 // geladen (~100KB) zodat het de dashboard-bundle niet raakt; werkt daarmee
@@ -5323,44 +5324,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
     }
   };
 
-  // Auto duplicate hint — group clients that share a normalized phone
-  // number (digits only). Same email is already dedupe'd at load time, so
-  // phone is the most reliable "same person, different email" signal.
-  const dupePairs = useMemo(() => {
-    // Telefoonnummers in internationale cijfers (waDigits): "+31 6 41…" en
-    // "(06) 41…" zijn hetzelfde nummer, maar kaal op cijfers vergeleken zijn
-    // ze dat niet — zo verdween bij TTNB de duplicaat-melding zodra een klant
-    // haar nummer een keer als 06 en een keer als +316 had ingevuld.
-    // Tweede signaal: exact dezelfde voor- én achternaam (zonder accenten en
-    // spaties) op verschillende adressen.
-    const groups = new Map();
-    const add = (k, cl) => { if (!groups.has(k)) groups.set(k, []); const g = groups.get(k); if (!g.includes(cl)) g.push(cl); };
-    for (const cl of clients) {
-      const digits = waDigits(cl.phone, countryCode);
-      if (digits.length >= 8) add(`tel:${digits}`, cl);
-      const nm = String(cl.name || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-      if (nm.split(/\s+/).length >= 2) add(`naam:${nm.replace(/[^a-z]/g, "")}`, cl);
-    }
-    const pairs = [];
-    const seen = new Set();
-    for (const group of groups.values()) {
-      if (group.length < 2) continue;
-      // Emit pairs — sort by visits DESC so the record with more history
-      // becomes the suggested survivor.
-      const sorted = group.slice().sort((a, b) => (b.visitCount || 0) - (a.visitCount || 0));
-      for (let i = 1; i < sorted.length; i++) {
-        const id = [sorted[0].key, sorted[i].key].sort().join("|");
-        if (seen.has(id)) continue;
-        seen.add(id);
-        // Waarom dit paar: zelfde nummer, of (alleen) dezelfde naam — de kop in
-        // de dialoog zei altijd "Telefoon:", ook bij een naammatch.
-        const d0 = waDigits(sorted[0].phone, countryCode);
-        const byTel = d0.length >= 8 && d0 === waDigits(sorted[i].phone, countryCode);
-        pairs.push({ survivor: sorted[0], source: sorted[i], byTel });
-      }
-    }
-    return pairs;
-  }, [clients, countryCode]);
+  // Mogelijke dubbele kaarten: regels in src/clientDupes.js (zelfde naam, of
+  // zelfde nummer én dezelfde voornaam; bedrijfs-/opvulnummers tellen niet).
+  const dupePairs = useMemo(() => clientDupePairs(clients, (p) => waDigits(p, countryCode)), [clients, countryCode]);
 
   const markWaitlistNotified = async (id) => {
     const { error } = await supabase.from("waitlist").update({ status: "notified", notified_at: new Date().toISOString() }).eq("id", id);
@@ -5656,7 +5622,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
               {lang === "nl" ? `${dupePairs.length} mogelijke duplicate${dupePairs.length === 1 ? "" : "s"} gevonden` : lang === "es" ? `${dupePairs.length} posible${dupePairs.length === 1 ? "" : "s"} duplicado${dupePairs.length === 1 ? "" : "s"} encontrado${dupePairs.length === 1 ? "" : "s"}` : `${dupePairs.length} possible duplicate${dupePairs.length === 1 ? "" : "s"} found`}
             </div>
             <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
-              {lang === "nl" ? "Klanten met hetzelfde telefoonnummer of dezelfde naam — klik om samen te voegen." : lang === "es" ? "Clientes que comparten un número de teléfono o el mismo nombre — haz clic para combinar." : "Clients sharing a phone number or the same name — click to merge."}
+              {lang === "nl" ? "Zelfde naam, of zelfde nummer en voornaam — klik om samen te voegen." : lang === "es" ? "Mismo nombre, o mismo número y nombre de pila — haz clic para combinar." : "Same name, or same number and first name — click to merge."}
             </div>
           </div>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={c.warning} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
@@ -6184,10 +6150,10 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
             </div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 14, lineHeight: 1.5 }}>
               {lang === "nl"
-                ? "Klanten die hetzelfde telefoonnummer of dezelfde naam delen. Kies welke record je wilt behouden — de ander wordt daarin samengevoegd."
+                ? "Klanten met dezelfde naam, of met hetzelfde telefoonnummer én dezelfde voornaam. Een nummer dat bij 5 of meer klanten staat (zoals een bedrijfs- of salonnummer) telt niet mee. Kies welke kaart je wilt behouden — de andere wordt daarin samengevoegd."
                 : lang === "es"
-                ? "Clientes que comparten el mismo número de teléfono o el mismo nombre. Elige cuál quieres conservar — el otro se combina con ese."
-                : "Clients sharing the same phone number or the same name. Pick which record to keep — the other gets merged in."}
+                ? "Clientes con el mismo nombre, o con el mismo número de teléfono y el mismo nombre de pila. Un número que tienen 5 o más clientes (como el de una empresa o del salón) no cuenta. Elige cuál quieres conservar — el otro se combina con ese."
+                : "Clients with the same name, or with the same phone number and the same first name. A number shared by 5 or more clients (such as a company or salon number) does not count. Pick which record to keep — the other gets merged in."}
             </div>
             {dupePairs.length === 0 ? (
               <div style={{ fontSize: 12, color: c.textMuted, textAlign: "center", padding: "24px 0" }}>
