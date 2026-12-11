@@ -1358,7 +1358,7 @@ function CancelRoute({ lang }) {
   };
 
   return (
-    <Layout accent={accent} rawAccent={salonAccent || ACCENT} textAccent={accentText}>
+    <Layout accent={accent} rawAccent={salonAccent || ACCENT} textAccent={accentText} appRing>
     <div style={{ minHeight: "100dvh", background: c.bg, fontFamily: "'Jost',sans-serif", color: c.text, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
 
       <div style={{ maxWidth: 420, width: "100%", textAlign: "center" }}>

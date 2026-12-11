@@ -28,7 +28,7 @@ import { useSiteFonts } from "./appFonts.js";
 import { supabase } from "./supabase.js";
 import { splitPlace } from "./salonSchema.js";
 import { useSEO, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays, planMatrix,
-  setFormatRegion,
+  setFormatRegion, selRing,
 } from "./shared.jsx";
 import {
   SalonFinder, StickyStartPill, ArrowIcon,
@@ -100,7 +100,7 @@ function AtMobileBar({ lang, onStart, label }) {
         </svg>
       </button>
       <button type="button" tabIndex={show ? 0 : -1} onClick={onStart}
-        style={{ flex: 1, minWidth: 0, height: 48, borderRadius: AT_RADIUS, border: "none", background: ESPRESSO, color: BONE, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
+        style={{ flex: 1, minWidth: 0, height: 48, borderRadius: AT_RADIUS, border: "none", background: ESPRESSO, color: BONE, boxShadow: selRing(ESPRESSO, BONE, false), fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
         {label || L("Probeer 14 dagen gratis", "Try 14 days free", "Prueba 14 días gratis")}
       </button>
     </div>
@@ -800,7 +800,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
                       portal buiten de Atelier-huid en werd dan app-goud
                       (Faisal 11-11); nu espresso zoals de andere knoppen. */}
                   <button type="button" data-plan-compare-start onClick={() => { closeModal(); onStart(); }}
-                    style={{ padding: "16px 36px", borderRadius: AT_RADIUS, border: "none", background: INK, color: BONE, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", boxShadow: "0 16px 30px -16px rgba(40,30,20,0.6)" }}>
+                    style={{ padding: "16px 36px", borderRadius: AT_RADIUS, border: "none", background: INK, color: BONE, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", boxShadow: `${selRing(INK, P.bgCard, false)}, 0 16px 30px -16px rgba(40,30,20,0.6)` }}>
                     {startLabel}
                   </button>
                 </div>
@@ -1178,8 +1178,8 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           /* Vaste lichte huid: ook native onderdelen licht, en geen
              verdonkering door de "donkere modus voor websites" van Android. */
           .atelier { color-scheme: only light; font-synthesis: weight; }
-          .atelier .btn-primary { background: ${INK}; color: ${BONE}; border: 1px solid ${INK}; border-radius: ${R}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: none; }
-          .atelier .btn-primary:hover { transform: translateY(-1px); background: #4a3e2f; box-shadow: 0 14px 28px -16px ${INK}; }
+          .atelier .btn-primary { background: ${INK}; color: ${BONE}; border: 1px solid ${INK}; border-radius: ${R}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: inset 0 0 0 2px ${P.bg}; }
+          .atelier .btn-primary:hover { transform: translateY(-1px); background: #4a3e2f; box-shadow: inset 0 0 0 2px ${P.bg}, 0 14px 28px -16px ${INK}; }
           .atelier .btn-ghost { background: transparent; color: ${INK}; border: 1px solid ${MUSHROOM}; border-radius: ${R}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; }
           .atelier .btn-ghost:hover { border-color: ${EARTH}; background: ${PUTTY}55; }
           .atelier .input-field { background: ${P.inputBg}; border: 1px solid ${P.inputBorder}; color: ${INK}; font-family: var(--body-font, 'Jost', sans-serif); outline: none; }
@@ -1340,7 +1340,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-yearline { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease; }
           .at-yearline.open { grid-template-rows: 1fr; opacity: 1; }
           .at-yearline > div { overflow: hidden; min-height: 0; }
-          .at-bill-thumb { position: absolute; top: 4px; bottom: 4px; border-radius: ${R - 2}px; background: ${INK}; transition: left 0.42s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
+          .at-bill-thumb { position: absolute; top: 4px; bottom: 4px; border-radius: ${R - 2}px; background: ${INK}; box-shadow: ${selRing(INK, P.bg, false)}; transition: left 0.42s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
           @media (prefers-reduced-motion: reduce) { .at-accent, .at-swap { animation: none; } .at-yearline, .at-bill-thumb { transition: none; } }
           @media (max-width: 420px) {
             .at-hero-note { width: 188px; min-width: 0; max-width: none; }
@@ -1463,7 +1463,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               </button>
               <div style={{ display: "flex", gap: 2, border: `1px solid ${PUTTY}`, borderRadius: R, padding: 3, background: P.bgCard }}>
                 {["nl", "en", "es"].map(l => (
-                  <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? INK : "transparent", color: lang === l ? BONE : EARTH }}>
+                  <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? INK : "transparent", color: lang === l ? BONE : EARTH, boxShadow: lang === l ? selRing(INK, P.bg, false) : "none" }}>
                     {l}
                   </button>
                 ))}
@@ -1521,7 +1521,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     { num: "€19", nl: "Vast per maand", en: "Fixed per month", es: "Fijo al mes" },
                   ].map((s, i) => (
                     <div key={i} style={{ padding: "0 min(30px, max(min(14px, calc(10px + (100vw - 320px) * 0.2)), 2.6vw))", borderLeft: i === 0 ? "none" : `1px solid ${PUTTY}`, opacity: heroReady ? 1 : 0, transform: heroReady ? "none" : "translateY(10px)", transition: `opacity 0.6s ease ${860 + i * 110}ms, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${860 + i * 110}ms` }}>
-                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(28px, 3.4vw, 38px)", fontWeight: 300, color: INK, lineHeight: 1 }}>{s.num}</div>
+                      <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(34px, 4.1vw, 46px)", fontWeight: 300, color: INK, lineHeight: 1 }}>{s.num}</div>
                       <div style={{ fontSize: 9.5, color: EARTH, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 6 }}>{lang === "nl" ? s.nl : lang === "es" ? s.es : s.en}</div>
                     </div>
                   ))}
@@ -1719,7 +1719,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   const active = billingCycle === opt.key;
                   return (
                     <button key={opt.key} ref={(el) => { billRefs.current[opt.key] = el; }} role="radio" aria-checked={active} onClick={() => setBillingCycle(opt.key)}
-                      style={{ position: "relative", zIndex: 1, padding: "9px clamp(14px, 4vw, 20px)", borderRadius: R - 2, border: "none", background: active && !billThumb ? INK : "transparent", color: active ? BONE : P.textSub, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", transition: "color 0.3s ease", display: "flex", alignItems: "center", gap: 8 }}>
+                      style={{ position: "relative", zIndex: 1, padding: "9px clamp(14px, 4vw, 20px)", borderRadius: R - 2, border: "none", background: active && !billThumb ? INK : "transparent", boxShadow: active && !billThumb ? selRing(INK, P.bg, false) : "none", color: active ? BONE : P.textSub, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", transition: "color 0.3s ease", display: "flex", alignItems: "center", gap: 8 }}>
                       {opt.label}
                       {opt.key === "yearly" && (
                         <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: "0.08em", whiteSpace: "nowrap", padding: "3px 8px", borderRadius: 4, background: active ? PUTTY : `${EARTH}26`, color: active ? INK : EARTH }}>
@@ -1768,7 +1768,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     {/* marginTop auto: de knoppen staan op één lijn, ook als de
                         lijsten niet even lang zijn (Starter 11, Pro 10). */}
                     <button onClick={() => ownerStart()}
-                      style={{ marginTop: "auto", width: "100%", padding: "15px 20px", borderRadius: R, border: `1px solid ${dark ? PUTTY : INK}`, background: dark ? PUTTY : "transparent", color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>
+                      style={{ marginTop: "auto", width: "100%", padding: "15px 20px", borderRadius: R, border: `1px solid ${dark ? PUTTY : INK}`, background: dark ? PUTTY : "transparent", boxShadow: dark ? selRing(PUTTY, INK) : "none", color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>
                       {t.getStarted}
                     </button>
                   </div>
@@ -1863,7 +1863,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             <Reveal delay={200}>
               <div className="at-ctas" style={{ justifyContent: "center", gap: 22 }} data-finale-ctas>
                 <button onClick={() => ownerStart()}
-                  style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: "0 18px 44px -18px rgba(0,0,0,0.55)" }}>
+                  style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: `${selRing(BONE, INK, false)}, 0 18px 44px -18px rgba(0,0,0,0.55)` }}>
                   {startLabel}
                 </button>
                 <button onClick={() => navigate("/bloomstudio")} data-finale-example
@@ -1912,7 +1912,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             en anders hangt hij over de voetregels (Faisal 16-09). */}
         {isMobile
           ? <AtMobileBar lang={lang} onStart={() => ownerStart()} label={invited ? startLabel : undefined} />
-          : <StickyStartPill onClick={() => ownerStart()} label={startLabel} bg={INK} fg={BONE} radius={R} hideWhenInView="[data-finale-ctas]" />}
+          : <StickyStartPill onClick={() => ownerStart()} label={startLabel} bg={INK} fg={BONE} radius={R} ring={BONE} hideWhenInView="[data-finale-ctas]" />}
         <SupportChat
           lang={lang}
           c={P}

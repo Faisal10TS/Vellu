@@ -7,7 +7,7 @@ import {
   useTheme, useSEO, ACCENT, T, COUNTRIES, currencyForCountry, taxForCountry, Layout, NavIcon, LangToggle, ThemeToggle, Header, PlanCompareTable,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin, readableAccent, accentEdge, storedRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays,
   fetchAllRows, fmtAmt, RESERVED_SLUGS, US_TIMEZONES, guessUsTimezone,
-  setFormatRegion, EmailTypoHint,
+  setFormatRegion, EmailTypoHint, selRing,
 } from "./shared.jsx";
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
@@ -932,7 +932,9 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
 // hideWhenInView (Faisal 16-09): een selector van het element waar dezelfde
 // knop al in beeld staat (de finale-CTA). Zodra dat element in het venster
 // schuift, verdwijnt de zwevende knop — anders hangt hij over de voetregels.
-function StickyStartPill({ onClick, label, bg = ACCENT, fg = "#fff", radius = 100, hideWhenInView = null }) {
+// ring: de paginakleur voor de spleet van de Opslaan-ring (homepage, 11-12-2026);
+// zonder ring blijft de knop vlak.
+function StickyStartPill({ onClick, label, bg = ACCENT, fg = "#fff", radius = 100, hideWhenInView = null, ring = null }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const onScroll = () => {
@@ -961,7 +963,7 @@ function StickyStartPill({ onClick, label, bg = ACCENT, fg = "#fff", radius = 10
         padding: "15px 24px", borderRadius: radius, border: "none",
         background: bg, color: fg,
         fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase",
-        boxShadow: "0 16px 30px -14px rgba(40,30,20,0.55)",
+        boxShadow: `${ring ? `${selRing(bg, ring, false)}, ` : ""}0 16px 30px -14px rgba(40,30,20,0.55)`,
         cursor: "pointer",
         opacity: visible ? 1 : 0,
         transform: visible ? "translateY(0)" : "translateY(20px)",
@@ -1930,7 +1932,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
             draagt de vaste Atelier-huid. */}
         <div style={{ position: "absolute", top: "calc(32px + env(safe-area-inset-top, 0px))", right: 32, display: "flex", gap: 2, border: `1px solid ${AT.PUTTY}`, borderRadius: AT_RADIUS, padding: 3, background: c.bgCard }}>
           {["nl", "en", "es"].map(l => (
-            <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: AT_RADIUS - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? AT.ESPRESSO : "transparent", color: lang === l ? AT.BONE : AT.EARTH }}>
+            <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: AT_RADIUS - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? AT.ESPRESSO : "transparent", color: lang === l ? AT.BONE : AT.EARTH, boxShadow: lang === l ? selRing(AT.ESPRESSO, AT_COLORS.bg, false) : "none" }}>
               {l}
             </button>
           ))}

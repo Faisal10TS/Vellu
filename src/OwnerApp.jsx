@@ -3123,7 +3123,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
     <Layout>
       <AtelierSkin />
       <ToastContainer toasts={toast.toasts} />
-      <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} />
+      <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} ring />
       <div className="atelier" style={{
         background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column",
         alignItems: "center", padding: "0 24px 40px",

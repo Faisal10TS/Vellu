@@ -402,9 +402,9 @@ function useConfirm() {
   return { confirmState: state, confirm, handleYes, handleNo };
 }
 
-// ring: salon-app (eigenaar/medewerker); de bevestigknop krijgt dan de
-// Opslaan-ring net als .btn-primary daar (Layout appRing). Niet op het
-// abonnementskeuzescherm.
+// ring: de bevestigknop krijgt de Opslaan-ring net als .btn-primary op
+// dezelfde pagina: salon-app (Layout appRing) en sinds 11-12-2026 ook het
+// abonnementskeuzescherm (Atelier-huid).
 function ConfirmModal({ state, onYes, onNo, lang, ring = false }) {
   const { colors: c } = useTheme();
   const trapRef = useRef(null);
@@ -3203,10 +3203,10 @@ const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName =
   .btn-primary[aria-disabled="true"] { opacity: 0.4; transform: none; box-shadow: none; }
   .btn-primary:focus-visible { outline: 2px solid ${accent}; outline-offset: 2px; }
 ${appRing ? `
-  /* Salon-app (eigenaar + medewerker, Layout appRing): gevulde knoppen krijgen
-     de ring van de Opslaan-knop, net als gekozen chips (selRing): de rand in de
-     knopkleur, binnen een smalle spleet in de paginakleur (11-12-2026). Niet op
-     de boekingspagina en andere publieke pagina's. */
+  /* Salon-app (eigenaar + medewerker) en boekingspagina (Layout appRing):
+     gevulde knoppen krijgen de ring van de Opslaan-knop, net als gekozen chips
+     (selRing): de rand in de knopkleur, binnen een smalle spleet in de
+     paginakleur (11-12-2026). Niet op Vellu's eigen website. */
   .btn-primary { box-shadow: inset 0 0 0 2px ${c.bg}; }
   .btn-primary:hover { box-shadow: inset 0 0 0 2px ${c.bg}, 0 12px 32px ${accent}55; }
   .btn-primary:disabled, .btn-primary[aria-disabled="true"] { box-shadow: inset 0 0 0 2px ${c.bg}; }
@@ -3912,6 +3912,16 @@ ${appRing ? `  .vl-tile.primary { box-shadow: inset 0 0 0 2px ${c.bg}, 0 10px 22
   .profile-cat-pill.active {
     background: ${surface}; color: ${surfaceInk}; border-color: ${surfaceBorder}; font-weight: 600;
   }
+${appRing ? `
+  /* Boekingspagina (Layout appRing, 11-12-2026): dezelfde ring op de gevulde
+     knoppen en gekozen chips. Hier en niet bij de regels zelf, omdat de
+     hover-regels hierboven box-shadow zetten en de latere regel wint. */
+  .time-chip.sel, .day-chip.sel, .profile-cat-pill.active, .flow-next-slot-btn { box-shadow: inset 0 0 0 2px ${c.bg}; }
+  .profile-hero-book { box-shadow: inset 0 0 0 2px ${c.bg}, 0 10px 28px rgba(0,0,0,0.32); }
+  .profile-hero-book:hover { box-shadow: inset 0 0 0 2px ${c.bg}, 0 14px 32px rgba(0,0,0,0.36); }
+  .profile-service-book-btn, .profile-book-btn { box-shadow: inset 0 0 0 2px ${c.bg}; }
+  .profile-service-book-btn:hover, .profile-book-btn:hover, .profile-mobile-pill { box-shadow: inset 0 0 0 2px ${c.bg}, 0 4px 16px ${accent}44; }
+` : ""}
 
   /* Powered by footer */
   .profile-footer {
@@ -3980,7 +3990,8 @@ function useDashboardScrollbars() {
 function Layout({ children, accent = ACCENT, rawAccent = null, textAccent = null, maxWidth = "100%", appRing = false }) {
   // rawAccent = de onbewerkte merkkleur voor gevulde knoppen/chips (zie
   // makeCSS); zonder die prop gedragen vlakken zich als voorheen (= accent).
-  // appRing: salon-app; gevulde knoppen krijgen de Opslaan-ring (makeCSS).
+  // appRing: salon-app en boekingspagina; gevulde knoppen krijgen de
+  // Opslaan-ring (makeCSS).
   const { colors: c, theme } = useTheme();
   const css = useMemo(() => makeCSS(accent, c, rawAccent || accent, theme, textAccent || accent, appRing), [accent, c, rawAccent, theme, textAccent, appRing]);
   return (
@@ -4612,7 +4623,10 @@ function AtelierSkin() {
          wat het app-thema op :root ook zegt. */
       .atelier { color-scheme: only light; }
       .atelier .btn-primary { background: ${AT.ESPRESSO}; color: ${AT.BONE}; border: 1px solid ${AT.ESPRESSO}; border-radius: ${AT_RADIUS}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: none; }
-      .atelier .btn-primary:hover { transform: translateY(-1px); background: #4a3e2f; box-shadow: 0 14px 28px -16px ${AT.ESPRESSO}; }
+      /* Ring van de Opslaan-knop, net als in de app en op de boekingspagina
+         (11-12-2026): de espresso rand, een smalle bone spleet, dan de vulling. */
+      .atelier .btn-primary { box-shadow: inset 0 0 0 2px ${AT_COLORS.bg}; }
+      .atelier .btn-primary:hover { transform: translateY(-1px); background: #4a3e2f; box-shadow: inset 0 0 0 2px ${AT_COLORS.bg}, 0 14px 28px -16px ${AT.ESPRESSO}; }
       .atelier .btn-ghost { background: transparent; color: ${AT.ESPRESSO}; border: 1px solid ${AT.MUSHROOM}; border-radius: ${AT_RADIUS}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; }
       .atelier .btn-ghost:hover { border-color: ${AT.EARTH}; background: ${AT.PUTTY}55; }
       .atelier .input-field { background: ${AT_COLORS.inputBg}; border: 1px solid ${AT_COLORS.inputBorder}; color: ${AT.ESPRESSO}; font-family: var(--body-font, 'Jost', sans-serif); outline: none; }

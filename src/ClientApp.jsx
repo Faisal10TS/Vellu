@@ -17,6 +17,7 @@ import {
   DEFAULT_HOURS, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header,
   getPageFont, ensurePageFontLoaded, curSym, fmtPrice, variantFromPrice, Linkify, readableAccent, onAccentInk, accentTextOn, blockAppliesOn, EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate,
+  selRing,
 } from "./shared.jsx";
 
 // Zoekterm voor de kaart, "Open in Maps" en de route na het boeken
@@ -4286,7 +4287,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   const svcIconKey = (s) => serviceIconKeyOf(s, categories);
 
   if (mode === "profile") return (
-    <Layout accent={accent} rawAccent={initialSalon.accent} textAccent={accentText}>
+    <Layout accent={accent} rawAccent={initialSalon.accent} textAccent={accentText} appRing>
 
       <div className="profile-root" style={{ background: c.bg, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
 
@@ -5450,7 +5451,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   };
 
   return (
-    <Layout accent={accent} rawAccent={initialSalon.accent} textAccent={accentText}>
+    <Layout accent={accent} rawAccent={initialSalon.accent} textAccent={accentText} appRing>
 
       <div style={{
         minHeight: "100dvh", 
@@ -5601,7 +5602,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       style={{
                         padding: "8px 16px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
                         background: row1Active === id ? accent : c.inputBg,
-                        border: `1px solid ${row1Active === id ? accent : c.inputBorder}`,
+                        border: `1px solid ${row1Active === id ? accent : c.inputBorder}`, boxShadow: row1Active === id ? selRing(accent, c.bg) : "none",
                         color: row1Active === id ? c.btnOnDark : c.textSub,
                         fontSize: 12, fontWeight: 500, transition: "all 0.2s"
                       }}
@@ -5969,7 +5970,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
                                 padding: "10px 14px", borderRadius: 10, cursor: isClosed ? "not-allowed" : "pointer",
                                 background: isSel ? accent : c.bgCard,
-                                border: `1.5px solid ${isSel ? accent : isToday ? `${accent}55` : c.border}`,
+                                border: `1.5px solid ${isSel ? accent : isToday ? `${accent}55` : c.border}`, boxShadow: isSel ? selRing(accent, c.bg) : "none",
                                 opacity: isClosed ? 0.3 : isFull ? 0.5 : 1,
                                 transition: "all 0.2s", flexShrink: 0, minWidth: 52, position: "relative"
                               }}>
@@ -6076,7 +6077,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                   style={{
                                     padding: "10px 20px", borderRadius: 8, cursor: "pointer", minHeight: 40, display: "inline-flex", alignItems: "center",
                                     background: isSel ? accent : c.bgCard,
-                                    border: `1.5px solid ${isSel ? accent : c.border}`,
+                                    border: `1.5px solid ${isSel ? accent : c.border}`, boxShadow: isSel ? selRing(accent, c.bg) : "none",
                                     color: isSel ? c.btnOnDark : c.text,
                                     fontSize: 13, fontWeight: 500, fontVariantNumeric: "tabular-nums",
                                     transition: "all 0.15s",
@@ -6416,7 +6417,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                           style={{
                             padding: "7px 14px", borderRadius: 8, cursor: "pointer", flexShrink: 0,
                             background: row1Active === id ? accent : c.inputBg,
-                            border: `1px solid ${row1Active === id ? accent : c.inputBorder}`,
+                            border: `1px solid ${row1Active === id ? accent : c.inputBorder}`, boxShadow: row1Active === id ? selRing(accent, c.bg) : "none",
                             color: row1Active === id ? c.btnOnDark : c.textSub,
                             fontSize: 11, fontWeight: 500, transition: "all 0.2s"
                           }}
