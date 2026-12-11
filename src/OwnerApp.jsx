@@ -17752,8 +17752,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 const dayOfWeek = new Date(calDate + "T12:00:00").getDay();
                 const dayHours = salonData.business_hours?.[dayOfWeek] || {};
                 const dayAppts = filteredAgendaAppts.filter(a => a.date === calDate).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-                // Deelblokken van één boeking tellen als één afspraak in de kop.
-                const dayApptCount = new Set(dayAppts.map(a => a.id)).size;
                 // Blocks for this date: owner-authored day_override + staff-authored
                 // staff_blocks. Time blocks widen the timeline like appointments;
                 // full-day blocks span whatever window the timeline ends up using.
@@ -17896,7 +17894,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 // ophoudt — dus zo nodig een paar px onder haar eigen tijdstip —
                 // en houdt haar eigen onderkant, zodat het verder niets verschuift.
                 const GAP = 2, PAD_V = 4, MIN_APPT_H = 26, MIN_BLOCK_H = 22;
-                const toPx = (min) => ((min - dayStartMin) / 60) * HOUR_HEIGHT;
+                // Uurlabels staan op hun lijn (11-12-2026, rustiger): een randje
+                // boven en onder zodat het eerste en laatste label passen.
+                const TOP_PAD = 14, BOTTOM_PAD = 10;
+                const toPx = (min) => TOP_PAD + ((min - dayStartMin) / 60) * HOUR_HEIGHT;
                 const spanOf = (key) => { const info = laneMap.get(key); if (!info || info.cols <= 1) return [0, 1]; return [info.col / info.cols, (info.col + 1) / info.cols]; };
                 const geom = new Map(); // key → { top, height }
                 {
@@ -17915,7 +17916,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   }
                 }
                 // Een naar beneden geschoven laatste kaart mag niet uit het rooster vallen.
-                const timelineH = Math.max(hours.length * HOUR_HEIGHT, ...[...geom.values()].map(g => g.top + g.height + 4));
+                const timelineH = Math.max(TOP_PAD + hours.length * HOUR_HEIGHT + BOTTOM_PAD, ...[...geom.values()].map(g => g.top + g.height + 4));
                 // Tekst die doorloopt naar een volgende regel en pas een … krijgt als
                 // de toegewezen regels vol zijn. Vaste line-height, zodat het
                 // hoogtebudget van de kaarten hieronder exact klopt.
@@ -17957,37 +17958,33 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   if (closeMin - cursor >= 30) out.push([cursor, closeMin]);
                   return out;
                 })();
-                const hint = lang === "nl" ? "Tik op een afspraak" : lang === "es" ? "Toca una cita" : "Tap an appointment";
                 return (
                   <div data-day-timeline className="vl-card" style={{ marginBottom: 20, overflow: "hidden" }}>
-                    <div style={{ padding: "10px 14px", borderBottom: `1px solid ${c.border}`, background: c.inputBg, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: c.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{pad2g(startHour)}:00 – {pad2g(endHour)}:00</div>
-                      <div style={{ fontSize: 10, color: c.textMuted, letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {dayApptCount} {dayApptCount === 1 ? (lang === "nl" ? "afspraak" : lang === "es" ? "cita" : "appt") : (lang === "nl" ? "afspraken" : lang === "es" ? "citas" : "appts")} · {hint}
-                      </div>
-                    </div>
+                    {/* Rustiger (11-12-2026): geen kopbalk meer (het aantal afspraken
+                        staat in de dagkop erboven), geen grijze urenkolom, dunne
+                        lijnen zonder stippels, labels op hun lijn. */}
                     <div style={{ display: "flex", position: "relative" }}>
                       {/* Hour rail */}
-                      <div style={{ width: isMobile ? 46 : 56, flexShrink: 0, background: c.inputBg, borderRight: `1px solid ${c.border}` }}>
-                        {hours.map((h, i) => (
-                          <div key={h} style={{ height: HOUR_HEIGHT, padding: "6px 6px 0 0", fontSize: 10, color: c.textMuted, textAlign: "right", borderBottom: i < hours.length - 1 ? `1px dashed ${c.border}` : "none", fontVariantNumeric: "tabular-nums" }}>
-                            {String(h).padStart(2, "0")}:00
+                      <div aria-hidden="true" style={{ width: isMobile ? 46 : 56, flexShrink: 0, position: "relative" }}>
+                        {[...hours, endHour].map(h => (
+                          <div key={h} style={{ position: "absolute", top: toPx(h * 60), right: 8, transform: "translateY(-50%)", fontSize: 10, lineHeight: "12px", color: c.textMuted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                            {String(h % 24).padStart(2, "0")}:00
                           </div>
                         ))}
                       </div>
                       {/* Slots */}
                       <div style={{ flex: 1, position: "relative", minHeight: timelineH }}>
-                        {hours.map((h, i) => (
-                          <div key={h} style={{ position: "absolute", top: i * HOUR_HEIGHT, left: 0, right: 0, height: HOUR_HEIGHT, borderBottom: i < hours.length - 1 ? `1px dashed ${c.border}` : "none" }} />
+                        {[...hours, endHour].map(h => (
+                          <div key={h} style={{ position: "absolute", top: toPx(h * 60), left: 0, right: 0, borderTop: `1px solid ${c.text}12` }} />
                         ))}
                         {/* Now-line */}
                         {nowMinutes !== null && nowMinutes >= dayStartMin && nowMinutes <= endHour * 60 && (
-                          <div data-now-line style={{ position: "absolute", left: 0, right: 0, top: ((nowMinutes - dayStartMin) / 60) * HOUR_HEIGHT, height: 2, background: accent, zIndex: 3, pointerEvents: "none" }}>
+                          <div data-now-line style={{ position: "absolute", left: 0, right: 0, top: toPx(nowMinutes), height: 2, background: accent, zIndex: 3, pointerEvents: "none" }}>
                             <div style={{ position: "absolute", left: -4, top: -3, width: 8, height: 8, borderRadius: "50%", background: accent }} />
                             <div style={{ position: "absolute", right: 6, top: -9, fontSize: 9, fontWeight: 700, letterSpacing: "0.06em", color: onAccentInk(accent, c.btnOnDark), background: accent, padding: "2px 6px", borderRadius: 5, lineHeight: "12px", fontVariantNumeric: "tabular-nums" }}>{fmtT(nowMinutes)}</div>
                           </div>
                         )}
-                        {/* Vrije gaten: gestippeld tik-doel, achter de kaarten.
+                        {/* Vrije gaten: licht getint tik-doel, achter de kaarten.
                             Lege dag: de melding "Geen afspraken op deze dag" staat
                             als eerste regel IN het grootste vrije blok — los erover
                             in het midden viel hij samen met "10:00 – 17:00 vrij"
@@ -18003,7 +18000,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             return (
                               <div key={`gap-${s}`} data-day-gap={ts} role="button" tabIndex={0} title={`${ts} – ${te} · ${lang === "nl" ? "vrij — tik om in te plannen" : lang === "es" ? "libre — toca para reservar" : "free — tap to book"}`}
                                 onClick={() => openAddApptAt(calDate, ts)} onKeyDown={e2 => { if (e2.key === "Enter" || e2.key === " ") { e2.preventDefault(); openAddApptAt(calDate, ts); } }}
-                                style={{ position: "absolute", top, height, left: 6, right: 6, borderRadius: 6, border: `1px dashed ${accent}55`, display: "flex", flexDirection: withMsg ? "column" : "row", alignItems: "center", justifyContent: "center", gap: withMsg ? 8 : 6, cursor: "pointer", zIndex: 1, overflow: "hidden", whiteSpace: "nowrap", padding: "0 8px" }}>
+                                style={{ position: "absolute", top, height, left: 6, right: 6, borderRadius: 6, background: `${accent}0a`, display: "flex", flexDirection: withMsg ? "column" : "row", alignItems: "center", justifyContent: "center", gap: withMsg ? 8 : 6, cursor: "pointer", zIndex: 1, overflow: "hidden", whiteSpace: "nowrap", padding: "0 8px" }}>
                                 {withMsg && <div data-day-empty style={{ fontSize: 12, color: c.textMuted, whiteSpace: "normal", textAlign: "center", lineHeight: 1.4 }}>{emptyText}</div>}
                                 <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 9.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: `color-mix(in srgb, ${accent} 45%, ${c.text})` }}>
                                   <NavIcon name="plus" size={10} color="currentColor" />{height >= 22 ? `${ts} – ${te} ${vrij}` : ""}
@@ -18045,9 +18042,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           let reasonLines = 1;
                           if (layout === "full") { let spare = inner - (14 + 2 + 14 + 2 + 13); while (reasonLines < 3 && spare >= 13) { reasonLines++; spare -= 13; } }
                           const warnIcon = (
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={c.textSub} strokeWidth="2.2" strokeLinecap="round" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={c.textMuted} strokeWidth="2.2" strokeLinecap="round" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
                           );
-                          const editIcon = editable ? <span style={{ marginLeft: "auto", flexShrink: 0, display: "inline-flex" }}><NavIcon name="edit" size={10} color={c.textSub} /></span> : null;
                           return (
                             <div key={b.key} title={`${label} · ${staffLabel}${b.reason ? ` · ${b.reason}` : ""}`}
                               onClick={editable ? (e) => { e.stopPropagation(); openBlockEdit(b.row); } : undefined}
@@ -18060,9 +18056,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 // hex-alfa erachter plakken geeft een ongeldige kleur — de
                                 // browser liet het blok dus gewoon doorzichtig. c.text is wél
                                 // hex in beide thema's, dus daar mag de alfa achter.
-                                backgroundColor: `${c.text}24`,
-                                backgroundImage: `repeating-linear-gradient(45deg, transparent 0 8px, ${c.text}1f 8px 12px)`,
-                                border: `1px dashed ${c.text}66`,
+                                // 11-12-2026 rustiger: nog steeds duidelijk grijs, maar
+                                // fijne arcering en een grijze streep links (zoals de
+                                // afspraakkaarten) i.p.v. brede strepen + stippelrand.
+                                // Tijdblok dekkend (geen uurlijnen erdoor); een hele-dagblok
+                                // blijft doorzichtig, want daar moeten de vrije gaten door.
+                                backgroundColor: isTime ? c.bg : "transparent",
+                                backgroundImage: `repeating-linear-gradient(135deg, ${c.text}17 0 1px, transparent 1px 6px), linear-gradient(${c.text}14, ${c.text}14)`,
+                                borderLeft: `3px solid ${c.text}40`,
                                 // Aantikbare tijdblokken boven een hele-dagblok (dat later in
                                 // de lijst kan staan en anders de tik opvangt); zelfde laag
                                 // als afspraken, die delen de banen.
@@ -18078,17 +18079,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   {warnIcon}
                                   <span style={{ fontSize: 11, fontWeight: 700, color: c.textSub, letterSpacing: "0.02em", fontVariantNumeric: "tabular-nums", flexShrink: 0, lineHeight: "14px" }}>{label}</span>
                                   <span style={{ fontSize: 11, color: c.text, fontWeight: 500, flex: "0 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", lineHeight: "14px" }}>{staffLabel}</span>
-                                  {/* Smalle kolom: geen plek voor reden en potloodje — die zitten
-                                      in de tooltip, en klikken op de kaart opent bewerken. */}
+                                  {/* Smalle kolom: geen plek voor de reden — die zit in de
+                                      tooltip, en klikken op de kaart opent bewerken. */}
                                   {b.reason && !compact && <span style={{ fontSize: 10, color: c.textSub, fontStyle: "italic", flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", lineHeight: "13px" }}>{b.reason}</span>}
-                                  {!compact && editIcon}
                                 </div>
                               ) : (
                                 <>
                                   <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2, height: 14 }}>
                                     {warnIcon}
                                     <div style={{ fontSize: 11, fontWeight: 700, color: c.textSub, letterSpacing: "0.02em", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "14px" }}>{label}</div>
-                                    {editIcon}
                                   </div>
                                   <div style={{ fontSize: 11, color: c.text, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "14px" }}>
                                     {staffLabel}
@@ -18193,7 +18192,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{lang === "nl" ? "Geen medewerker" : lang === "es" ? "Sin estilista" : "No stylist"}</span>
                             </div>
                           ) : hasChip ? (
-                            <div style={{ fontSize: 9, height: 17, display: "inline-flex", alignItems: "center", gap: 4, padding: "0 7px", borderRadius: 6, background: `${accent}20`, color: accent, border: `1px solid ${accent}44`, fontWeight: 700, letterSpacing: "0.04em", maxWidth: "100%", minWidth: 0, lineHeight: "11px" }}>
+                            <div style={{ fontSize: 9, height: 17, display: "inline-flex", alignItems: "center", gap: 4, padding: "0 7px", borderRadius: 6, background: `${accent}1c`, color: accent, border: "1px solid transparent", fontWeight: 700, letterSpacing: "0.04em", maxWidth: "100%", minWidth: 0, lineHeight: "11px" }}>
                               <NavIcon name="user" size={8} color={accent} />
                               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{a.staff_name}</span>
                             </div>

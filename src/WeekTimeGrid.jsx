@@ -322,7 +322,11 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
   const endHour = Math.min(24, Math.max(startHour + 1, Math.ceil(hi / 60)));
   const dayStart = startHour * 60;
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
-  const toPx = (min) => ((min - dayStart) / 60) * HOUR_H;
+  // Uurlabels staan OP hun lijn (half erboven, half eronder), dus boven en
+  // onder het rooster een randje zodat het eerste en laatste label passen.
+  const TOP = 12, BOTTOM = 10;
+  const gridH = hours.length * HOUR_H;
+  const toPx = (min) => TOP + ((min - dayStart) / 60) * HOUR_H;
 
   // Per dag: banen + verticale plaatsing waarbij kaarten nooit over elkaar
   // vallen (een kort tijdvak lager dan de minimale kaarthoogte schuift de
@@ -346,7 +350,7 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
     }
     return { d, items: out };
   });
-  const bodyH = Math.max(hours.length * HOUR_H, ...laid.flatMap(x => x.items.map(i => i.top + i.height + 2)));
+  const bodyH = Math.max(TOP + gridH + BOTTOM, ...laid.flatMap(x => x.items.map(i => i.top + i.height + 2)));
 
   const laneStyle = (lane) => {
     if (!lane || lane.cols <= 1) return { left: M, right: M };
@@ -354,12 +358,20 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
     return { left: `calc(${M}px + ${lane.col} * (${colW} + ${LG}px))`, width: `calc(${colW})` };
   };
   const one = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: `${LH}px` };
-  const hatch = { backgroundColor: `${c.text}1f`, backgroundImage: `repeating-linear-gradient(45deg, transparent 0 6px, ${c.text}1a 6px 9px)` };
+  // Rustiger (11-12-2026, "as clean as possible"): dunne lijnen zonder
+  // stippels, geen grijze balken achter koppen en uren, en een blokkade is een
+  // grijs vlak met fijne arcering en een grijze streep links, net als de
+  // afspraakkaarten (geen stippelrand meer). c.text is hex in beide thema's,
+  // dus daar mag de alfa achter (c.border is rgba()).
+  const LINE = `${c.text}12`;
+  const OFF = `${c.text}08`;        // buiten werktijd / pauze / gesloten
+  // Dekkend (paginakleur eronder), zodat uurlijnen er niet doorheen lopen.
+  const blockBg = { backgroundColor: c.bg, backgroundImage: `repeating-linear-gradient(135deg, ${c.text}17 0 1px, transparent 1px 6px), linear-gradient(${c.text}14, ${c.text}14)` };
   const anyAllDay = days.some(d => d.closed || d.offNames.length > 0);
   const fs = isMobile ? 10.5 : 11;
   const cols = swipe ? `${RAIL}px repeat(7, ${DAY_W}px)` : `${RAIL}px repeat(7, minmax(0, 1fr))`;
   // Linkerkolom blijft staan bij opzij vegen: dekkende achtergrond nodig.
-  const railBg = `linear-gradient(${c.inputBg}, ${c.inputBg}), ${c.bg}`;
+  const railBg = `linear-gradient(${c.bgCard}, ${c.bgCard}), ${c.bg}`;
   const stick = swipe ? { position: "sticky", left: 0, zIndex: 6, background: railBg } : {};
   const dayKey = (ds, e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDayClick(ds); } };
 
@@ -368,18 +380,18 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
       {/* Opzij-strook: knoppen voor wie niet kan vegen (muis, smal venster) en
           meteen een teken dat er meer dagen zijn. */}
       {swipe && (
-        <div data-week-nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${c.border}`, background: c.inputBg }}>
+        <div data-week-nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 6px", borderBottom: `1px solid ${LINE}` }}>
           {[[-1, "M15 6l-6 6 6 6", L(lang, "Vorige dag", "Previous day", "Día anterior"), first <= 0],
             [1, "M9 6l6 6-6 6", L(lang, "Volgende dag", "Next day", "Día siguiente"), first >= 7 - VISIBLE]].map(([delta, d, label, off], k) => {
             const btn = (
               <button key={delta} type="button" aria-label={label} title={label} disabled={off} onClick={() => goDay(delta)}
                 data-week-nav-btn={delta < 0 ? "prev" : "next"}
-                style={{ width: 34, height: 30, borderRadius: 8, border: `1px solid ${c.border}`, background: c.bg, color: c.text, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: off ? "default" : "pointer", opacity: off ? 0.35 : 1, padding: 0, flexShrink: 0 }}>
+                style={{ width: 34, height: 30, borderRadius: 8, border: "none", background: "transparent", color: c.text, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: off ? "default" : "pointer", opacity: off ? 0.35 : 1, padding: 0, flexShrink: 0 }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
               </button>
             );
             return k === 0 ? [btn, (
-              <div key="range" aria-live="polite" style={{ fontSize: 12, fontWeight: 600, color: c.text, textAlign: "center", flex: 1, minWidth: 0, fontVariantNumeric: "tabular-nums" }}>
+              <div key="range" aria-live="polite" style={{ fontSize: 13, fontWeight: 600, color: c.text, textAlign: "center", flex: 1, minWidth: 0, fontVariantNumeric: "tabular-nums" }}>
                 {DAY_HEADERS[first]} {days[first]?.dayNum} – {DAY_HEADERS[first + VISIBLE - 1]} {days[first + VISIBLE - 1]?.dayNum}
               </div>
             )] : btn;
@@ -389,14 +401,17 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
       <div ref={scrollRef} data-week-scroll onScroll={swipe ? onStripScroll : undefined} style={swipe ? { overflowX: "auto", scrollSnapType: "x mandatory", scrollPaddingLeft: RAIL, overscrollBehaviorX: "contain" } : undefined}>
       <div style={swipe ? { width: RAIL + 7 * DAY_W + TAIL } : undefined}>
       {/* Dagkoppen: tik = die dag in de dagweergave */}
-      <div style={{ display: "grid", gridTemplateColumns: cols, background: c.inputBg, borderBottom: `1px solid ${c.border}` }}>
+      <div style={{ display: "grid", gridTemplateColumns: cols, borderBottom: `1px solid ${LINE}` }}>
         <div style={stick} />
         {days.map((d, i) => (
           <div key={d.ds} data-week-day={d.ds} role="button" tabIndex={0} onClick={() => onDayClick(d.ds)} onKeyDown={e => dayKey(d.ds, e)}
             title={L(lang, "Open deze dag", "Open this day", "Abrir este día")}
-            style={{ textAlign: "center", padding: isMobile ? "7px 0 6px" : "9px 2px 8px", cursor: "pointer", position: "relative", scrollSnapAlign: "start", borderLeft: `1px solid ${c.border}`, background: selectedDs === d.ds ? `${accent}18` : "transparent" }}>
+            style={{ textAlign: "center", padding: isMobile ? "8px 0 7px" : "10px 2px 9px", cursor: "pointer", position: "relative", scrollSnapAlign: "start" }}>
             <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: d.isToday ? accent : c.textLabel, marginBottom: 3 }}>{DAY_HEADERS[i]}</div>
-            <div style={{ fontSize: 13, fontWeight: d.isToday ? 700 : 500, height: 24, minWidth: 26, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 7, color: d.isToday ? todayInk : c.text, background: d.isToday ? accent : "transparent", padding: "0 4px" }}>{d.dayNum}</div>
+            {/* Vandaag: gevuld vakje. Een gekozen andere dag: licht getint vakje met
+                gewone tekstkleur (accent als tekst is bij lichte salonkleuren
+                onleesbaar; review 11-12). */}
+            <div style={{ fontSize: 14, fontWeight: d.isToday || selectedDs === d.ds ? 700 : 500, height: 26, minWidth: 28, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 8, color: d.isToday ? todayInk : c.text, background: d.isToday ? accent : selectedDs === d.ds ? `${accent}26` : "transparent", padding: "0 4px", fontVariantNumeric: "tabular-nums" }}>{d.dayNum}</div>
             {d.serviceBlocked && (
               <div title={L(lang, "Behandeling geblokkeerd op deze dag: tik voor details", "A treatment is blocked this day: tap for details", "Tratamiento bloqueado este día: toca para ver")} style={{ position: "absolute", top: 3, right: 3, display: "flex" }}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={c.danger} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><line x1="20" y1="4" x2="8.12" y2="15.88" /><line x1="14.47" y1="14.48" x2="20" y2="20" /><line x1="8.12" y1="8.12" x2="12" y2="12" /></svg>
@@ -408,19 +423,19 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
 
       {/* Hele-dag-regel: gesloten / vrij, los boven het rooster */}
       {anyAllDay && (
-        <div data-week-allday style={{ display: "grid", gridTemplateColumns: cols, borderBottom: `1px solid ${c.border}` }}>
+        <div data-week-allday style={{ display: "grid", gridTemplateColumns: cols, borderBottom: `1px solid ${LINE}` }}>
           <div style={{ ...stick, fontSize: 8, color: c.textMuted, textTransform: "uppercase", letterSpacing: "0.06em", display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "0 4px", textAlign: "right", lineHeight: 1.1 }}>{isMobile ? "" : L(lang, "Hele dag", "All day", "Todo el día")}</div>
           {days.map(d => (
-            <div key={d.ds} onClick={() => onDayClick(d.ds)} style={{ borderLeft: `1px solid ${c.border}`, padding: isMobile ? "3px 3px" : "4px 4px", minWidth: 0, cursor: "pointer" }}>
+            <div key={d.ds} onClick={() => onDayClick(d.ds)} style={{ padding: isMobile ? "4px 3px" : "5px 4px", minWidth: 0, cursor: "pointer" }}>
               {d.closed ? (
-                <div title={d.closedBy || ""} style={{ background: `${c.danger}18`, border: `1px solid ${c.danger}44`, borderRadius: 4, padding: "3px 4px", textAlign: "center", minWidth: 0 }}>
-                  <div style={{ fontSize: 9, fontWeight: 700, color: c.danger, letterSpacing: "0.04em", textTransform: "uppercase", ...one, lineHeight: "12px" }}>{d.closedOff ? L(lang, "Vrij", "Off", "Libre") : L(lang, "Gesloten", "Closed", "Cerrado")}</div>
-                  {d.closedBy && <div style={{ fontSize: 9, color: c.danger, opacity: 0.85, ...one, lineHeight: "12px" }}>{d.closedBy}</div>}
+                <div title={d.closedBy || ""} style={{ background: `${c.text}12`, borderRadius: 6, padding: "3px 4px", textAlign: "center", minWidth: 0 }}>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: c.textSub, letterSpacing: "0.06em", textTransform: "uppercase", ...one, lineHeight: "12px" }}>{d.closedOff ? L(lang, "Vrij", "Off", "Libre") : L(lang, "Gesloten", "Closed", "Cerrado")}</div>
+                  {d.closedBy && <div style={{ fontSize: 10, color: c.text, ...one, lineHeight: "13px" }}>{d.closedBy}</div>}
                 </div>
               ) : d.offNames.length > 0 ? (
-                <div title={d.offNames.join(", ")} style={{ background: `${c.danger}10`, border: `1px dashed ${c.danger}44`, borderRadius: 4, padding: "3px 4px", textAlign: "center", minWidth: 0 }}>
-                  <div style={{ fontSize: 9, fontWeight: 700, color: c.danger, letterSpacing: "0.04em", textTransform: "uppercase", ...one, lineHeight: "12px" }}>{L(lang, "Vrij", "Off", "Libre")}</div>
-                  <div style={{ fontSize: 9, color: c.danger, opacity: 0.85, ...one, lineHeight: "12px" }}>{d.offNames.join(", ")}</div>
+                <div title={d.offNames.join(", ")} style={{ background: `${c.text}0c`, borderRadius: 6, padding: "3px 4px", textAlign: "center", minWidth: 0 }}>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: c.textMuted, letterSpacing: "0.06em", textTransform: "uppercase", ...one, lineHeight: "12px" }}>{L(lang, "Vrij", "Off", "Libre")}</div>
+                  <div style={{ fontSize: 10, color: c.text, ...one, lineHeight: "13px" }}>{d.offNames.join(", ")}</div>
                 </div>
               ) : null}
             </div>
@@ -430,10 +445,10 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
 
       {/* Rooster */}
       <div style={{ display: "grid", gridTemplateColumns: cols, position: "relative" }}>
-        <div style={{ position: "relative", height: bodyH, background: c.inputBg, ...stick, ...(swipe ? { borderRight: `1px solid ${c.border}` } : {}) }}>
-          {hours.map((h, i) => (
-            <div key={h} style={{ position: "absolute", top: i * HOUR_H, left: 0, right: 0, height: HOUR_H, padding: isMobile ? "4px 5px 0 0" : "5px 6px 0 0", fontSize: isMobile ? 9.5 : 10, color: c.textMuted, textAlign: "right", fontVariantNumeric: "tabular-nums", boxSizing: "border-box" }}>
-              {isMobile ? shortTime(`${pad2(h)}:00`) : fmtTime(`${pad2(h)}:00`)}
+        <div style={{ position: "relative", height: bodyH, ...stick }}>
+          {[...hours, endHour].map(h => (
+            <div key={h} style={{ position: "absolute", top: toPx(h * 60), left: 0, right: 0, transform: "translateY(-50%)", padding: isMobile ? "0 6px 0 0" : "0 8px 0 0", fontSize: isMobile ? 9.5 : 10, lineHeight: "12px", color: c.textMuted, textAlign: "right", fontVariantNumeric: "tabular-nums", boxSizing: "border-box", whiteSpace: "nowrap" }}>
+              {isMobile ? shortTime(`${pad2(h % 24)}:00`) : fmtTime(`${pad2(h % 24)}:00`)}
             </div>
           ))}
         </div>
@@ -441,19 +456,18 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
           const w = d.window;
           return (
             <div key={d.ds} data-week-col={d.ds} onClick={() => onDayClick(d.ds)}
-              style={{ position: "relative", height: bodyH, borderLeft: `1px solid ${c.border}`, cursor: "pointer", minWidth: 0, overflow: "hidden", background: d.isToday ? `${accent}0a` : "transparent" }}>
+              style={{ position: "relative", height: bodyH, borderLeft: `1px solid ${LINE}`, cursor: "pointer", minWidth: 0, overflow: "hidden", background: d.isToday ? `${accent}08` : "transparent" }}>
               {/* uurlijnen */}
-              {hours.map((h, i) => i > 0 && <div key={h} style={{ position: "absolute", top: i * HOUR_H, left: 0, right: 0, borderTop: `1px dashed ${c.border}` }} />)}
-              {/* buiten werktijd: licht grijs; een gesloten dag: grijs gearceerd */}
-              {d.closed ? (
-                <div aria-hidden="true" style={{ position: "absolute", inset: 0, ...hatch, opacity: 0.8 }} />
-              ) : !w ? (
-                <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: `${c.text}0d` }} />
+              {[...hours, endHour].map(h => <div key={h} style={{ position: "absolute", top: toPx(h * 60), left: 0, right: 0, borderTop: `1px solid ${LINE}` }} />)}
+              {/* buiten werktijd, pauze en een gesloten dag: dezelfde lichte grijstint */}
+              {/* Alleen binnen het rooster (niet in de randjes boven en onder). */}
+              {d.closed || !w ? (
+                <div aria-hidden="true" style={{ position: "absolute", top: TOP, height: gridH, left: 0, right: 0, background: OFF }} />
               ) : (
                 <>
-                  {w.open > dayStart && <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: toPx(w.open), background: `${c.text}0d` }} />}
-                  {w.close < endHour * 60 && <div aria-hidden="true" style={{ position: "absolute", top: toPx(w.close), left: 0, right: 0, bottom: 0, background: `${c.text}0d` }} />}
-                  {w.pauze && w.pauze.end > dayStart && w.pauze.start < endHour * 60 && <div aria-hidden="true" data-week-break style={{ position: "absolute", top: toPx(Math.max(w.pauze.start, dayStart)), height: toPx(Math.min(w.pauze.end, endHour * 60)) - toPx(Math.max(w.pauze.start, dayStart)), left: 0, right: 0, background: `${c.text}0d` }} />}
+                  {w.open > dayStart && <div aria-hidden="true" style={{ position: "absolute", top: TOP, left: 0, right: 0, height: Math.min(gridH, toPx(w.open) - TOP), background: OFF }} />}
+                  {w.close < endHour * 60 && <div aria-hidden="true" style={{ position: "absolute", top: toPx(w.close), left: 0, right: 0, height: Math.max(0, TOP + gridH - toPx(w.close)), background: OFF }} />}
+                  {w.pauze && w.pauze.end > dayStart && w.pauze.start < endHour * 60 && <div aria-hidden="true" data-week-break style={{ position: "absolute", top: toPx(Math.max(w.pauze.start, dayStart)), height: toPx(Math.min(w.pauze.end, endHour * 60)) - toPx(Math.max(w.pauze.start, dayStart)), left: 0, right: 0, background: OFF }} />}
                 </>
               )}
               {/* nu-lijn */}
@@ -480,7 +494,7 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
                   return (
                     <div key={it.key} data-week-block title={`${fmtTime(b.timeStart)}–${fmtTime(b.timeEnd)} · ${who}${b.reason ? ` · ${b.reason}` : ""}`}
                       onClick={editable ? (e) => { e.stopPropagation(); onBlockClick(b.row); } : undefined}
-                      style={{ position: "absolute", top: it.top, height: it.height, ...lane, ...hatch, border: `1px dashed ${c.text}55`, borderRadius: 4, padding: `${PAD_V}px ${tight ? 1 : isMobile ? 4 : 5}px`, overflow: "hidden", zIndex: 1, boxSizing: "border-box", cursor: editable ? "pointer" : "inherit" }}>
+                      style={{ position: "absolute", top: it.top, height: it.height, ...lane, ...blockBg, borderLeft: `3px solid ${c.text}40`, borderRadius: 6, padding: `${PAD_V}px ${tight ? 1 : isMobile ? 4 : 5}px`, overflow: "hidden", zIndex: 1, boxSizing: "border-box", cursor: editable ? "pointer" : "inherit" }}>
                       {it.height - 2 * PAD_V >= LH - 2 && <div style={{ fontSize: isMobile ? 9.5 : 10, fontWeight: 700, color: c.textSub, fontVariantNumeric: "tabular-nums", ...txt }}>{tight ? <CompactTime hm={b.timeStart} /> : timeTxt}</div>}
                       {lines >= 2 && <div style={{ fontSize: isMobile ? 9.5 : 10, color: c.textSub, ...txt }}>{short ? who.split(/[ ,]/)[0] : who}</div>}
                       {!short && lines >= 3 && b.reason && <div style={{ fontSize: 10, color: c.textSub, fontStyle: "italic", ...one }}>{b.reason}</div>}
@@ -510,7 +524,7 @@ export default function WeekTimeGrid({ days, c, accent, lang, isMobile, nowDs, n
                     onClick={(e) => { e.stopPropagation(); onApptClick(a); }}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onApptClick(a); } }}
                     style={{ position: "absolute", top: it.top, height: it.height, ...lane, zIndex: 2, boxSizing: "border-box",
-                      background: `linear-gradient(${color}1c, ${color}1c), ${c.bg}`, borderLeft: `3px solid ${color}`, borderRadius: 4,
+                      background: `linear-gradient(${color}1a, ${color}1a), ${c.bg}`, borderLeft: `3px solid ${color}`, borderRadius: 6,
                       padding: `${PAD_V}px ${tight ? 1 : isMobile ? 4 : 5}px`, overflow: "hidden", cursor: "pointer", opacity: cancelled ? 0.55 : 1 }}>
                     {!tight && lines === 1 ? (
                       <div style={{ fontSize: fs, ...one }}>
