@@ -18839,9 +18839,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       </button>
                     )}
                   </div>
-                  {/* Mobiel: 2×2-raster met gelijke vakken — de losse pill-rij
-                      wrapte daar ongelijk (3 chips boven, 1 zwevend eronder). */}
-                  <div style={{ display: isMobile ? "grid" : "flex", gridTemplateColumns: isMobile ? "1fr 1fr" : undefined, width: isMobile ? "100%" : undefined, gap: 4, padding: 3, background: c.inputBg, borderRadius: isMobile ? 12 : 8, border: `1px solid ${c.inputBorder}`, flexWrap: isMobile ? undefined : "wrap" }}>
+                  {/* Mobiel: vakken die elke rij helemaal vullen (flex-grow), zodat
+                      er geen gaten of losse vakken overblijven. Met vijf tabs geeft dat
+                      op een telefoon in alle drie de talen 3 boven en 2 onder. Het
+                      oude 2-koloms raster zette Nog te ontvangen over de volle breedte
+                      en liet naast Alles en Verborgen een gat (Faisal 11-12-2026). */}
+                  <div style={{ display: "flex", width: isMobile ? "100%" : undefined, gap: 4, padding: 3, background: c.inputBg, borderRadius: isMobile ? 12 : 8, border: `1px solid ${c.inputBorder}`, flexWrap: "wrap" }}>
                     {[
                       ["all", lang === "nl" ? "Alles" : lang === "es" ? "Todos" : "All", visibleCompleted.length],
                       ["receivable", lang === "nl" ? "Nog te ontvangen" : lang === "es" ? "Por cobrar" : "To receive", openReceivables.length],
@@ -18859,8 +18862,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         color: invoiceFilter === key ? c.btnOnDark : c.textSub,
                         display: "inline-flex", alignItems: "center", gap: 6,
                         justifyContent: isMobile ? "space-between" : "flex-start", minWidth: 0,
-                        // Vijf tabs in een 2-koloms raster: Nog te ontvangen over de volle breedte.
-                        gridColumn: isMobile && key === "receivable" ? "1 / -1" : undefined,
+                        flex: isMobile ? "1 1 auto" : undefined,
                       }}>
                         <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
                         <span style={{ fontSize: 9, padding: "1px 6px", borderRadius: 6, background: invoiceFilter === key ? `${c.btnOnDark}22` : c.inputBorder, color: invoiceFilter === key ? c.btnOnDark : c.textMuted, fontWeight: 700, flexShrink: 0 }}>{count}</span>
