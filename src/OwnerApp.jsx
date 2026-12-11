@@ -16628,10 +16628,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 salonData={salonData} lang={lang} c={c} accent={accent} isMobile={isMobile} cur={cur}
                 dashStaff={dashStaff} dashAppts={dashAppts} todayAppts={todayAppts} renderApptCard={renderApptCard}
                 receivables={dashStaff ? receivables.filter(a => apptInvolvesStaff(a, dashStaff)) : receivables} bdayToday={bdayToday} isStarter={isStarter}
-                // Snelle acties: dezelfde als vóór december 2026 (alle zeven).
+                // Snelle acties: zoals vóór december 2026, zonder de eenmalige
+                // agenda-download (11-12-2026 weg: verwarrend naast Telefoon-agenda,
+                // die hetzelfde doet en bijblijft). De dagweergave houdt haar knop.
                 quickActions={(() => {
                   const heeftKassa = salonData.plan === "professional" && (salonData.products || []).some(p => p.active);
-                  const heeftExport = appts.length > 0;
                   const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
                   const acties = [
                     { key: "add", primary: true, icon: "plus", label: isMobile ? L("+ Afspraak", "+ Booking", "+ Cita") : t.addAppointment, onClick: openAddAppt },
@@ -16642,22 +16643,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false); setView("kassa"); } }] : []),
                     { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open je boekingspagina in een nieuw tabblad", "Open your booking page in a new tab", "Abre tu página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer") },
                     { key: "copy", icon: copied ? "check" : "link", label: copied ? t.copied : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar je boekingspagina", "Copy the link to your booking page", "Copiar el enlace a tu página de reservas"), onClick: copyLink },
-                    // Downloadt een agendabestand (.ics) met de komende bevestigde afspraken
-                    // (vanaf vandaag op de salonklok). Het label zei alleen "Export",
-                    // niet wát (11-12-2026); na het downloaden volgt een melding.
-                    ...(heeftExport ? [{ key: "export", icon: "download", label: isMobile ? L("Download afspraken", "Download bookings", "Descargar citas") : L("Download afspraken (agendabestand)", "Download bookings (calendar file)", "Descargar citas (archivo de calendario)"),
-                      title: L("Download je komende afspraken als agendabestand (.ics) voor Google, Apple of Outlook", "Download your upcoming bookings as a calendar file (.ics) for Google, Apple or Outlook", "Descarga tus próximas citas como archivo de calendario (.ics) para Google, Apple u Outlook"),
-                      onClick: () => {
-                        const vandaag = fmt(salonNow(salonData));
-                        const upcoming = appts.filter(a => a.status === "confirmed" && a.date >= vandaag);
-                        if (upcoming.length === 0) { toast.show(L("Geen komende afspraken om te downloaden", "No upcoming bookings to download", "No hay citas próximas para descargar")); return; }
-                        exportCalendar(upcoming);
-                        const n = upcoming.length;
-                        toast.show(L(`${n} komende afspra${n === 1 ? "ak" : "ken"} gedownload als agendabestand`, `${n} upcoming booking${n === 1 ? "" : "s"} downloaded as a calendar file`, `${n} cita${n === 1 ? "" : "s"} próxima${n === 1 ? "" : "s"} descargada${n === 1 ? "" : "s"} como archivo de calendario`));
-                      } }] : []),
                     // Live telefoon-agenda: springt naar de abonnements-kaart in
-                    // Instellingen → Planning. Anders dan de eenmalige export
-                    // verschijnen nieuwe afspraken daar vanzelf.
+                    // Instellingen → Planning; nieuwe afspraken verschijnen daar vanzelf.
                     { key: "phone", icon: "planning", label: isMobile ? L("Telefoon-agenda", "Phone calendar", "Calendario móvil") : L("Koppel telefoon-agenda", "Link phone calendar", "Vincular calendario del móvil"),
                       title: L("Abonneer je telefoon-agenda — nieuwe afspraken verschijnen er vanzelf", "Subscribe your phone's calendar — new appointments appear automatically", "Suscribe el calendario de tu teléfono — las citas nuevas aparecen solas"),
                       onClick: () => { setView("instellingen"); setSettingsTab("planning"); setTimeout(() => { try { document.getElementById("cal-feed-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* older browsers */ } }, 400); } },

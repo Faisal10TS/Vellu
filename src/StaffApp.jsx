@@ -11,7 +11,7 @@ import {
   TIMES, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
   DEFAULT_HOURS, T, Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header, isSaleRow, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, salonLangOf, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, markAppShell, staffShareOf,
   paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, getWhatsAppRefundMsg, partPricesOf, partLabelOf, useDashboardScrollbars,
-  salonNow, tzFor, localToUtc, fetchAllRows,
+  salonNow, tzFor, fetchAllRows,
   EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate, fmtPrice,
   formatRegion, ServiceIcon, serviceIconKeyOf,
@@ -1135,63 +1135,6 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       clientModeSavingRef.current = false;
       setClientModeSaving(false);
     }
-  };
-
-  const exportCalendar = (apptList) => {
-    // Altijd UTC-momenten (…Z), uitgerekend op de klok van de SALON
-    // (localToUtc + tzFor) en niet op die van het toestel: op een telefoon die
-    // nog op NL-tijd stond, schoof een Bonaire-afspraak 6 uur op (S1-24/S1-26).
-    const pad = (n) => String(n).padStart(2, "0");
-    const fmtUTC = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
-    // RFC 5545: backslash, ; , en regeleinden escapen, regels na 75 octets vouwen.
-    // Een dienstnaam met extra's ("BIAB + Gel, French") brak de import anders.
-    const esc = (s) => String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-    const enc = new TextEncoder();
-    const fold = (line) => { let out = "", len = 0; for (const ch of line) { const b = enc.encode(ch).length; if (len + b > 75) { out += "\r\n "; len = 1; } out += ch; len += b; } return out; };
-    const tz = tzFor(salonProfile);
-    const stamp = fmtUTC(new Date());
-    const icsStatus = (s) => s === "completed" ? "CONFIRMED" : (s === "cancelled" || s === "no_show" ? "CANCELLED" : "CONFIRMED");
-    const events = apptList.map(a => {
-      const start = localToUtc(a.date, String(a.time || "").slice(0, 5), tz);
-      if (!start) return null;
-      const end = new Date(start.getTime() + (parseInt(a.service_duration) || 60) * 60000);
-      const desc = [
-        a.client_name,
-        ...(showContact ? [a.client_email, a.client_phone].filter(Boolean) : []),
-        ...(showMoney ? [fmtAmt(cur, a.service_price)] : []),
-        `Status: ${a.status}`,
-      ].join("\n");
-      return [
-        "BEGIN:VEVENT",
-        `UID:${a._slotKey || a.id}@vellu.cc`,
-        `DTSTAMP:${stamp}`,
-        `DTSTART:${fmtUTC(start)}`,
-        `DTEND:${fmtUTC(end)}`,
-        `SUMMARY:${esc(`${a.client_name} — ${a.service_name}`)}`,
-        `DESCRIPTION:${esc(desc)}`,
-        `LOCATION:${esc(salonProfile.business_name)}`,
-        `STATUS:${icsStatus(a.status)}`,
-        "END:VEVENT"
-      ].map(fold).join("\r\n");
-    }).filter(Boolean);
-    const ics = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//Vellu//Beauty Booking//EN",
-      fold("X-WR-CALNAME:" + esc("Vellu - " + myStaff.name)),
-      ...events,
-      "END:VCALENDAR"
-    ].join("\r\n");
-    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = `vellu-${myStaff.name.toLowerCase().replace(/\s+/g, "-")}-agenda.ics`;
-    // In het document hangen (Firefox) en de URL pas later vrijgeven: direct
-    // intrekken brak de download op sommige telefoons.
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
   };
 
   // Live telefoon-agenda: de feed-URL met het eigen token van deze medewerker.
@@ -2523,19 +2466,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 <div data-dash-right style={{ display: "flex", flexDirection: "column", gap: isMobile ? 14 : 18, minWidth: 0 }}>
                   {(() => {
                     const L = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
-                    // Alleen écht komende afspraken (vanaf vandaag op de salonklok):
-                    // de lijst bevat ook 90 dagen terug, en een nooit afgeronde
-                    // afspraak van vorige maand is geen "komende" (S1-26).
-                    const vandaag = fmt(salonToday());
-                    const komend = appointments.filter(a => a.status === "confirmed" && isMineAppt(a) && a.date >= vandaag);
                     const acties = [
                       { key: "add", primary: true, icon: "plus", label: t.addAppointment, onClick: openAddAppt },
                       ...(salonProfile.slug ? [
                         { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open de boekingspagina in een nieuw tabblad", "Open the booking page in a new tab", "Abre la página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonProfile.slug}`, "_blank", "noopener,noreferrer") },
                         { key: "copy", icon: copied ? "check" : "link", label: copied ? L("Gekopieerd", "Copied", "Copiado") : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar de boekingspagina", "Copy the link to the booking page", "Copiar el enlace a la página de reservas"), onClick: copyLink },
                       ] : []),
-                      { key: "export", icon: "download", label: isMobile ? L("Download afspraken", "Download bookings", "Descargar citas") : L("Download afspraken (agendabestand)", "Download bookings (calendar file)", "Descargar citas (archivo de calendario)"), title: L("Download je komende afspraken als agendabestand (.ics)", "Download your upcoming appointments as a calendar file (.ics)", "Descarga tus próximas citas como archivo de calendario (.ics)"),
-                        onClick: () => { if (komend.length === 0) { toast.show(L("Geen komende afspraken om te downloaden", "No upcoming bookings to download", "No hay citas próximas para descargar")); return; } exportCalendar(komend); const n = komend.length; toast.show(L(`${n} komende afspra${n === 1 ? "ak" : "ken"} gedownload als agendabestand`, `${n} upcoming booking${n === 1 ? "" : "s"} downloaded as a calendar file`, `${n} cita${n === 1 ? "" : "s"} próxima${n === 1 ? "" : "s"} descargada${n === 1 ? "" : "s"} como archivo de calendario`)); } },
                       { key: "phone", icon: "planning", label: isMobile ? L("Telefoon-agenda", "Phone calendar", "Calendario móvil") : L("Koppel telefoon-agenda", "Link phone calendar", "Calendario del móvil"), title: L("Abonneer je telefoon-agenda — nieuwe afspraken verschijnen er vanzelf", "Subscribe your phone's calendar — new appointments appear automatically", "Suscribe el calendario de tu teléfono — las citas nuevas aparecen solas"),
                         onClick: () => { setView("instellingen"); setStaffSettingsTab("werktijden"); setTimeout(() => { try { document.getElementById("staff-cal-feed-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* older browsers */ } }, 400); } },
                     ];
