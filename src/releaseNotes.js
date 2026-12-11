@@ -14,6 +14,33 @@
 
 export const RELEASES = [
   {
+    // 11-12-2026: Instellingen in een nieuwe opmaak: kaarten per onderwerp met
+    // korte uitleg + "Meer uitleg", een lijst met onderdelen (computer: links,
+    // telefoon: plakbalk bovenaan) en de Opslaan-knop in de salonkleur.
+    // Alle instellingen zijn gebleven.
+    id: "2026-12-11a",
+    date: "2026-12-11",
+    title: { nl: "Nieuwe Instellingen", en: "New Settings", es: "Nuevos Ajustes" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Instellingen zijn overzichtelijker: per onderwerp een kaart met korte uitleg, en meer uitleg met één tik. Alle instellingen zijn er nog.",
+          en: "Settings are easier to scan: one card per topic with a short explanation, and more detail with one tap. Every setting is still there.",
+          es: "Los ajustes son más claros: una tarjeta por tema con una explicación breve, y más detalle con un toque. Siguen todos los ajustes.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Spring direct naar een onderdeel: op de computer via de lijst links, op de telefoon via de knoppen bovenaan, die blijven staan als je scrolt.",
+          en: "Jump straight to a section: on a computer from the list on the left, on your phone from the buttons at the top, which stay in place as you scroll.",
+          es: "Ve directo a una sección: en el ordenador desde la lista de la izquierda, en el teléfono con los botones de arriba, que se quedan fijos al desplazarte.",
+        },
+      },
+    ],
+  },
+  {
     // 10-12-2026: saloncomputer op slot: Kassa-tab Overzicht (dagcijfers,
     // verkopen, kasboek, voorraad, kadobonnen, rapporten) vraagt de pincode;
     // Verkopen blijft open, met "Kadobon afboeken" op code.

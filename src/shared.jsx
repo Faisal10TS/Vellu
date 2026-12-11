@@ -2592,7 +2592,18 @@ export function useVisualBottomLock() {
       }
       prevGap = gap;
     };
-    const onFocusOut = () => { clearTimeout(t); t = setTimeout(nudge, 250); };
+    // Alleen na een invoerveld (daar hoort het toetsenbord bij). Verliest een
+    // knop of link de focus, dan gaf het duwtje 250 ms later een scrollBy die
+    // een vloeiende scroll halverwege afbrak (Instellingen: een sectie in de
+    // lijst links had twee klikken nodig, 11-12-2026).
+    const NO_KEYBOARD = /^(button|checkbox|radio|range|color|file|submit|reset|image)$/i;
+    const onFocusOut = (e) => {
+      const el = e.target;
+      const tag = el && el.tagName;
+      const editable = el && (el.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && !NO_KEYBOARD.test(el.type || "")));
+      if (!editable) return;
+      clearTimeout(t); t = setTimeout(nudge, 250);
+    };
     if (vv) {
       vv.addEventListener("resize", onChange);
       vv.addEventListener("scroll", onChange);

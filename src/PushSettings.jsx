@@ -1,4 +1,7 @@
-// PushSettings — de kaart "Meldingen op je telefoon" in Instellingen → Planning.
+// PushSettings — de inhoud van de regel "Meldingen op je telefoon" in
+// Instellingen → Meldingen & agenda. Geen eigen kaart, titel of uitleg: de
+// SetRow eromheen (OwnerApp.jsx) toont label en hint; dit is alleen de status
+// en de knoppen. De prop SL wordt niet meer gebruikt (mag nog meegegeven worden).
 //
 // Web push via de service worker (public/sw.js) en de VAPID-sleutel uit
 // shared.jsx. Eén abonnement per apparaat/browser; de rij staat in
@@ -38,7 +41,7 @@ const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || "");
 const isStandalone = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
 const pushSupported = () => typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-export default function PushSettingsCard({ userId, t, accent, c, toast, SL }) {
+export default function PushSettingsCard({ userId, t, accent, c, toast }) {
   const [state, setState] = useState("loading"); // loading | unsupported | ios-install | denied | off | on
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(null);
@@ -156,18 +159,15 @@ export default function PushSettingsCard({ userId, t, accent, c, toast, SL }) {
     } finally { setBusy(false); }
   };
 
-  const Title = SL || (({ children }) => <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{children}</div>);
   const btn = (primary) => ({
-    padding: "9px 14px", borderRadius: 10, fontSize: 12, fontWeight: 600, cursor: busy ? "wait" : "pointer",
+    padding: "9px 14px", borderRadius: 8, fontFamily: "inherit", fontSize: 12, fontWeight: 600, cursor: busy ? "wait" : "pointer",
     border: `1px solid ${primary ? accent : c.border}`, background: primary ? accent : "transparent",
     color: primary ? "#fff" : c.text, opacity: busy ? 0.6 : 1,
   });
 
+  // Geen eigen kaart, titel of uitleg: die staan in de SetRow eromheen.
   return (
-    <div style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 20, padding: 16, marginBottom: 12 }}>
-      <Title>{t.pushTitle}</Title>
-      <div style={{ fontSize: 11, color: c.textLabel, marginBottom: 12 }}>{t.pushDesc}</div>
-
+    <div>
       {state === "loading" && <div style={{ fontSize: 12, color: c.textSub }}>{t.pushBusy}</div>}
       {state === "unsupported" && <div style={{ fontSize: 12, color: c.textSub }}>{t.pushUnsupported}</div>}
       {state === "ios-install" && (
