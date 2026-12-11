@@ -33,7 +33,7 @@ import { useSEO, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, AT, AT_COLOR
 import {
   SalonFinder, StickyStartPill, ArrowIcon,
   Reveal, KineticLine, HeroEnter, Marquee, TweenedNumber,
-  ParallaxLayer, CursorRing, ScrollProgress, glowMove,
+  ParallaxLayer, ScrollProgress, glowMove,
 } from "./LandingScreen.jsx";
 
 // Eén bron van waarheid: het palet leeft in shared.jsx (AT/AT_COLORS), zodat
@@ -142,6 +142,10 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
   const sub = "#7A6A55";
   const card = { position: "absolute", inset: 0, boxSizing: "border-box", background: "#FBF8F3", border: `1px solid ${PUTTY}`, borderRadius: 16, boxShadow: "0 34px 60px -34px rgba(69,58,43,0.55), 0 2px 5px rgba(69,58,43,0.06)", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, overflow: "hidden" };
   const label = { fontSize: 10, fontWeight: 600, letterSpacing: "0.16em", textTransform: "uppercase", color: EARTH };
+  // Opslaan-ring zoals op de echte boekingspagina en in de app (11-12-2026):
+  // gekozen chips hebben al een rand in hun vulkleur, knoppen niet.
+  const CARD_BG = "#FBF8F3";
+  const ringOn = (fill, bordered = true) => selRing(fill, CARD_BG, bordered);
   const avatar = (txt, size = 34) => <span style={{ width: size, height: size, borderRadius: "50%", background: `${EARTH}1f`, color: EARTH, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: size * 0.48, flexShrink: 0 }}>{txt}</span>;
 
   if (id === "book") {
@@ -164,9 +168,9 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           {days.map((d, i) => {
             const on = i === 1;
             return (
-              <div key={d} style={{ textAlign: "center", padding: "7px 0 6px", borderRadius: 8, background: on ? EARTH : BONE, color: on ? BONE : INK, border: `1px solid ${on ? EARTH : PUTTY}` }}>
+              <div key={d} style={{ textAlign: "center", padding: "7px 0 6px", borderRadius: 8, background: on ? EARTH : BONE, color: on ? BONE : INK, border: `1px solid ${on ? EARTH : PUTTY}`, boxShadow: on ? ringOn(EARTH) : "none" }}>
                 <div style={{ fontSize: 10, letterSpacing: "0.06em", opacity: 0.8 }}>{d}</div>
-                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 21, lineHeight: 1.05 }}>{16 + i}</div>
+                <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 25, lineHeight: 1.05 }}>{16 + i}</div>
               </div>
             );
           })}
@@ -176,11 +180,11 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           {slots.map((s) => {
             const on = s === "10:00", off = taken.has(s);
             return (
-              <div key={s} style={{ textAlign: "center", fontSize: 12, padding: "8px 0", borderRadius: 8, fontWeight: on ? 600 : 400, background: on ? INK : off ? "transparent" : BONE, color: on ? BONE : off ? "#BFB29E" : INK, border: `1px ${off ? "dashed" : "solid"} ${on ? INK : PUTTY}` }}>{s}</div>
+              <div key={s} style={{ textAlign: "center", fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 17.5, padding: "8px 0", borderRadius: 8, fontWeight: on ? 500 : 400, background: on ? INK : off ? "transparent" : BONE, color: on ? BONE : off ? "#BFB29E" : INK, border: `1px ${off ? "dashed" : "solid"} ${on ? INK : PUTTY}`, boxShadow: on ? ringOn(INK) : "none" }}>{s}</div>
             );
           })}
         </div>
-        <div style={{ position: "absolute", left: 22, right: 22, bottom: 20, height: 46, borderRadius: 8, background: EARTH, color: BONE, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>
+        <div style={{ position: "absolute", left: 22, right: 22, bottom: 20, height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>
           {L("Boek di 17 nov · 10:00", "Book Tue 17 Nov · 10:00", "Reservar mar 17 nov · 10:00")}
         </div>
       </div>
@@ -193,7 +197,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
       <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "9px 0", borderBottom: `1px solid ${PUTTY}` }}>
         <span style={{ fontSize: 13, fontWeight: 500, flex: 1 }}>{name}</span>
         {who && <span style={{ fontSize: 11, color: sub }}>{who}</span>}
-        <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, minWidth: 66, textAlign: "right" }}>{price}</span>
+        <span style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 21.5, lineHeight: 1, minWidth: 66, textAlign: "right" }}>{price}</span>
       </div>
     );
     return (
@@ -208,20 +212,20 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
         </div>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginTop: 12 }}>
           <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{L("Totaal", "Total", "Total")}</span>
-          <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 34, lineHeight: 1 }}>€70,00</span>
+          <span style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 38, lineHeight: 1 }}>€70,00</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6, fontSize: 11.5, color: EARTH }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><NavIcon name="check" size={13} color={EARTH} />{L("Commissie aan Vellu", "Commission to Vellu", "Comisión para Vellu")}</span>
-          <span style={{ fontWeight: 600 }}>€0,00</span>
+          <span style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 17, lineHeight: 1, fontWeight: 500 }}>€0,00</span>
         </div>
         <div style={{ ...label, marginTop: 16 }}>{L("Betaalwijze", "Payment method", "Forma de pago")}</div>
         <div style={{ display: "flex", gap: 7, marginTop: 9 }}>
           {methods.map((m, i) => (
-            <span key={m} style={{ flex: 1, textAlign: "center", fontSize: 11.5, padding: "9px 4px", borderRadius: 8, whiteSpace: "nowrap", background: i === 0 ? INK : BONE, color: i === 0 ? BONE : INK, border: `1px solid ${i === 0 ? INK : PUTTY}`, fontWeight: i === 0 ? 600 : 400 }}>{m}</span>
+            <span key={m} style={{ flex: 1, textAlign: "center", fontSize: 11.5, padding: "9px 4px", borderRadius: 8, whiteSpace: "nowrap", background: i === 0 ? INK : BONE, color: i === 0 ? BONE : INK, border: `1px solid ${i === 0 ? INK : PUTTY}`, boxShadow: i === 0 ? ringOn(INK) : "none", fontWeight: i === 0 ? 600 : 400 }}>{m}</span>
           ))}
         </div>
         <div style={{ position: "absolute", left: 24, right: 24, bottom: 20 }}>
-          <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00")}</div>
+          <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00")}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 11, color: sub, marginTop: 9 }}><NavIcon name="mail" size={12} color={sub} />{L("De factuur gaat per mail naar Naomi", "The invoice is emailed to Naomi", "La factura se envía a Naomi por correo")}</div>
         </div>
       </div>
@@ -394,7 +398,8 @@ function AtStepVisual({ n, lang }) {
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 9, fontSize: 11, color: EARTH, fontWeight: 600 }}>
         <NavIcon name="link" size={12} color={EARTH} /><span style={{ borderBottom: `1px solid ${EARTH}66` }}>vellu.cc/bloomstudio</span>
       </div>
-      <div style={{ marginTop: 9, height: 30, borderRadius: 8, background: EARTH, color: BONE, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>
+      {/* Ring (11-12-2026): spleet in de kleur van het putty-vak op de kaart. */}
+      <div style={{ marginTop: 9, height: 30, borderRadius: 8, background: EARTH, color: BONE, boxShadow: selRing(EARTH, "#F2ECE0", false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>
         {L("Boek een afspraak", "Book an appointment", "Reserva una cita")}
       </div>
     </div>
@@ -608,6 +613,10 @@ function AtHeroPhone({ lang, ready }) {
   // het wenkbrauw-icoon.
   const book = L("Boek", "Book", "Reservar");
   const scale = HERO_PHONE_INNER / HERO_SCREEN_W;
+  // Opslaan-ring zoals op de echte boekingspagina (11-12-2026). Dit scherm
+  // staat op 0,65x, dus lijn en spleet 1,5x zo dik, anders verdwijnen ze.
+  // Spleet = paginakleur van het scherm (#F7F4EF), net als echt.
+  const phoneRing = (fill) => `inset 0 0 0 1.5px ${fill}, inset 0 0 0 4.5px #F7F4EF`;
   const notes = [
     { cls: "n1", icon: "calendar", title: L("Nieuwe boeking", "New booking", "Nueva reserva"), sub: L("Naomi · Gel pedicure", "Naomi · Gel pedicure", "Naomi · Pedicura en gel"), meta: L("do 14:30", "Thu 14:30", "jue 14:30"), delay: 900 },
     { cls: "n2", icon: "send", title: L("Herinnering verstuurd", "Reminder sent", "Recordatorio enviado"), sub: L("Sophie · morgen 10:00", "Sophie · tomorrow 10:00", "Sophie · mañana 10:00"), meta: L("automatisch", "automatic", "automático"), delay: 1150 },
@@ -644,7 +653,9 @@ function AtHeroPhone({ lang, ready }) {
                 <span>{L("Eerstvolgend", "Next available", "Próxima disponibilidad")} <b style={{ fontWeight: 600 }}>{L("Vandaag 15:00", "Today 15:00", "Hoy 15:00")}</b></span>
               </div>
               <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-                <span style={{ padding: "13px 22px", borderRadius: 9, background: BONE, color: ESPRESSO, fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{book}</span>
+                <span style={{ display: "inline-flex", padding: 3, borderRadius: 9, border: `1.5px solid ${BONE}` }}>
+                  <span style={{ padding: "8.5px 17.5px", borderRadius: 6, background: BONE, color: ESPRESSO, fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{book}</span>
+                </span>
                 <span style={{ padding: "13px 18px", borderRadius: 9, border: `1px solid ${BONE}88`, color: BONE, fontSize: 13, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", display: "inline-flex", alignItems: "center", gap: 7 }}><NavIcon name="share" size={14} color={BONE} />{L("Delen", "Share", "Compartir")}</span>
               </div>
             </div>
@@ -655,7 +666,7 @@ function AtHeroPhone({ lang, ready }) {
               <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 14 }}>{L("Behandelingen", "Services", "Servicios")}</div>
               <div style={{ display: "flex", gap: 8, marginBottom: 14, whiteSpace: "nowrap" }}>
                 {[L("Alle behandelingen", "All treatments", "Todos"), L("Nagels", "Nails", "Uñas"), "Brows & Lashes"].map((ch, i) => (
-                  <span key={i} style={{ padding: "9px 14px", borderRadius: 9, fontSize: 13, fontWeight: i === 0 ? 600 : 500, background: i === 0 ? EARTH : "#FBF9F5", color: i === 0 ? BONE : "#4A3F33", border: i === 0 ? "none" : "1px solid #E3DCD0" }}>{ch}</span>
+                  <span key={i} style={{ padding: "9px 14px", borderRadius: 9, fontSize: 13, fontWeight: i === 0 ? 600 : 500, background: i === 0 ? EARTH : "#FBF9F5", color: i === 0 ? BONE : "#4A3F33", border: i === 0 ? "none" : "1px solid #E3DCD0", boxShadow: i === 0 ? phoneRing(EARTH) : "none" }}>{ch}</span>
                 ))}
               </div>
               {services.map((s, i) => (
@@ -667,14 +678,14 @@ function AtHeroPhone({ lang, ready }) {
                   </div>
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 19, marginBottom: 6 }}>{s.price}</div>
-                    <span style={{ display: "inline-block", padding: "7px 12px", borderRadius: 7, background: EARTH, color: BONE, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{book}</span>
+                    <span style={{ display: "inline-block", padding: "7px 12px", borderRadius: 7, background: EARTH, color: BONE, boxShadow: phoneRing(EARTH), fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{book}</span>
                   </div>
                 </div>
               ))}
             </div>
             {/* Vaste boekknop onderaan */}
             <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "14px 18px 26px", background: "linear-gradient(to top, #F7F4EF 70%, rgba(247,244,239,0))" }}>
-              <div style={{ height: 52, borderRadius: 12, background: EARTH, color: BONE, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>{book}</div>
+              <div style={{ height: 52, borderRadius: 12, background: EARTH, color: BONE, boxShadow: phoneRing(EARTH), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>{book}</div>
             </div>
           </div>
         </div>
@@ -1170,7 +1181,6 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         <div aria-hidden="true" style={{ position: "absolute", top: "38%", left: "-14%", width: "44%", height: "40%", background: `radial-gradient(ellipse at center, ${MUSHROOM}1e 0%, transparent 65%)`, pointerEvents: "none" }} />
 
         <ScrollProgress color={INK} />
-        <CursorRing />
 
         {/* Scoped stijlen: knoppen/inputs los van het app-thema + de
             bewegingsklassen die anders in LandingScreen's stylesheet wonen. */}
@@ -1190,14 +1200,6 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .vl-marquee:hover .vl-marquee-track { animation-play-state: paused; }
           @keyframes vlMarquee { to { transform: translateX(-50%); } }
           .at-outline { color: transparent; -webkit-text-stroke: 1px ${MUSHROOM}; }
-          .vl-cursor { position: fixed; top: 0; left: 0; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 1px solid ${EARTH}; border-radius: 50%; pointer-events: none; z-index: 80; transition: width 0.25s ease, height 0.25s ease, margin 0.25s ease, border-color 0.25s ease; }
-          .vl-cursor.grow { width: 46px; height: 46px; margin: -23px 0 0 -23px; border-color: ${INK}; }
-          .vl-cursor-dot { position: fixed; top: 0; left: 0; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: ${INK}; pointer-events: none; z-index: 80; }
-          /* Ring volgt de band onder de muis (CursorRing zet on-mid/on-dark):
-             mushroom → espresso, earth/espresso → bone. Altijd zichtbaar. */
-          .vl-cursor.on-mid { border-color: ${INK}; }
-          .vl-cursor.on-dark, .vl-cursor.on-dark.grow { border-color: ${BONE}; }
-          .vl-cursor-dot.on-dark { background: ${BONE}; }
           .vl-glow { position: relative; }
           .vl-glow::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), ${MUSHROOM}40, transparent 65%); opacity: 0; transition: opacity 0.3s ease; pointer-events: none; }
           .vl-glow:hover::after { opacity: 1; }
