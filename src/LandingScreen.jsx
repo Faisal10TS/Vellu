@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useSiteFonts } from "./appFonts.js";
 import { useNavigate } from "react-router-dom";
 import { supabase, readStaffInvite, claimStaffInvite, requestPasswordReset } from "./supabase.js";
 import SupportChat from "./SupportChat.jsx";
@@ -108,7 +109,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
       <div style={{
         background: c.bg,
         minHeight: "100dvh",
-        fontFamily: "'Jost',sans-serif",
+        fontFamily: "var(--body-font, 'Jost', sans-serif)",
         color: c.text,
         position: "relative",
         overflow: "clip"
@@ -125,7 +126,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             Extra top padding for iOS Dynamic Island / notch. */}
         <nav style={{ position: "sticky", top: 0, zIndex: 40, background: scrolled ? `${c.bg}ec` : "transparent", backdropFilter: scrolled ? "blur(14px)" : "none", WebkitBackdropFilter: scrolled ? "blur(14px)" : "none", borderBottom: `1px solid ${scrolled ? c.border : "transparent"}`, transition: "background 0.3s ease, border-color 0.3s ease" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "calc(12px + env(safe-area-inset-top, 0px)) clamp(16px, 4vw, 32px) 12px", maxWidth: 1100, margin: "0 auto" }}>
-            <div style={{ fontFamily: "'Jost',sans-serif", fontSize: "clamp(20px, 5vw, 26px)", fontWeight: 300, letterSpacing: "0.18em" }}>vellu</div>
+            <div style={{ fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: "clamp(20px, 5vw, 26px)", fontWeight: 300, letterSpacing: "0.18em" }}>vellu</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <button
                 className="btn-ghost"
@@ -193,7 +194,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             {/* Three beats, three lines — elke beat schuift uit zijn eigen
                 masker omhoog (KineticLine houdt ze nowrap, net als eerst, en
                 spiegelt de og-image). */}
-            <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(42px, 7.5vw, 64px)", fontWeight: 300, letterSpacing: "0.05em", lineHeight: 1.06, marginBottom: 22 }}>
+            <h1 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(42px, 7.5vw, 64px)", fontWeight: 300, letterSpacing: "0.05em", lineHeight: 1.06, marginBottom: 22 }}>
               <KineticLine ready={heroReady} delay={120}>{t.heroTitle}</KineticLine>
               <KineticLine ready={heroReady} delay={250}>{t.heroTitle2}</KineticLine>
               <KineticLine ready={heroReady} delay={380}><span style={{ color: ACCENT }}>{t.heroBrand}</span></KineticLine>
@@ -222,7 +223,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   { num: "€19", nl: "Vast per maand", en: "Fixed per month" },
                 ].map((s, i) => (
                   <div key={i} style={{ opacity: heroReady ? 1 : 0, transform: heroReady ? "none" : "translateY(10px)", transition: `opacity 0.6s ease ${820 + i * 110}ms, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${820 + i * 110}ms` }}>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 34, fontWeight: 300, color: ACCENT, lineHeight: 1 }}>{s.num}</div>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 34, fontWeight: 300, color: ACCENT, lineHeight: 1 }}>{s.num}</div>
                     <div style={{ fontSize: 10, color: c.textSub, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 4 }}>{lang === "nl" ? s.nl : s.en}</div>
                   </div>
                 ))}
@@ -249,7 +250,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               <div style={{ textAlign: "center", marginTop: 2 }}>
                 <button
                   onClick={() => navigate("/bloomstudio")}
-                  style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 12, color: ACCENT, letterSpacing: "0.04em", padding: "8px 12px", borderBottom: `1px solid ${ACCENT}44` }}
+                  style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, color: ACCENT, letterSpacing: "0.04em", padding: "8px 12px", borderBottom: `1px solid ${ACCENT}44` }}
                 >
                   {lang === "nl" ? "Bekijk een live voorbeeldpagina →" : lang === "es" ? "Ver una página de ejemplo en vivo →" : "See a live example page →"}
                 </button>
@@ -280,7 +281,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           <Reveal><div style={{ maxWidth: 700, margin: "0 auto", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 24, padding: "32px clamp(20px, 4vw, 36px)" }}>
             <div style={{ textAlign: "center", marginBottom: 24 }}>
               <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.28em", textTransform: "uppercase", color: ACCENT, marginBottom: 10 }}>{eyebrow.calc}</div>
-              <h2 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(24px, 4vw, 32px)", fontWeight: 300, marginBottom: 6 }}>{t.calcTitle}</h2>
+              <h2 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(24px, 4vw, 32px)", fontWeight: 300, marginBottom: 6 }}>{t.calcTitle}</h2>
               <div style={{ fontSize: 12, color: c.textLabel, lineHeight: 1.55, maxWidth: 460, margin: "0 auto" }}>{t.calcSub}</div>
             </div>
             <SavingsCalculator lang={lang} t={t} c={c} />
@@ -299,9 +300,9 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               ].map((item, i) => (
                 <Reveal key={i} delay={i * 110}>
                   <div className="vl-glow" onMouseMove={glowMove} style={{ background: c.bgCard, border: "1px solid " + c.border, borderRadius: 24, padding: "32px 28px", position: "relative", overflow: "hidden", height: "100%", boxSizing: "border-box" }}>
-                    <div style={{ position: "absolute", top: 16, right: 20, fontFamily: "'Cormorant Garamond',serif", fontSize: 48, fontWeight: 300, color: `${ACCENT}12` }}>{item.num}</div>
+                    <div style={{ position: "absolute", top: 16, right: 20, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 48, fontWeight: 300, color: `${ACCENT}12` }}>{item.num}</div>
                     <div style={{ marginBottom: 16 }}><NavIcon name={item.icon} size={28} color={ACCENT} /></div>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 400, marginBottom: 10 }}>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 400, marginBottom: 10 }}>
                       {item.title}
                     </div>
                     <div style={{ fontSize: 13, color: c.textLabel, lineHeight: 1.7 }}>
@@ -346,7 +347,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               {/* Anchor 2 — 0% commission, oversized numeral */}
               <Reveal delay={90}>
               <div className="bento-card vl-glow" onMouseMove={glowMove} style={{ padding: "24px 22px", background: `linear-gradient(160deg, ${ACCENT}14, transparent 70%)`, border: `1px solid ${ACCENT}33`, borderRadius: 20, display: "flex", flexDirection: "column", justifyContent: "center", height: "100%", boxSizing: "border-box" }}>
-                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 64, fontWeight: 300, color: ACCENT, lineHeight: 1 }}>0%</div>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 64, fontWeight: 300, color: ACCENT, lineHeight: 1 }}>0%</div>
                 <div style={{ fontSize: 15, fontWeight: 600, marginTop: 8, marginBottom: 4 }}>{lang === "nl" ? "Commissie" : lang === "es" ? "Comisión" : "Commission"}</div>
                 <div style={{ fontSize: 12, color: c.textLabel, lineHeight: 1.6 }}>{lang === "nl" ? "Vast maandtarief. Elke cent van elke boeking blijft van jou." : lang === "es" ? "Tarifa mensual fija. Cada centavo de cada reserva es tuyo." : "Flat monthly fee. Every cent of every booking stays yours."}</div>
               </div>
@@ -416,7 +417,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                         fontWeight: 600,
                         letterSpacing: "0.04em",
                         cursor: "pointer",
-                        fontFamily: "'Jost',sans-serif",
+                        fontFamily: "var(--body-font, 'Jost', sans-serif)",
                         transition: "all 0.2s",
                         display: "flex",
                         alignItems: "center",
@@ -465,7 +466,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   )}
                   <div style={{ textAlign: "center", marginBottom: 24 }}>
                     <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>{plan.name}</div>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 48, fontWeight: 300, color: ACCENT }}>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 48, fontWeight: 300, color: ACCENT }}>
                       €<TweenedNumber value={displayPrice} format={(n) => Math.round(n)} /><span style={{ fontSize: 16, color: c.textMuted }}>{displaySuffix}</span>
                     </div>
                     {billingCycle === "yearly" && (
@@ -539,7 +540,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         {/* ─── QUESTIONS / CONTACT ─── */}
         <div style={{ padding: "10px 24px 20px", position: "relative", zIndex: 10 }}>
           <Reveal><div style={{ maxWidth: 640, margin: "0 auto", background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 24, padding: "36px 32px", textAlign: "center" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(24px, 4.5vw, 32px)", fontWeight: 300, marginBottom: 10 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(24px, 4.5vw, 32px)", fontWeight: 300, marginBottom: 10 }}>
               {lang === "nl" ? "Nog vragen?" : lang === "es" ? "¿Aún tienes preguntas?" : "Still have questions?"}
             </div>
             <p style={{ fontSize: 14, color: c.textLabel, lineHeight: 1.6, marginBottom: 24, maxWidth: 460, marginLeft: "auto", marginRight: "auto" }}>
@@ -561,7 +562,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         {/* ─── FINAL CTA ─── */}
         <div style={{ padding: "20px 24px 80px", textAlign: "center", position: "relative", zIndex: 10 }}>
           <Reveal><div className="vl-breathe" style={{ maxWidth: 600, margin: "0 auto", background: `linear-gradient(160deg, ${ACCENT}10, transparent 60%), ${c.bgCard}`, border: `1px solid ${ACCENT}33`, borderRadius: 28, padding: "52px 32px" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(26px, 5vw, 36px)", fontWeight: 300, marginBottom: 12 }}>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(26px, 5vw, 36px)", fontWeight: 300, marginBottom: 12 }}>
               {t.ctaTitle}
             </div>
             <p style={{ fontSize: 14, color: c.textLabel, marginBottom: 28, lineHeight: 1.6 }}>
@@ -786,7 +787,7 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
             </div>
           </Reveal>
           <Reveal delay={60}>
-            <h2 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(24px, 4.5vw, 34px)", fontWeight: 300, marginBottom: 6 }}>{t.findSalonTitle}</h2>
+            <h2 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(24px, 4.5vw, 34px)", fontWeight: 300, marginBottom: 6 }}>{t.findSalonTitle}</h2>
           </Reveal>
           <Reveal delay={130}>
             <div style={{ fontSize: 12, color: c.textLabel, maxWidth: 420, margin: "0 auto", lineHeight: 1.55 }}>{t.findSalonSub}</div>
@@ -872,9 +873,9 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
                     <div style={{ display: "flex", alignItems: "flex-end", marginTop: -17 }}>
                       {s.logo_url
                         ? <img src={s.logo_url} alt={lang === "nl" ? `Logo van ${s.business_name}` : lang === "es" ? `Logo de ${s.business_name}` : `${s.business_name} logo`} loading="lazy" decoding="async" style={{ width: 40, height: 40, borderRadius: 13, objectFit: "cover", border: `2.5px solid ${c.bgCard}`, background: c.bgCard, flexShrink: 0 }} />
-                        : <div style={{ width: 40, height: 40, borderRadius: 13, background: `linear-gradient(135deg, ${acc}, ${acc}88)`, border: `2.5px solid ${c.bgCard}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Cormorant Garamond',serif", fontSize: 16, color: "#1a1713", flexShrink: 0 }}>{(s.business_name || "?").trim().slice(0, 1).toUpperCase()}</div>}
+                        : <div style={{ width: 40, height: 40, borderRadius: 13, background: `linear-gradient(135deg, ${acc}, ${acc}88)`, border: `2.5px solid ${c.bgCard}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: "#1a1713", flexShrink: 0 }}>{(s.business_name || "?").trim().slice(0, 1).toUpperCase()}</div>}
                     </div>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, marginTop: 8, color: c.text, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.business_name}</div>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, marginTop: 8, color: c.text, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.business_name}</div>
                     <div style={{ fontSize: 10, color: c.textMuted, marginTop: 3, letterSpacing: "0.03em" }}>{[cityOf(s), s.country_code].filter(Boolean).join(" · ")}</div>
                     {/* What this business does — its own first categories,
                         in the visitor's language, truncated to one line. */}
@@ -894,7 +895,7 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
             <button className="salon-card" data-salon-cta onClick={() => navigate("/owner?signup=1")} aria-label={t.findSalonCta}
               style={{ border: `1.5px dashed ${accent}66`, background: `${accent}08`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: 168, padding: "18px 14px", textAlign: "center" }}>
               <div style={{ width: 36, height: 36, borderRadius: "50%", border: `1.5px dashed ${accent}88`, display: "flex", alignItems: "center", justifyContent: "center", color: accent, fontSize: 18, marginBottom: 10 }}>+</div>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, color: c.text }}>{t.findSalonCta}</div>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: c.text }}>{t.findSalonCta}</div>
               <div style={{ fontSize: 10, color: c.textLabel, marginTop: 4, lineHeight: 1.5 }}>{t.findSalonCtaSub}</div>
               <div style={{ marginTop: 10, padding: "6px 14px", borderRadius: smallRadius, background: accent, color: "#fff", fontSize: 10, fontWeight: 600 }}>{t.startFree}</div>
             </button>
@@ -959,7 +960,7 @@ function StickyStartPill({ onClick, label, bg = ACCENT, fg = "#fff", radius = 10
         // vette zinsletter.
         padding: "15px 24px", borderRadius: radius, border: "none",
         background: bg, color: fg,
-        fontFamily: "'Jost',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase",
+        fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase",
         boxShadow: "0 16px 30px -14px rgba(40,30,20,0.55)",
         cursor: "pointer",
         opacity: visible ? 1 : 0,
@@ -1112,7 +1113,7 @@ function Marquee({ items, c, accent = ACCENT }) {
   const list = (key, ref) => (
     <div key={key} ref={ref} style={{ display: "flex", flexShrink: 0 }}>
       {items.map((w, i) => (
-        <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 26, padding: "0 13px", fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(20px, 3vw, 28px)", fontWeight: 300, letterSpacing: "0.06em", color: c.textSub, whiteSpace: "nowrap" }}>
+        <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 26, padding: "0 13px", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(20px, 3vw, 28px)", fontWeight: 300, letterSpacing: "0.06em", color: c.textSub, whiteSpace: "nowrap" }}>
           {w}
           <span aria-hidden="true" style={{ fontSize: 11, color: accent, opacity: 0.75 }}>✦</span>
         </span>
@@ -1146,7 +1147,7 @@ function SectionHead({ eyebrow, title, sub, c }) {
         </Reveal>
       )}
       <Reveal delay={70}>
-        <h2 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(28px, 5vw, 40px)", fontWeight: 300, marginBottom: 12, lineHeight: 1.15 }}>{title}</h2>
+        <h2 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(28px, 5vw, 40px)", fontWeight: 300, marginBottom: 12, lineHeight: 1.15 }}>{title}</h2>
       </Reveal>
       <Reveal delay={190} from="scaleX(0)" duration={0.8}>
         <div style={{ width: 56, height: 1, background: `linear-gradient(90deg, transparent, ${ACCENT}, transparent)`, margin: "0 auto", transformOrigin: "center" }} />
@@ -1479,7 +1480,7 @@ function SavingsCalculator({ lang, t, c, accent = ACCENT, atelier = false }) {
   if (atelier) {
     const tile = { background: AT.BONE, border: `1px solid ${AT.PUTTY}`, borderRadius: 14, padding: "18px 18px 16px" };
     const lbl = { fontSize: 10, fontWeight: 600, letterSpacing: "0.16em", textTransform: "uppercase", color: AT.EARTH };
-    const big = { fontFamily: "'Cormorant Garamond',serif", fontSize: 34, fontWeight: 300, color: AT.ESPRESSO, lineHeight: 1 };
+    const big = { fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 34, fontWeight: 300, color: AT.ESPRESSO, lineHeight: 1 };
     return (
       <div data-calc-atelier>
         <style>{thumbCss}</style>
@@ -1506,7 +1507,7 @@ function SavingsCalculator({ lang, t, c, accent = ACCENT, atelier = false }) {
             </div>
             <div data-calc-savings style={{ background: AT.ESPRESSO, color: AT.BONE, borderRadius: 14, padding: "20px 20px 22px", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: "center" }}>
               <div style={{ ...lbl, color: AT.MUSHROOM, marginBottom: 8 }}>{t.calcSavingsYear}</div>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 48, fontWeight: 300, color: AT.PUTTY, lineHeight: 1.05 }}>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 48, fontWeight: 300, color: AT.PUTTY, lineHeight: 1.05 }}>
                 <TweenedNumber value={savingsYear} format={fmt} />
               </div>
             </div>
@@ -1540,7 +1541,7 @@ function SavingsCalculator({ lang, t, c, accent = ACCENT, atelier = false }) {
       </div>
       <div style={{ textAlign: "center", padding: "18px 18px", background: `${accent}10`, border: `1px solid ${accent}33`, borderRadius: 14 }}>
         <div style={{ fontSize: 11, color: c.textLabel, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 4 }}>{t.calcSavingsYear}</div>
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 42, fontWeight: 300, color: accent, lineHeight: 1.1 }}>
+        <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 42, fontWeight: 300, color: accent, lineHeight: 1.1 }}>
           <TweenedNumber value={savingsYear} format={fmt} />
         </div>
       </div>
@@ -1553,7 +1554,7 @@ function Row({ label, value, c, negative }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 12 }}>
       <span style={{ color: c.textSub }}>{label}</span>
-      <span style={{ color: negative ? c.textSub : c.text, fontWeight: 600, fontFamily: "'Cormorant Garamond',serif", fontSize: 16 }}>{value}</span>
+      <span style={{ color: negative ? c.textSub : c.text, fontWeight: 600, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16 }}>{value}</span>
     </div>
   );
 }
@@ -1572,6 +1573,7 @@ const signupSlugOf = (s) => String(s || "")
   .replace(/^-+|-+$/g, "");
 
 function OwnerAuth({ onLogin, onBack, lang, setLang }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   // Vaste Atelier-huid (27-08): de login hoort bij de bone-merkwereld van de
   // landing, niet bij het licht/donker-thema van de app erachter.
   const c = AT_COLORS;
@@ -1902,7 +1904,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
         alignItems: "center",
         justifyContent: "center",
         padding: "40px 24px",
-        fontFamily: "'Jost',sans-serif",
+        fontFamily: "var(--body-font, 'Jost', sans-serif)",
         color: c.text,
         position: "relative"
       }}>
@@ -1928,7 +1930,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
             draagt de vaste Atelier-huid. */}
         <div style={{ position: "absolute", top: "calc(32px + env(safe-area-inset-top, 0px))", right: 32, display: "flex", gap: 2, border: `1px solid ${AT.PUTTY}`, borderRadius: AT_RADIUS, padding: 3, background: c.bgCard }}>
           {["nl", "en", "es"].map(l => (
-            <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: AT_RADIUS - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "'Jost',sans-serif", background: lang === l ? AT.ESPRESSO : "transparent", color: lang === l ? AT.BONE : AT.EARTH }}>
+            <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: AT_RADIUS - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? AT.ESPRESSO : "transparent", color: lang === l ? AT.BONE : AT.EARTH }}>
               {l}
             </button>
           ))}
@@ -1943,7 +1945,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                 stond hier "Eigenaar Login – Inloggen als ondernemer": wie net op
                 de proefknop tikte dacht dat ze verkeerd zat (kopersblik 12-11).
                 Een uitgenodigd teamlid houdt de gewone kop. */}
-            <div data-auth-title style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300 }}>
+            <div data-auth-title style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300 }}>
               {mode === "signup" && !staffInvite
                 ? (lang === "nl" ? "Start je gratis proefperiode" : lang === "es" ? "Empieza tu prueba gratis" : "Start your free trial")
                 : t.ownerLogin}
@@ -1965,7 +1967,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
               {[["signin", t.signIn], ["signup", t.signUp]].map(([m, label]) => (
                 <button key={m} type="button" onClick={() => switchMode(m)} style={{
                   flex: 1, padding: "12px", border: "none", background: "transparent",
-                  fontFamily: "'Jost',sans-serif", fontSize: 12, fontWeight: 600, cursor: "pointer",
+                  fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 600, cursor: "pointer",
                   letterSpacing: "0.1em", textTransform: "uppercase",
                   color: mode === m ? AT.EARTH : c.textMuted,
                   borderBottom: `2px solid ${mode === m ? AT.EARTH : "transparent"}`,
@@ -2104,7 +2106,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                   </div>
                 </div>
                 <div style={{ position: "relative" }}>
-                  <div style={{ position: "absolute", left: 17, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: c.textLabel, fontFamily: "'Jost',sans-serif", pointerEvents: "none" }}>vellu.cc/</div>
+                  <div style={{ position: "absolute", left: 17, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: c.textLabel, fontFamily: "var(--body-font, 'Jost', sans-serif)", pointerEvents: "none" }}>vellu.cc/</div>
                   <input className="input-field" placeholder={lang === "nl" ? "jouw-salon-naam" : lang === "es" ? "nombre-de-tu-salon" : "your-salon-name"} value={form.slug} onChange={e => setForm(f => ({...f, slug: e.target.value.toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9-]/g,"")}))} onBlur={() => setForm(f => ({...f, slug: signupSlugOf(f.slug)}))} style={{ paddingLeft: 85 }} />
                 </div>
                 {/* Account type */}
@@ -2124,7 +2126,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                         <button type="button" aria-label={label + " info"}
                           onClick={(e) => { e.stopPropagation(); if (window.matchMedia("(hover: none)").matches) alert(info); }}
                           title={info}
-                          style={{ position: "absolute", top: 6, right: 6, width: 18, height: 18, borderRadius: "50%", border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textLabel, fontSize: 10, fontFamily: "'Cormorant Garamond',serif", fontStyle: "italic", fontWeight: 700, lineHeight: 1, cursor: "help", display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+                          style={{ position: "absolute", top: 6, right: 6, width: 18, height: 18, borderRadius: "50%", border: `1px solid ${c.inputBorder}`, background: "transparent", color: c.textLabel, fontSize: 10, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontStyle: "italic", fontWeight: 700, lineHeight: 1, cursor: "help", display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
                           i
                         </button>
                         <div style={{ marginBottom: 4 }}><NavIcon name={icon} size={20} color={form.accountType === type ? AT.EARTH : c.textSub} /></div>
@@ -2223,7 +2225,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
             )}
             {mode === "signin" && (
               <button type="button" data-forgot-password disabled={resetBusy || currentCooldown > 0}
-                style={{ display: "block", width: "100%", marginTop: 12, background: "none", border: "none", color: c.textMuted, fontSize: 11, cursor: resetBusy || currentCooldown > 0 ? "default" : "pointer", fontFamily: "'Jost',sans-serif" }}
+                style={{ display: "block", width: "100%", marginTop: 12, background: "none", border: "none", color: c.textMuted, fontSize: 11, cursor: resetBusy || currentCooldown > 0 ? "default" : "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}
                 onClick={handleReset}>
                 {resetBusy ? "..." : currentCooldown > 0 ? t.resetCooldown.replace("{s}", currentCooldown) : t.forgotPassword}
               </button>

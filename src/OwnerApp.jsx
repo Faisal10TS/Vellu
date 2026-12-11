@@ -3042,7 +3042,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
               </div>
             )}
           </div>
-          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {autoStarting ? L("Welkom bij Vellu!", "Welcome to Vellu!", "¡Bienvenido a Vellu!") : L("Een momentje", "One moment", "Un momento")}
           </div>
           {autoStarting && (
@@ -3078,7 +3078,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
         <AtelierSkin />
         <div className="atelier" style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, textAlign: "center" }}>
           {postCheckout !== "checking" && <div style={{ marginBottom: 24 }}><NavIcon name="check" size={48} color={c.success} /></div>}
-          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {title}
           </div>
           <div style={{ fontSize: 14, color: c.textSub, maxWidth: 420 }}>
@@ -3152,7 +3152,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
         <div style={{ maxWidth: 720, width: "100%", position: "relative", zIndex: 10, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }} className="fade-up">
           <div style={{ textAlign: "center", marginBottom: 28 }}>
             <div style={{ marginBottom: 16 }}><NavIcon name="crown" size={36} color={accent} /></div>
-            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{t.choosePlan}</div>
+            <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{t.choosePlan}</div>
             <div style={{ fontSize: 13, color: c.textLabel }}>
               {canTrial
                 ? (trialDays > 14
@@ -3219,8 +3219,8 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
                   <div style={{ textAlign: "center", marginBottom: 20 }}>
                     <div style={{ fontSize: 14, fontWeight: 600, letterSpacing: "0.06em", marginBottom: 4 }}>{plan.name}</div>
                     <div style={{ fontSize: 12, color: c.textLabel, marginBottom: 12, minHeight: 16 }}>{plan.desc}</div>
-                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 48, fontWeight: 300, color: accent, lineHeight: 1 }}>
-                      {p.display}<span style={{ fontSize: 16, color: c.textLabel }}>{p.suffix}</span>
+                    <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 48, fontWeight: 300, color: accent, lineHeight: 1 }}>
+                      {p.display}<span style={{ fontSize: 16, color: c.textLabel, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>{p.suffix}</span>
                     </div>
                     {p.sub && (
                       <div style={{ fontSize: 11, color: c.textMuted, marginTop: 6 }}>{p.sub}</div>

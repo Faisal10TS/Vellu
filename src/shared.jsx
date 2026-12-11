@@ -4611,11 +4611,11 @@ function AtelierSkin() {
       /* Vaste lichte huid: native onderdelen (vinkje, scrollbalk) ook licht,
          wat het app-thema op :root ook zegt. */
       .atelier { color-scheme: only light; }
-      .atelier .btn-primary { background: ${AT.ESPRESSO}; color: ${AT.BONE}; border: 1px solid ${AT.ESPRESSO}; border-radius: ${AT_RADIUS}px; font-family: 'Jost', sans-serif; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: none; }
+      .atelier .btn-primary { background: ${AT.ESPRESSO}; color: ${AT.BONE}; border: 1px solid ${AT.ESPRESSO}; border-radius: ${AT_RADIUS}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: none; }
       .atelier .btn-primary:hover { transform: translateY(-1px); background: #4a3e2f; box-shadow: 0 14px 28px -16px ${AT.ESPRESSO}; }
-      .atelier .btn-ghost { background: transparent; color: ${AT.ESPRESSO}; border: 1px solid ${AT.MUSHROOM}; border-radius: ${AT_RADIUS}px; font-family: 'Jost', sans-serif; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; }
+      .atelier .btn-ghost { background: transparent; color: ${AT.ESPRESSO}; border: 1px solid ${AT.MUSHROOM}; border-radius: ${AT_RADIUS}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; }
       .atelier .btn-ghost:hover { border-color: ${AT.EARTH}; background: ${AT.PUTTY}55; }
-      .atelier .input-field { background: ${AT_COLORS.inputBg}; border: 1px solid ${AT_COLORS.inputBorder}; color: ${AT.ESPRESSO}; font-family: 'Jost', sans-serif; outline: none; }
+      .atelier .input-field { background: ${AT_COLORS.inputBg}; border: 1px solid ${AT_COLORS.inputBorder}; color: ${AT.ESPRESSO}; font-family: var(--body-font, 'Jost', sans-serif); outline: none; }
       .atelier .input-field::placeholder { color: ${AT.EARTH}; }
       .atelier .input-field:focus { border-color: ${AT.EARTH}; }
       .atelier select, .atelier option { color: ${AT.ESPRESSO}; }

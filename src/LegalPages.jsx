@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { useSEO, T, Layout, NavIcon, LangToggle, AT, AT_COLORS, AtelierSkin } from "./shared.jsx";
+import { useSiteFonts } from "./appFonts.js";
 
 // Pijltje als inline SVG (currentColor): letterlijke pijlen in de tekst
 // breken de huisregel "geen glyphs in de site".
@@ -32,15 +33,18 @@ function EsNote({ c }) {
 // taalkeuze bovenin. Geen licht/donker-schakelaar meer — de website heeft één
 // huid. De pagina's lezen hun kleuren uit AT_COLORS, dus `c` blijft werken.
 function LegalShell({ lang, setLang, maxWidth = 600, children }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   const navigate = useNavigate();
   const t = T[lang];
   return (
     <Layout accent={AT.EARTH}>
       <AtelierSkin />
-      <div className="atelier" data-legal-shell style={{ background: AT_COLORS.bg, minHeight: "100dvh", fontFamily: "'Jost',sans-serif", color: AT_COLORS.text, padding: "0 24px 64px" }}>
-        <div style={{ maxWidth, margin: "0 auto" }}>
+      <div className="atelier" data-legal-shell style={{ background: AT_COLORS.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: AT_COLORS.text, padding: "0 24px 64px" }}>
+        {/* break-word: een URL of lang woord (googleapis.com/..., autoriteit-
+            persoonsgegevens.nl) breekt af in plaats van buiten beeld te lopen. */}
+        <div style={{ maxWidth, margin: "0 auto", overflowWrap: "break-word" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "22px 0 36px", flexWrap: "wrap" }}>
-            <a href="/" aria-label="vellu" style={{ fontFamily: "'Jost',sans-serif", fontSize: 22, fontWeight: 400, letterSpacing: "0.28em", color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
+            <a href="/" aria-label="vellu" style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <button className="btn-ghost" style={{ fontSize: 11, padding: "9px 14px", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => { if (window.history.length > 1) navigate(-1); else navigate("/"); }}><Arrow dir="left" size={11} /> {t.back}</button>
               <LangToggle lang={lang} setLang={setLang} />
@@ -104,7 +108,7 @@ function PrivacyPage({ lang, setLang }) {
 
   return (
     <LegalShell lang={lang} setLang={setLang} maxWidth={600}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
           <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 32 }}>{content.updated}</div>
           {lang === "es" && <EsNote c={c} />}
           {content.sections.map(([title, body], i) => (
@@ -169,7 +173,7 @@ function TermsPage({ lang, setLang }) {
 
   return (
     <LegalShell lang={lang} setLang={setLang} maxWidth={600}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
           <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 32 }}>{content.updated}</div>
           {lang === "es" && <EsNote c={c} />}
           {content.sections.map(([title, body], i) => (
@@ -269,7 +273,7 @@ function ContactPage({ lang, setLang }) {
   };
   return (
     <LegalShell lang={lang} setLang={setLang} maxWidth={600}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
           <div style={{ fontSize: 13, color: c.textSub, marginBottom: 40 }}>{content.subtitle}</div>
           <div style={{ fontSize: 14, color: c.textSub, lineHeight: 1.8, marginBottom: 32, padding: "20px", background: `${AT.PUTTY}66`, border: `1px solid ${AT.PUTTY}`, borderRadius: 12 }}>{content.mission}</div>
           <div style={{ marginBottom: 32 }}><div style={{ fontSize: 16, fontWeight: 600, marginBottom: 10 }}>{content.why}</div><div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.7 }}>{content.whyText}</div></div>
@@ -284,7 +288,7 @@ function ContactPage({ lang, setLang }) {
             </div>
           </div>
           <div style={{ textAlign: "center", padding: "28px 20px", background: `${AT.PUTTY}66`, border: `1px solid ${AT.PUTTY}`, borderRadius: 12, marginBottom: 32 }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{content.cta}</div>
+            <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{content.cta}</div>
             <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16 }}>{content.ctaText}</div>
             {/* Naar het registratie-tabblad, niet naar Inloggen (L3-03). */}
             <button className="btn-primary" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }} onClick={() => navigate("/owner?signup=1")}>{content.ctaBtn} <Arrow size={12} /></button>
@@ -302,8 +306,8 @@ function ContactPage({ lang, setLang }) {
                 [content.imprintAuthority, content.imprintAuthorityValue],
               ].map(([k, v]) => (
                 <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: `1px solid ${c.border}`, paddingBottom: 4, marginBottom: 4 }}>
-                  <span style={{ color: c.textLabel, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em" }}>{k}</span>
-                  <span style={{ textAlign: "right" }}>{v}</span>
+                  <span style={{ color: c.textLabel, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", flexShrink: 0 }}>{k}</span>
+                  <span style={{ textAlign: "right", minWidth: 0 }}>{v}</span>
                 </div>
               ))}
             </div>
@@ -373,7 +377,7 @@ function DpaPage({ lang, setLang }) {
   };
   return (
     <LegalShell lang={lang} setLang={setLang} maxWidth={600}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{content.title}</div>
           <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 20 }}>{content.updated}</div>
           {lang === "es" && <EsNote c={c} />}
           <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.7, marginBottom: 32, padding: "16px 20px", background: `${AT.PUTTY}66`, border: `1px solid ${AT.PUTTY}`, borderRadius: 12 }}>{content.intro}</div>
@@ -482,7 +486,7 @@ function GoogleIntegrationPage({ lang, setLang }) {
   return (
     <LegalShell lang={lang} setLang={setLang} maxWidth={680}>
 
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300, marginBottom: 6 }}>{content.title}</div>
+          <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 6 }}>{content.title}</div>
           <div style={{ fontSize: 13, color: c.textSub, marginBottom: 4, lineHeight: 1.5 }}>{content.subtitle}</div>
           <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 28 }}>{content.updated}</div>
           {lang === "es" && <EsNote c={c} />}

@@ -97,19 +97,29 @@
            de lichte boekingspagina). Overal het Vellu-woordmerk erboven. -->
     <script>
       (function () {
-        var mode = "dark", salon = "", appFonts = false;
+        var mode = "dark", salon = "", velluFonts = false, oldFonts = true;
         try {
           var parts = location.pathname.split("/");
           var seg = parts[1] || "";
           // Alleen vellu.cc/<slug>(/): dieper (/<slug>/x, /cancel/<token>) is
           // geen boekingspagina, dus geen salonthema.
           var single = parts.length === 2 || (parts.length === 3 && parts[2] === "");
+          var atelierPage = seg === "" || /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/.test(seg);
+          var appPage = /^(owner|staff|admin)$/.test(seg);
+          // Eerst (alleen uit het pad, dus ook als localStorage geblokkeerd is):
+          // Vellu's eigen pagina's en de app gebruiken DM Sans en Oswald
+          // (fonts.css, appFonts.js; website sinds 11-12-2026). Alvast laden,
+          // anders springt de tekst bij het eerste beeld van reserveletter
+          // naar DM Sans.
+          velluFonts = atelierPage || (appPage && seg !== "admin");
+          // Jost + Cormorant: boekingspagina's, de homepage (telefoon met
+          // boekingspagina), de app en admin. Niet op de Vellu-subpagina's
+          // (juridisch, betaallink, beoordeel), die zijn nu DM Sans/Oswald.
+          oldFonts = !(atelierPage && seg !== "");
           var session = false;
           for (var i = 0; i < localStorage.length; i++) {
             if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { session = true; break; }
           }
-          var atelierPage = seg === "" || /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/.test(seg);
-          var appPage = /^(owner|staff|admin)$/.test(seg);
           var stored = localStorage.getItem("vellu-theme");
           if (single && !atelierPage && !appPage) {
             // Salonpagina: het thema dat deze salon de vorige keer koos (ClientApp).
@@ -118,10 +128,6 @@
             else if (/^[a-z0-9-]{1,80}$/i.test(seg)) salon = seg.toLowerCase();
           }
           mode = atelierPage || (appPage && !session) ? "atelier" : stored === "light" ? "light" : "dark";
-          // Ingelogd in de salon- of medewerkers-app: die gebruikt DM Sans en
-          // Oswald (fonts.css, useAppFonts). Alvast laden, anders springt de
-          // tekst bij het eerste beeld nog van reserveletter naar DM Sans.
-          appFonts = session && /^(owner|staff)$/.test(seg);
         } catch (e) { /* standaard: donker met woordmerk */ }
         var d = document.documentElement;
         function paint(m) {
@@ -148,14 +154,16 @@
           };
           document.write('<script src="/api/boot-theme?s=' + encodeURIComponent(salon) + '"><\/script>');
         }
-        if (appFonts) {
-          d.setAttribute("data-boot-app", "");
-          ["/fonts/DMSans-latin.woff2", "/fonts/Oswald-latin.woff2"].forEach(function (h) {
-            var l = document.createElement("link");
-            l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.href = h; l.crossOrigin = "anonymous";
-            document.head.appendChild(l);
-          });
-        }
+        // Oswald = het Vellu-logo op elk laadscherm (ook op salonpagina's);
+        // de rest alleen waar de pagina het gebruikt.
+        var preload = ["/fonts/Oswald-latin.woff2"];
+        if (velluFonts) preload.push("/fonts/DMSans-latin.woff2");
+        if (oldFonts) preload.push("/fonts/Jost-normal-latin.woff2", "/fonts/CormorantGaramond-normal-latin.woff2");
+        preload.forEach(function (h) {
+          var l = document.createElement("link");
+          l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.href = h; l.crossOrigin = "anonymous";
+          document.head.appendChild(l);
+        });
       })();
     </script>
     <style>
@@ -174,14 +182,10 @@
          al vóór de eerste verf. De React-versie (AppSplash) zet data-mode zelf. */
       .vl-boot[data-mode="light"], html[data-boot="light"] .vl-boot:not([data-mode]) { --b: #faf9f7; --t: #1a1714; --track: rgba(13,11,10,0.1); --bar: #8A7356; }
       .vl-boot[data-mode="atelier"], html[data-boot="atelier"] .vl-boot:not([data-mode]) { --b: #F4EFE6; --t: #5B4C3A; --track: rgba(91,76,58,0.16); --bar: #8A7356; }
+      /* Het Vellu-logo: Oswald, zoals in de app en op de website (11-12-2026). */
       .vl-boot-mark {
-        font-family: 'Jost', system-ui, sans-serif; font-weight: 300; font-size: 26px; line-height: 1;
-        letter-spacing: 0.22em; padding-left: 0.22em; animation: vl-boot-in 0.5s ease both;
-      }
-      /* In de app (ingelogd, /owner of /staff) het app-logo: Oswald, zoals in de zijbalk. */
-      html[data-boot-app] .vl-boot-mark {
-        font-family: 'Oswald', system-ui, sans-serif; font-weight: 400; font-size: 34px;
-        letter-spacing: 0.02em; padding-left: 0.02em;
+        font-family: 'Oswald', system-ui, sans-serif; font-weight: 400; font-size: 34px; line-height: 1;
+        letter-spacing: 0.02em; padding-left: 0.02em; animation: vl-boot-in 0.5s ease both;
       }
       .vl-boot-bar { width: 56px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
       .vl-boot-bar > span { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--bar); animation: vl-boot-slide 1.4s ease-in-out infinite; }
@@ -209,9 +213,7 @@
          /fonts/* mag 30 dagen in de browser blijven (vercel.json). Wijzig je
          fonts.css, verhoog dan ?v=, anders houden bestaande bezoekers de oude
          versie (10-12-2026: Oswald/DM Sans ontbraken daardoor in de app). -->
-    <link rel="preload" href="/fonts/Jost-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/CormorantGaramond-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/fonts/fonts.css?v=20261210" />
+    <link rel="stylesheet" href="/fonts/fonts.css?v=20261211" />
   </head>
   <body>
     <!-- React vervangt dit bij de eerste render door <AppSplash> (shared.jsx),

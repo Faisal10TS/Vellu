@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { supabase } from "./supabase.js";
 import { useSEO, AT, AT_COLORS, AT_RADIUS, AtelierSkin, selRing } from "./shared.jsx";
+import { useSiteFonts } from "./appFonts.js";
 
 const DUTCH = new Set(["NL", "BE", "AW", "CW", "BQ", "SX"]);
 const TXT = {
@@ -76,6 +77,7 @@ export function Star({ size = 22, filled, color, stroke }) {
 }
 
 export default function RateVelluPage() {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   const { token } = useParams();
   const c = AT_COLORS;
   const accent = AT.EARTH;
@@ -133,18 +135,18 @@ export default function RateVelluPage() {
   );
   const ta = (val, set) => (
     <textarea className="input-field" value={val} onChange={(e) => set(e.target.value)} maxLength={400} rows={3}
-      style={{ width: "100%", resize: "vertical", minHeight: 74, fontSize: 14, lineHeight: 1.5, padding: "11px 13px", boxSizing: "border-box", borderRadius: R, fontFamily: "'Jost', sans-serif" }} />
+      style={{ width: "100%", resize: "vertical", minHeight: 74, fontSize: 14, lineHeight: 1.5, padding: "11px 13px", boxSizing: "border-box", borderRadius: R, fontFamily: "var(--body-font, 'Jost', sans-serif)" }} />
   );
 
   return (
-    <div className="atelier" data-rate-page style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost', sans-serif", padding: "clamp(20px, 5vw, 48px) 16px calc(32px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+    <div className="atelier" data-rate-page style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", padding: "clamp(20px, 5vw, 48px) 16px calc(32px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
       <AtelierSkin />
       <div style={{ maxWidth: 560, margin: "0 auto" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 22 }}>
-          <a href="/" style={{ fontFamily: "'Jost', sans-serif", fontSize: 22, fontWeight: 400, letterSpacing: "0.22em", color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
+          <a href="/" style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
           <div data-rate-lang style={{ display: "flex", gap: 2, border: `1px solid ${AT.PUTTY}`, borderRadius: R, padding: 3, background: c.bgCard }}>
             {["en", "nl"].map((l) => (
-              <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "'Jost', sans-serif", background: (lang || "en") === l ? AT.ESPRESSO : "transparent", color: (lang || "en") === l ? AT.BONE : AT.EARTH, boxShadow: (lang || "en") === l ? selRing(AT.ESPRESSO, c.bg, false) : "none" }}>
+              <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: (lang || "en") === l ? AT.ESPRESSO : "transparent", color: (lang || "en") === l ? AT.BONE : AT.EARTH, boxShadow: (lang || "en") === l ? selRing(AT.ESPRESSO, c.bg, false) : "none" }}>
                 {l}
               </button>
             ))}
@@ -156,7 +158,7 @@ export default function RateVelluPage() {
             <div style={{ textAlign: "center", color: c.textMuted, fontSize: 13, padding: "24px 0" }}>{T.loading}</div>
           ) : invite === null ? (
             <div data-rate-invalid style={{ textAlign: "center", padding: "12px 0" }}>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 400, marginBottom: 10 }}>{T.invalidTitle}</div>
+              <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 28, fontWeight: 400, marginBottom: 10 }}>{T.invalidTitle}</div>
               <div style={{ fontSize: 14, color: c.textSub, lineHeight: 1.6 }}>{T.invalid}</div>
             </div>
           ) : done ? (
@@ -164,13 +166,13 @@ export default function RateVelluPage() {
               <div style={{ display: "flex", justifyContent: "center", gap: 4, marginBottom: 16 }}>
                 {[1, 2, 3, 4, 5].map((n) => <Star key={n} size={24} filled={n <= rating} color={accent} stroke={n <= rating ? accent : AT.MUSHROOM} />)}
               </div>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 30, fontWeight: 400, marginBottom: 10, lineHeight: 1.15 }}>{T.thanksTitle(salon)}</div>
+              <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 30, fontWeight: 400, marginBottom: 10, lineHeight: 1.15 }}>{T.thanksTitle(salon)}</div>
               <div style={{ fontSize: 14, color: c.textSub, lineHeight: 1.65, marginBottom: 22 }}>{T.thanks}</div>
               <a href="/" className="btn-ghost" style={{ display: "inline-block", padding: "12px 22px", fontSize: 11, textDecoration: "none" }}>{T.site}</a>
             </div>
           ) : (
             <>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(28px, 5vw, 34px)", fontWeight: 400, lineHeight: 1.12, marginBottom: 10 }}>{T.title}</div>
+              <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(28px, 5vw, 34px)", fontWeight: 400, lineHeight: 1.12, marginBottom: 10 }}>{T.title}</div>
               <div style={{ fontSize: 15, marginBottom: 6 }}>{T.hi(salon)}</div>
               <div style={{ fontSize: 13.5, color: c.textSub, lineHeight: 1.6, marginBottom: invite.existing ? 8 : 22 }}>{T.sub}</div>
               {invite.existing && <div data-rate-again style={{ fontSize: 12.5, color: accent, lineHeight: 1.5, marginBottom: 20 }}>{T.again(invite.existing.rating, fmtDate(invite.existing.updated_at))}</div>}

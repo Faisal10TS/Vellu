@@ -3,6 +3,7 @@
 // link; the installable app is for salon owners (see OwnerApp).
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
+import { sameCssValue } from "./appFonts.js";
 import { supabase } from "./supabase.js";
 import { salonJsonLd, jsonLdText } from "./salonSchema.js";
 import { chipRows, servicesForFilter } from "./categoryGroups.js";
@@ -1098,9 +1099,13 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     } else {
       document.documentElement.style.removeProperty("--body-font");
     }
+    // Opruimen: alleen als het nog ons lettertype is. Gaat de bezoeker naar
+    // een Vellu-pagina of de app (appFonts.js), dan heeft die zijn eigen
+    // waarden al gezet vóór deze useEffect-opruiming draait.
     return () => {
-      document.documentElement.style.removeProperty("--display-font");
-      document.documentElement.style.removeProperty("--body-font");
+      const st = document.documentElement.style;
+      if (sameCssValue(st.getPropertyValue("--display-font"), displayFont)) st.removeProperty("--display-font");
+      if (sameCssValue(st.getPropertyValue("--body-font"), displayFont)) st.removeProperty("--body-font");
     };
   }, [initialSalon.page_font, displayFont]);
 

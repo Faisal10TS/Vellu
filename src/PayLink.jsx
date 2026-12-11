@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase.js";
 import { useSEO, AT, AT_COLORS, AT_RADIUS, AtelierSkin } from "./shared.jsx";
+import { useSiteFonts } from "./appFonts.js";
 
 const OWNER_URL = "/owner?tab=billing";
 
@@ -164,6 +165,7 @@ function langFrom(param) {
 }
 
 export default function PayLinkPage() {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   const { token: param } = useParams();
   const [params] = useSearchParams();
   const lang = langFrom(params.get("l"));
@@ -261,7 +263,7 @@ export default function PayLinkPage() {
   };
 
   const panel = { background: c.bgCard, border: `1px solid ${AT.PUTTY}`, borderRadius: 16, padding: "clamp(22px, 4vw, 32px)", boxShadow: "0 26px 46px -28px rgba(69,58,43,0.55), 0 2px 4px rgba(69,58,43,0.05)" };
-  const h1 = { fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(28px, 5vw, 34px)", fontWeight: 400, lineHeight: 1.12, margin: "0 0 12px" };
+  const h1 = { fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(28px, 5vw, 34px)", fontWeight: 400, lineHeight: 1.12, margin: "0 0 12px" };
   const pText = { fontSize: 14, color: c.textSub, lineHeight: 1.6, margin: "0 0 18px" };
   const kicker = { fontSize: 10, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 8 };
   const primary = { width: "100%", padding: "15px 20px", fontSize: 12, marginBottom: 10 };
@@ -366,11 +368,11 @@ export default function PayLinkPage() {
   }
 
   return (
-    <div className="atelier" data-pay-page style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost', sans-serif", padding: "clamp(20px, 5vw, 48px) 16px calc(32px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+    <div className="atelier" data-pay-page style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", padding: "clamp(20px, 5vw, 48px) 16px calc(32px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
       <AtelierSkin />
       <div style={{ maxWidth: 480, margin: "0 auto" }}>
         <div style={{ marginBottom: 22 }}>
-          <a href="/" style={{ fontFamily: "'Jost', sans-serif", fontSize: 22, fontWeight: 400, letterSpacing: "0.22em", color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
+          <a href="/" style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
         </div>
         <div style={panel}>{content}</div>
         <div style={{ textAlign: "center", fontSize: 11, color: c.textMuted, marginTop: 18, lineHeight: 1.6 }}>{T.help}</div>

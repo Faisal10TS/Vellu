@@ -7,6 +7,7 @@ import {
   dateLocale, setFormatRegion, fmtTime, readableAccent, accentTextOn,
 } from "./shared.jsx";
 import { planIsActive } from "./autopay.js";
+import { useSiteFonts } from "./appFonts.js";
 import { splitPlace } from "./salonSchema.js";
 
 // ─── LAZY ROUTE CHUNKS ────────────────────────────────────────
@@ -46,6 +47,7 @@ const PayLinkPage = lazy(() => import("./PayLink.jsx"));
 // door naar /admin, iedereen anders ziet gewoon de plannen. De rpc draait
 // alleen op dit pad, dus salons met een geldig plan merken er niets van.
 function PlanSelectionGate(props) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   const navigate = useNavigate();
   const [showPlans, setShowPlans] = useState(false);
   useEffect(() => {
@@ -70,6 +72,7 @@ function PlanSelectionGate(props) {
 // gedeactiveerde salon zich via "Kies een plan" zelf weer inkopen. Nooit een
 // persoonsnaam noemen, alleen Vellu.
 function AccountDeactivated({ lang, onLogout }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   const c = AT_COLORS;
   const [busy, setBusy] = useState(false);
   const T3 = (nl, es, en) => (lang === "nl" ? nl : lang === "es" ? es : en);
@@ -77,10 +80,10 @@ function AccountDeactivated({ lang, onLogout }) {
   return (
     <Layout accent={AT.EARTH}>
       <AtelierSkin />
-      <div className="atelier" style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div className="atelier" style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         <div style={{ width: "100%", maxWidth: 400 }} className="fade-up">
           <div style={{ textAlign: "center", marginBottom: 28 }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 30, fontWeight: 300 }}>
+            <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 30, fontWeight: 300 }}>
               {T3("Je account is gedeactiveerd", "Tu cuenta ha sido desactivada", "Your account has been deactivated")}
             </div>
           </div>
@@ -462,6 +465,7 @@ function OwnerEntryPage({ lang, setLang }) {
 // een Gmail-variant vindt. De teksten verraden nooit of een adres een account
 // heeft.
 function SetPasswordScreen({ lang, c, expired, email, onDone }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
@@ -557,11 +561,11 @@ function SetPasswordScreen({ lang, c, expired, email, onDone }) {
   return (
     <Layout accent={AT.EARTH}>
       <AtelierSkin />
-      <div className="atelier" style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div className="atelier" style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         <div style={{ width: "100%", maxWidth: 400 }} className="fade-up">
           <div style={{ textAlign: "center", marginBottom: 28 }}>
             <div style={{ marginBottom: 12 }}><NavIcon name="crown" size={36} color={AT.EARTH} /></div>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 30, fontWeight: 300 }}>
+            <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 30, fontWeight: 300 }}>
               {toonExpired
                 ? T3("Link verlopen", "Enlace caducado", "Link expired")
                 : T3("Nieuw wachtwoord instellen", "Establecer nueva contraseña", "Set a new password")}
@@ -800,6 +804,7 @@ function useVisitorThemeBack() {
 // hier status 200, dus zonder deze regel zag Google een "soft 404" als
 // gewone pagina met de canonical van de homepage.
 function NotFoundView({ lang, path }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   useVisitorThemeBack();
   const { colors: c } = useTheme();
   const navigate = useNavigate();
@@ -816,8 +821,8 @@ function NotFoundView({ lang, path }) {
   }, []);
   return (
     <Layout accent={ACCENT}>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost',sans-serif", gap: 16, padding: 24, textAlign: "center" }}>
-        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300 }}>{lang === "nl" ? "Salon niet gevonden" : lang === "es" ? "Salón no encontrado" : "Salon not found"}</div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", gap: 16, padding: 24, textAlign: "center" }}>
+        <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300 }}>{lang === "nl" ? "Salon niet gevonden" : lang === "es" ? "Salón no encontrado" : "Salon not found"}</div>
         <div style={{ fontSize: 12, color: c.textLabel, wordBreak: "break-all" }}>vellu.cc/{shown} {lang === "nl" ? "bestaat niet" : lang === "es" ? "no existe" : "does not exist"}</div>
         <button className="btn-ghost" style={{ display: "inline-flex", alignItems: "center", gap: 8 }} onClick={() => navigate("/")}>
           <ArrowLeft /> {lang === "nl" ? "Terug naar home" : lang === "es" ? "Volver al inicio" : "Back to home"}
@@ -832,6 +837,7 @@ function NotFoundView({ lang, path }) {
 // boekingspagina meer, wel een nette uitleg i.p.v. "niet gevonden" (de link
 // kan nog in een bio of oude mail staan). noindex, net als NotFoundView.
 function SalonClosedView({ lang, name }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   useVisitorThemeBack();
   const { colors: c } = useTheme();
   const navigate = useNavigate();
@@ -846,8 +852,8 @@ function SalonClosedView({ lang, name }) {
   }, []);
   return (
     <Layout accent={ACCENT}>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost',sans-serif", gap: 16, padding: 24, textAlign: "center" }}>
-        {name && <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300 }}>{name}</div>}
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", gap: 16, padding: 24, textAlign: "center" }}>
+        {name && <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300 }}>{name}</div>}
         <div style={{ fontSize: 14, color: c.textSub, maxWidth: 360, lineHeight: 1.6 }}>
           {lang === "nl" ? "Deze salon neemt geen online boekingen meer aan." : lang === "es" ? "Este salón ya no acepta reservas en línea." : "This salon is no longer taking online bookings."}
         </div>

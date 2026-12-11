@@ -24,6 +24,7 @@ import { useState, useEffect, useLayoutEffect, useRef, memo } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import SupportChat from "./SupportChat.jsx";
+import { useSiteFonts } from "./appFonts.js";
 import { supabase } from "./supabase.js";
 import { splitPlace } from "./salonSchema.js";
 import { useSEO, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays, planMatrix,
@@ -99,7 +100,7 @@ function AtMobileBar({ lang, onStart, label }) {
         </svg>
       </button>
       <button type="button" tabIndex={show ? 0 : -1} onClick={onStart}
-        style={{ flex: 1, minWidth: 0, height: 48, borderRadius: AT_RADIUS, border: "none", background: ESPRESSO, color: BONE, fontFamily: "'Jost',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
+        style={{ flex: 1, minWidth: 0, height: 48, borderRadius: AT_RADIUS, border: "none", background: ESPRESSO, color: BONE, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
         {label || L("Probeer 14 dagen gratis", "Try 14 days free", "Prueba 14 días gratis")}
       </button>
     </div>
@@ -139,9 +140,9 @@ function useFitScale(designW, max = 1.1) {
 const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const sub = "#7A6A55";
-  const card = { position: "absolute", inset: 0, boxSizing: "border-box", background: "#FBF8F3", border: `1px solid ${PUTTY}`, borderRadius: 16, boxShadow: "0 34px 60px -34px rgba(69,58,43,0.55), 0 2px 5px rgba(69,58,43,0.06)", fontFamily: "'Jost',sans-serif", color: INK, overflow: "hidden" };
+  const card = { position: "absolute", inset: 0, boxSizing: "border-box", background: "#FBF8F3", border: `1px solid ${PUTTY}`, borderRadius: 16, boxShadow: "0 34px 60px -34px rgba(69,58,43,0.55), 0 2px 5px rgba(69,58,43,0.06)", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, overflow: "hidden" };
   const label = { fontSize: 10, fontWeight: 600, letterSpacing: "0.16em", textTransform: "uppercase", color: EARTH };
-  const avatar = (txt, size = 34) => <span style={{ width: size, height: size, borderRadius: "50%", background: `${EARTH}1f`, color: EARTH, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: "'Cormorant Garamond',serif", fontSize: size * 0.48, flexShrink: 0 }}>{txt}</span>;
+  const avatar = (txt, size = 34) => <span style={{ width: size, height: size, borderRadius: "50%", background: `${EARTH}1f`, color: EARTH, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: size * 0.48, flexShrink: 0 }}>{txt}</span>;
 
   if (id === "book") {
     const days = L(["ma", "di", "wo", "do", "vr", "za"], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["lun", "mar", "mié", "jue", "vie", "sáb"]);
@@ -165,7 +166,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
             return (
               <div key={d} style={{ textAlign: "center", padding: "7px 0 6px", borderRadius: 8, background: on ? EARTH : BONE, color: on ? BONE : INK, border: `1px solid ${on ? EARTH : PUTTY}` }}>
                 <div style={{ fontSize: 10, letterSpacing: "0.06em", opacity: 0.8 }}>{d}</div>
-                <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 21, lineHeight: 1.05 }}>{16 + i}</div>
+                <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 21, lineHeight: 1.05 }}>{16 + i}</div>
               </div>
             );
           })}
@@ -192,13 +193,13 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
       <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "9px 0", borderBottom: `1px solid ${PUTTY}` }}>
         <span style={{ fontSize: 13, fontWeight: 500, flex: 1 }}>{name}</span>
         {who && <span style={{ fontSize: 11, color: sub }}>{who}</span>}
-        <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, minWidth: 66, textAlign: "right" }}>{price}</span>
+        <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, minWidth: 66, textAlign: "right" }}>{price}</span>
       </div>
     );
     return (
       <div style={{ ...card, padding: "20px 24px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 400 }}>{L("Afrekenen", "Checkout", "Cobrar")}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 400 }}>{L("Afrekenen", "Checkout", "Cobrar")}</div>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 500 }}>{avatar("NS", 28)}Naomi Smit</span>
         </div>
         <div style={{ marginTop: 8 }}>
@@ -207,7 +208,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
         </div>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginTop: 12 }}>
           <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{L("Totaal", "Total", "Total")}</span>
-          <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 34, lineHeight: 1 }}>€70,00</span>
+          <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 34, lineHeight: 1 }}>€70,00</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6, fontSize: 11.5, color: EARTH }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><NavIcon name="check" size={13} color={EARTH} />{L("Commissie aan Vellu", "Commission to Vellu", "Comisión para Vellu")}</span>
@@ -246,7 +247,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
         <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 12, background: BONE, border: `1px solid ${PUTTY}` }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <span style={label}>{L("Stempelkaart", "Loyalty card", "Tarjeta de fidelidad")}</span>
-            <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 19 }}>7 / 10</span>
+            <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 19 }}>7 / 10</span>
           </div>
           <div style={{ display: "flex", gap: 7, marginTop: 9 }}>
             {Array.from({ length: 10 }, (_, i) => (
@@ -289,7 +290,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
   return (
     <div style={{ ...card, padding: "18px 22px" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-        <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26 }}>{L("Vandaag", "Today", "Hoy")}</span>
+        <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26 }}>{L("Vandaag", "Today", "Hoy")}</span>
         <span style={{ fontSize: 11.5, color: sub }}>{L("di 17 nov", "Tue 17 Nov", "mar 17 nov")}</span>
         <span style={{ flex: 1 }} />
         {[[you, EARTH], ["Noor", MUSHROOM]].map(([n, col]) => (
@@ -327,18 +328,18 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
 function AtStepVisual({ n, lang }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const sub = "#7A6A55";
-  const box = { width: "100%", boxSizing: "border-box", background: `${PUTTY}47`, border: `1px solid ${PUTTY}`, borderRadius: 12, padding: 12, fontFamily: "'Jost',sans-serif", color: INK, textAlign: "left" };
+  const box = { width: "100%", boxSizing: "border-box", background: `${PUTTY}47`, border: `1px solid ${PUTTY}`, borderRadius: 12, padding: 12, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, textAlign: "left" };
   const chip = { display: "flex", alignItems: "center", gap: 7, background: "#FBF8F3", border: `1px solid ${PUTTY}`, borderRadius: 8, padding: "6px 9px" };
   if (n === "1") {
     const items = [[L("Gel manicure", "Gel manicure", "Manicura en gel"), "38"], ["BIAB", "52"], ["Lash lift", "49"]];
     return (
       <div style={{ ...box, display: "flex", alignItems: "center", gap: 10 }}>
-        <div style={{ width: 98, flexShrink: 0, background: "#FFFDF8", border: `1px solid ${PUTTY}`, borderRadius: 6, padding: "8px 8px 9px", boxShadow: "0 8px 14px -10px rgba(69,58,43,0.5)" }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontStyle: "italic", fontSize: 13, marginBottom: 4 }}>{L("Prijslijst", "Price list", "Precios")}</div>
+        <div style={{ width: 98, flexShrink: 0, background: "#FFFDF8", border: `1px solid ${PUTTY}`, borderRadius: 6, padding: "8px 7px 9px", boxShadow: "0 8px 14px -10px rgba(69,58,43,0.5)" }}>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontStyle: "italic", fontSize: 13, marginBottom: 4 }}>{L("Prijslijst", "Price list", "Precios")}</div>
           {items.map(([nm, p]) => (
-            <div key={nm} style={{ display: "flex", alignItems: "baseline", gap: 3, fontSize: 8.5, color: sub, lineHeight: 1.7 }}>
+            <div key={nm} style={{ display: "flex", alignItems: "baseline", gap: 2, fontSize: 8.5, color: sub, lineHeight: 1.7 }}>
               <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</span>
-              <span style={{ flex: 1, borderBottom: `1px dotted ${MUSHROOM}`, minWidth: 6 }} />
+              <span style={{ flex: 1, borderBottom: `1px dotted ${MUSHROOM}`, minWidth: 4 }} />
               <span>{p}</span>
             </div>
           ))}
@@ -346,10 +347,10 @@ function AtStepVisual({ n, lang }) {
         <span style={{ color: EARTH, flexShrink: 0 }}><ArrowIcon size={14} /></span>
         <div style={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 5 }}>
           {items.map(([nm, p]) => (
-            <div key={nm} style={{ ...chip, padding: "5px 8px" }}>
+            <div key={nm} style={{ ...chip, padding: "5px 8px", gap: 5 }}>
               <NavIcon name="check" size={11} color={EARTH} />
               <span style={{ fontSize: 10.5, fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</span>
-              <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 13 }}>€{p}</span>
+              <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 13 }}>€{p}</span>
             </div>
           ))}
         </div>
@@ -730,8 +731,8 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
   // Bedrag groot, "/maand" klein eronder-ernaast: op de telefoon paste
   // "€19/maand" in serif niet in een kolom van 70 px.
   const price = (m) => (
-    <span className="at-cmp-price" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 18, color: EARTH }}>
-      €{yearly ? m * 10 : m}<span style={{ fontFamily: "'Jost',sans-serif", fontSize: 10.5, color: P.textLabel }}>{yearly ? L("/jaar", "/year", "/año") : L("/maand", "/month", "/mes")}</span>
+    <span className="at-cmp-price" style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: EARTH }}>
+      €{yearly ? m * 10 : m}<span style={{ fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10.5, color: P.textLabel }}>{yearly ? L("/jaar", "/year", "/año") : L("/maand", "/month", "/mes")}</span>
     </span>
   );
   const cell = (v, dark) => {
@@ -743,7 +744,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
     <div style={{ maxWidth: 820, margin: "30px auto 0" }}>
       <div style={{ display: "flex", justifyContent: "center" }}>
         <button type="button" ref={triggerRef} data-plan-compare-toggle aria-haspopup="dialog" aria-expanded={open} onClick={openModal}
-          style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: "14px 26px", borderRadius: AT_RADIUS, border: `1px solid ${INK}`, background: "transparent", color: INK, fontFamily: "'Jost',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", transition: "background 0.2s, color 0.2s" }}>
+          style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: "14px 26px", borderRadius: AT_RADIUS, border: `1px solid ${INK}`, background: "transparent", color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", transition: "background 0.2s, color 0.2s" }}>
           {L("Vergelijk Starter en Professional", "Compare Starter and Professional", "Compara Starter y Professional")}
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
         </button>
@@ -752,11 +753,11 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
         <div data-plan-compare-overlay onClick={closeModal}
           style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(40,32,24,0.5)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "clamp(10px, 3vw, 28px)", opacity: shown ? 1 : 0, transition: "opacity 0.28s ease" }}>
           <div role="dialog" aria-modal="true" aria-labelledby="at-cmp-title" data-plan-compare-dialog onClick={(e) => e.stopPropagation()}
-            style={{ width: "100%", maxWidth: 820, maxHeight: "100%", display: "flex", flexDirection: "column", background: P.bgCard, border: `1px solid ${PUTTY}`, borderRadius: 20, overflow: "hidden", boxShadow: "0 40px 80px -30px rgba(40,30,20,0.6)", transform: shown ? "none" : "translateY(18px) scale(0.98)", transition: "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)", fontFamily: "'Jost',sans-serif" }}>
+            style={{ width: "100%", maxWidth: 820, maxHeight: "100%", display: "flex", flexDirection: "column", background: P.bgCard, border: `1px solid ${PUTTY}`, borderRadius: 20, overflow: "hidden", boxShadow: "0 40px 80px -30px rgba(40,30,20,0.6)", transform: shown ? "none" : "translateY(18px) scale(0.98)", transition: "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {/* Kop met kruisje */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "18px clamp(14px, 3vw, 26px) 14px", borderBottom: `1px solid ${PUTTY}` }}>
               <div>
-                <div id="at-cmp-title" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(22px, 3vw, 28px)", color: INK, lineHeight: 1.1 }}>Starter <span style={{ color: EARTH, fontStyle: "italic" }}>vs</span> Professional</div>
+                <div id="at-cmp-title" style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(22px, 3vw, 28px)", color: INK, lineHeight: 1.1 }}>Starter <span style={{ color: EARTH, fontStyle: "italic", fontSynthesis: "weight" }}>vs</span> Professional</div>
                 <div style={{ fontSize: 12, color: P.textLabel, marginTop: 4 }}>{L("Alles wat elk plan bevat, naast elkaar.", "Everything each plan includes, side by side.", "Todo lo que incluye cada plan, lado a lado.")}</div>
               </div>
               <button type="button" ref={closeRef} data-plan-compare-close onClick={closeModal} aria-label={L("Sluiten", "Close", "Cerrar")}
@@ -799,7 +800,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
                       portal buiten de Atelier-huid en werd dan app-goud
                       (Faisal 11-11); nu espresso zoals de andere knoppen. */}
                   <button type="button" data-plan-compare-start onClick={() => { closeModal(); onStart(); }}
-                    style={{ padding: "16px 36px", borderRadius: AT_RADIUS, border: "none", background: INK, color: BONE, cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", boxShadow: "0 16px 30px -16px rgba(40,30,20,0.6)" }}>
+                    style={{ padding: "16px 36px", borderRadius: AT_RADIUS, border: "none", background: INK, color: BONE, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", boxShadow: "0 16px 30px -16px rgba(40,30,20,0.6)" }}>
                     {startLabel}
                   </button>
                 </div>
@@ -839,7 +840,7 @@ function AtHead({ title, accent, sub, tone = "bone" }) {
   return (
     <div style={{ textAlign: "center", marginBottom: 42 }}>
       <Reveal from="translateY(14px)" duration={0.55}>
-        <h2 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(30px, 5.4vw, 46px)", fontWeight: 300, lineHeight: 1.1, color: titleCol, letterSpacing: "0.01em" }}>{body}</h2>
+        <h2 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(30px, 5.4vw, 46px)", fontWeight: 300, lineHeight: 1.1, color: titleCol, letterSpacing: "0.01em" }}>{body}</h2>
       </Reveal>
       {sub && (
         <Reveal delay={160}>
@@ -905,7 +906,7 @@ function SalonRatingQuotes({ lang, quotes }) {
           <Reveal key={q.owner_id} delay={i * 90}>
             <div className="at-quote-card vl-glow" data-quote-card onMouseMove={glowMove}>
               <StarRow value={q.rating} size={14} />
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 19, lineHeight: 1.35, color: INK, margin: "12px 0 14px" }}>“{q.liked}”</div>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 19, lineHeight: 1.35, color: INK, margin: "12px 0 14px" }}>“{q.liked}”</div>
               <div style={{ fontSize: 11, color: EARTH, letterSpacing: "0.08em", textTransform: "uppercase" }}>{q.business_name}{splitPlace(q.city).city ? ` · ${splitPlace(q.city).city}` : ""}</div>
             </div>
           </Reveal>
@@ -916,6 +917,7 @@ function SalonRatingQuotes({ lang, quotes }) {
 }
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
+  useSiteFonts(); // Vellu-website: DM Sans, Oswald alleen voor titels/prijzen (11-12-2026)
   setFormatRegion(null); // VS fase 2: geen salon, dus de gewone Vellu-schrijfwijze
   const navigate = useNavigate();
   const t = T[lang];
@@ -1162,7 +1164,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
 
   return (
     <Layout>
-      <div className="atelier" style={{ background: P.bg, minHeight: "100dvh", fontFamily: "'Jost',sans-serif", color: INK, position: "relative", overflow: "clip" }}>
+      <div className="atelier" style={{ background: P.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, position: "relative", overflow: "clip" }}>
         {/* Papier-ademing: twee zachte mushroom-vlekken in de marge. */}
         <div aria-hidden="true" style={{ position: "absolute", top: "-12%", right: "-8%", width: "48%", height: "42%", background: `radial-gradient(ellipse at center, ${MUSHROOM}30 0%, transparent 65%)`, pointerEvents: "none" }} />
         <div aria-hidden="true" style={{ position: "absolute", top: "38%", left: "-14%", width: "44%", height: "40%", background: `radial-gradient(ellipse at center, ${MUSHROOM}1e 0%, transparent 65%)`, pointerEvents: "none" }} />
@@ -1175,12 +1177,12 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         <style>{`
           /* Vaste lichte huid: ook native onderdelen licht, en geen
              verdonkering door de "donkere modus voor websites" van Android. */
-          .atelier { color-scheme: only light; }
-          .atelier .btn-primary { background: ${INK}; color: ${BONE}; border: 1px solid ${INK}; border-radius: ${R}px; font-family: 'Jost', sans-serif; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: none; }
+          .atelier { color-scheme: only light; font-synthesis: weight; }
+          .atelier .btn-primary { background: ${INK}; color: ${BONE}; border: 1px solid ${INK}; border-radius: ${R}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease; box-shadow: none; }
           .atelier .btn-primary:hover { transform: translateY(-1px); background: #4a3e2f; box-shadow: 0 14px 28px -16px ${INK}; }
-          .atelier .btn-ghost { background: transparent; color: ${INK}; border: 1px solid ${MUSHROOM}; border-radius: ${R}px; font-family: 'Jost', sans-serif; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; }
+          .atelier .btn-ghost { background: transparent; color: ${INK}; border: 1px solid ${MUSHROOM}; border-radius: ${R}px; font-family: var(--body-font, 'Jost', sans-serif); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; }
           .atelier .btn-ghost:hover { border-color: ${EARTH}; background: ${PUTTY}55; }
-          .atelier .input-field { background: ${P.inputBg}; border: 1px solid ${P.inputBorder}; color: ${INK}; font-family: 'Jost', sans-serif; outline: none; }
+          .atelier .input-field { background: ${P.inputBg}; border: 1px solid ${P.inputBorder}; color: ${INK}; font-family: var(--body-font, 'Jost', sans-serif); outline: none; }
           .atelier .input-field::placeholder { color: ${EARTH}; }
           .atelier .input-field:focus { border-color: ${EARTH}; }
           .atelier ::selection { background: ${PUTTY}; }
@@ -1222,17 +1224,17 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           /* Elk thema is zichtbaar een knop (Faisal 11-11: "niet echt knoppen,
              gewoon tekst"): lichte bone-vlak + rand + pijltje; de gekozen is
              massief bone met een aarde-streep links. */
-          .at-th-tab { position: relative; overflow: hidden; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 12px 12px; border-radius: 8px; border: 1px solid ${EARTH}38; background: ${BONE}73; cursor: pointer; font-family: 'Jost', sans-serif; color: ${INK}; box-shadow: 0 6px 14px -12px rgba(69,58,43,0.45); transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease; }
+          .at-th-tab { position: relative; overflow: hidden; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 12px 12px; border-radius: 8px; border: 1px solid ${EARTH}38; background: ${BONE}73; cursor: pointer; font-family: var(--body-font, 'Jost', sans-serif); color: ${INK}; box-shadow: 0 6px 14px -12px rgba(69,58,43,0.45); transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease; }
           .at-th-tab:hover { background: ${BONE}c7; border-color: ${EARTH}66; transform: translateY(-1px); }
           .at-th-tab.on { background: ${BONE}; border-color: ${EARTH}80; box-shadow: inset 3px 0 0 ${EARTH}, 0 18px 32px -24px rgba(69,58,43,0.55); transform: none; }
           .at-th-go { display: none; margin-left: auto; align-self: center; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease, transform 0.25s ease; }
           .at-th-tab:hover .at-th-go { color: ${EARTH}; transform: translateX(3px); }
           .at-th-tab.on .at-th-go { color: ${EARTH}; }
           .at-th-tab:focus-visible { outline: 2px solid ${EARTH}; outline-offset: 2px; }
-          .at-th-num { font-family: 'Cormorant Garamond', serif; font-size: 17px; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease; }
+          .at-th-num { font-family: var(--display-font, 'Cormorant Garamond', serif); font-size: 15px; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease; }
           .at-th-tab.on .at-th-num { color: ${EARTH}; }
           .at-th-tabtext { display: flex; flex-direction: column; min-width: 0; }
-          .at-th-title { font-family: 'Cormorant Garamond', serif; font-size: 18px; line-height: 1.15; color: ${INK}; }
+          .at-th-title { font-family: var(--display-font, 'Cormorant Garamond', serif); font-size: 17px; line-height: 1.15; color: ${INK}; }
           .at-th-lead { display: none; }
           @media (min-width: 900px) {
             .at-th-tabs { gap: 10px; }
@@ -1280,7 +1282,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-th-panel:not([hidden]) .at-th-points li:nth-child(3) { animation-delay: 0.34s; }
           .at-th-panel:not([hidden]) .at-th-points li:nth-child(4) { animation-delay: 0.41s; }
           .at-th-detail { grid-area: detail; }
-          .at-th-panel-lead { font-family: 'Cormorant Garamond', serif; font-style: italic; font-size: 21px; color: ${EARTH}; margin-bottom: 10px; }
+          .at-th-panel-lead { font-family: var(--display-font, 'Cormorant Garamond', serif); font-style: italic; font-size: 21px; color: ${EARTH}; margin-bottom: 10px; }
           @media (min-width: 900px) { .at-th-panel-lead { display: none; } .at-th-detail { padding-left: 18px; } }
           .at-th-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
           .at-th-points li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.55; color: #4f4333; }
@@ -1359,7 +1361,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-show-phone { width: 214px; border-radius: 40px; padding: 9px; background: linear-gradient(140deg, #6a6a72 0%, #23232a 22%, #0e0e11 58%, #4a4a53 100%); box-shadow: 0 40px 70px -30px rgba(40,30,20,0.65), inset 0 1.4px 0 rgba(255,255,255,0.2), inset 0 0 0 1px rgba(255,255,255,0.08); transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
           .at-show-item a:hover .at-show-phone { transform: translateY(-6px); }
           .at-show-screen { border-radius: 31px; overflow: hidden; aspect-ratio: 390 / 790; background: #F7F4EF; display: flex; flex-direction: column; }
-          .at-show-bar { flex: 0 0 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px 0 24px; font-family: 'Jost', sans-serif; font-size: 10px; font-weight: 600; position: relative; }
+          .at-show-bar { flex: 0 0 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px 0 24px; font-family: var(--body-font, 'Jost', sans-serif); font-size: 10px; font-weight: 600; position: relative; }
           .at-show-island { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); width: 62px; height: 17px; border-radius: 20px; background: #000; }
           .at-show-screen img { width: 100%; flex: 1; min-height: 0; object-fit: cover; object-position: top center; display: block; }
           @media (max-width: 760px) {
@@ -1418,7 +1420,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-foot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px 20px; text-align: left; }
           .at-foot-brand { grid-column: 1 / -1; }
           @media (min-width: 860px) { .at-foot-grid { grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 44px; } .at-foot-brand { grid-column: auto; max-width: 380px; } }
-          .at-foot-h { font-family: 'Jost', sans-serif; font-size: 10px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: ${MUSHROOM}; margin-bottom: 14px; }
+          .at-foot-h { font-family: var(--body-font, 'Jost', sans-serif); font-size: 10px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: ${MUSHROOM}; margin-bottom: 14px; }
           .at-foot-text { font-size: 13px; line-height: 1.7; color: ${BONE}b8; margin: 0 0 10px; }
           .at-foot-inline { color: ${PUTTY}; text-decoration: none; border-bottom: 1px solid ${BONE}40; }
           .at-foot-inline:hover { color: ${BONE}; }
@@ -1445,7 +1447,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               : lang === "es" ? <>Invitación de <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>tienes {refReward} gratis (promoción hasta el {refUntil}).</> : <>tu primer mes es gratis.</>}</>
               : <>Invited by <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>you get {refReward} free (offer until {refUntil}).</> : <>your first month is free.</>}</>}
             {" "}
-            <button onClick={() => ownerStart()} data-invite-start style={{ background: "none", border: "none", cursor: "pointer", color: BONE, fontFamily: "'Jost',sans-serif", fontSize: 12.5, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3, padding: "0 2px" }}>
+            <button onClick={() => ownerStart()} data-invite-start style={{ background: "none", border: "none", cursor: "pointer", color: BONE, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12.5, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3, padding: "0 2px" }}>
               {lang === "nl" ? "Maak je pagina" : lang === "es" ? "Crea tu página" : "Create your page"} <ArrowIcon size={12} />
             </button>
           </div>
@@ -1454,14 +1456,14 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         {/* ── NAV — haarlijn, espresso, rustig. ── */}
         <nav style={{ position: "sticky", top: 0, zIndex: 40, background: scrolled ? `${BONE}ee` : "transparent", backdropFilter: scrolled ? "blur(12px)" : "none", WebkitBackdropFilter: scrolled ? "blur(12px)" : "none", borderBottom: `1px solid ${scrolled ? PUTTY : "transparent"}`, transition: "background 0.3s ease, border-color 0.3s ease" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: `calc(14px + env(safe-area-inset-top, 0px)) ${pad} 14px`, maxWidth: maxW, margin: "0 auto" }}>
-            <div style={{ fontFamily: "'Jost',sans-serif", fontSize: "clamp(20px, 5vw, 24px)", fontWeight: 400, letterSpacing: "0.22em", color: INK }}>vellu</div>
+            <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: INK }}>vellu</div>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <button className="at-nav-find" onClick={() => { if (finderOpen) scrollToSection("all-salons"); else openFinder(); }} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: EARTH, whiteSpace: "nowrap" }}>
+              <button className="at-nav-find" onClick={() => { if (finderOpen) scrollToSection("all-salons"); else openFinder(); }} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: EARTH, whiteSpace: "nowrap" }}>
                 {t.findSalonNav}
               </button>
               <div style={{ display: "flex", gap: 2, border: `1px solid ${PUTTY}`, borderRadius: R, padding: 3, background: P.bgCard }}>
                 {["nl", "en", "es"].map(l => (
-                  <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "'Jost',sans-serif", background: lang === l ? INK : "transparent", color: lang === l ? BONE : EARTH }}>
+                  <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? INK : "transparent", color: lang === l ? BONE : EARTH }}>
                     {l}
                   </button>
                 ))}
@@ -1490,7 +1492,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   {t.heroTag}
                 </div>
               </HeroEnter>
-              <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(44px, 8vw, 78px)", fontWeight: 300, letterSpacing: "0.01em", lineHeight: 1.02, marginBottom: 20, color: INK }}>
+              <h1 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(44px, 8vw, 78px)", fontWeight: 300, letterSpacing: "0.01em", lineHeight: 1.02, marginBottom: 20, color: INK }}>
                 <KineticLine ready={heroReady} delay={120}>{t.heroTitle}</KineticLine>
                 <KineticLine ready={heroReady} delay={260}>{t.heroTitle2}</KineticLine>
                 <KineticLine ready={heroReady} delay={400}><em style={{ fontStyle: "italic", color: EARTH, fontWeight: 400 }}>{t.heroBrand}</em></KineticLine>
@@ -1506,7 +1508,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     {startLabel}
                   </button>
                   <button onClick={() => scrollToSection("how-it-works")} data-hero-how
-                    style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, paddingBottom: 4 }}>
+                    style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, paddingBottom: 4 }}>
                     {t.howItWork} <ArrowIcon dir="down" size={11} />
                   </button>
                 </div>
@@ -1518,8 +1520,8 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     { num: "24/7", nl: "Online boekbaar", en: "Bookable online", es: "Reservas online" },
                     { num: "€19", nl: "Vast per maand", en: "Fixed per month", es: "Fijo al mes" },
                   ].map((s, i) => (
-                    <div key={i} style={{ padding: "0 clamp(14px, 2.6vw, 30px)", borderLeft: i === 0 ? "none" : `1px solid ${PUTTY}`, opacity: heroReady ? 1 : 0, transform: heroReady ? "none" : "translateY(10px)", transition: `opacity 0.6s ease ${860 + i * 110}ms, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${860 + i * 110}ms` }}>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(28px, 3.4vw, 38px)", fontWeight: 300, color: INK, lineHeight: 1 }}>{s.num}</div>
+                    <div key={i} style={{ padding: "0 min(30px, max(min(14px, calc(10px + (100vw - 320px) * 0.2)), 2.6vw))", borderLeft: i === 0 ? "none" : `1px solid ${PUTTY}`, opacity: heroReady ? 1 : 0, transform: heroReady ? "none" : "translateY(10px)", transition: `opacity 0.6s ease ${860 + i * 110}ms, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${860 + i * 110}ms` }}>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(28px, 3.4vw, 38px)", fontWeight: 300, color: INK, lineHeight: 1 }}>{s.num}</div>
                       <div style={{ fontSize: 9.5, color: EARTH, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 6 }}>{lang === "nl" ? s.nl : lang === "es" ? s.es : s.en}</div>
                     </div>
                   ))}
@@ -1543,7 +1545,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                 <AtHeroPhone lang={lang} ready={heroReady} />
                 <div style={{ textAlign: "center", marginTop: 2 }}>
                   <button onClick={() => navigate("/bloomstudio")}
-                    style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, padding: "6px 2px" }}>
+                    style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, padding: "6px 2px" }}>
                     {lang === "nl" ? "Bekijk een live voorbeeldpagina" : lang === "es" ? "Ver una página de ejemplo en vivo" : "See a live example page"} <ArrowIcon size={11} />
                   </button>
                 </div>
@@ -1607,10 +1609,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                       </div>
                     </a>
                     <div style={{ textAlign: "center", marginTop: 16, maxWidth: 230, marginLeft: "auto", marginRight: "auto" }}>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 23, color: INK }}>{s.name}</div>
+                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 23, color: INK }}>{s.name}</div>
                       <div style={{ fontSize: 11, color: EARTH, letterSpacing: "0.08em", marginTop: 2 }}>{s.place}</div>
                       <div data-show-what style={{ fontSize: 12.5, color: P.textSub, marginTop: 8, lineHeight: 1.45 }}>{lang === "nl" ? s.what.nl : lang === "es" ? s.what.es : s.what.en}</div>
-                      <a href={`/${s.slug}`} target="_blank" rel="noopener" data-show-book style={{ marginTop: 14, padding: "11px 20px", borderRadius: R, border: `1px solid ${INK}`, background: "transparent", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 10.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: INK, display: "inline-flex", alignItems: "center", gap: 7, textDecoration: "none" }}>
+                      <a href={`/${s.slug}`} target="_blank" rel="noopener" data-show-book style={{ marginTop: 14, padding: "11px 20px", borderRadius: R, border: `1px solid ${INK}`, background: "transparent", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: INK, display: "inline-flex", alignItems: "center", gap: 7, textDecoration: "none" }}>
                         {lang === "nl" ? "Bekijk & boek" : lang === "es" ? "Ver y reservar" : "View & book"} <ArrowIcon size={10} />
                       </a>
                     </div>
@@ -1621,7 +1623,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             <div style={{ textAlign: "center", marginTop: "clamp(30px, 4vw, 44px)", fontSize: 13, color: P.textSub }}>
               {!finderOpen && (lang === "nl" ? "Op zoek naar een andere salon? " : lang === "es" ? "¿Buscas otro salón? " : "Looking for another salon? ")}
               <button type="button" data-all-salons-toggle aria-expanded={finderOpen} onClick={toggleFinder}
-                style={{ background: "none", border: "none", borderBottom: `1px solid ${INK}`, cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 13, color: INK, padding: "2px 0", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                style={{ background: "none", border: "none", borderBottom: `1px solid ${INK}`, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 13, color: INK, padding: "2px 0", display: "inline-flex", alignItems: "center", gap: 6 }}>
                 {finderOpen
                   ? (lang === "nl" ? "Zoeken sluiten" : lang === "es" ? "Cerrar búsqueda" : "Close search")
                   : (lang === "nl" ? "Zoek andere salons" : lang === "es" ? "Buscar otros salones" : "Search for other salons")}
@@ -1660,9 +1662,9 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                       de hare (Faisal 15-09: "niet naar links gedrukt"). */}
                   {/* lining-nums: Cormorant tekent standaard "oude" cijfers, en
                       dan leek de 1 op een Romeinse I (Faisal 11-11). */}
-                  <div data-step-num style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(40px, 6.4vw, 72px)", fontWeight: 300, color: MUSHROOM, lineHeight: 0.9, textAlign: "center", fontVariantNumeric: "lining-nums", fontFeatureSettings: '"lnum" 1' }}>{s.n}</div>
+                  <div data-step-num style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(40px, 6.4vw, 72px)", fontWeight: 300, color: MUSHROOM, lineHeight: 0.9, textAlign: "center", fontVariantNumeric: "lining-nums", fontFeatureSettings: '"lnum" 1' }}>{s.n}</div>
                   <div data-step-text style={{ textAlign: "center" }}>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(21px, 3vw, 28px)", fontWeight: 400, color: INK, marginBottom: 8 }}>{s.title}</div>
+                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(21px, 3vw, 28px)", fontWeight: 400, color: INK, marginBottom: 8 }}>{s.title}</div>
                     <div style={{ fontSize: 13.5, color: P.textLabel, lineHeight: 1.75, maxWidth: 560, margin: "0 auto" }}>{s.desc}</div>
                   </div>
                   <div className="at-step-vis" aria-hidden="true"><AtStepVisual n={s.n} lang={lang} /></div>
@@ -1717,10 +1719,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   const active = billingCycle === opt.key;
                   return (
                     <button key={opt.key} ref={(el) => { billRefs.current[opt.key] = el; }} role="radio" aria-checked={active} onClick={() => setBillingCycle(opt.key)}
-                      style={{ position: "relative", zIndex: 1, padding: "9px 20px", borderRadius: R - 2, border: "none", background: active && !billThumb ? INK : "transparent", color: active ? BONE : P.textSub, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", cursor: "pointer", fontFamily: "'Jost',sans-serif", transition: "color 0.3s ease", display: "flex", alignItems: "center", gap: 8 }}>
+                      style={{ position: "relative", zIndex: 1, padding: "9px clamp(14px, 4vw, 20px)", borderRadius: R - 2, border: "none", background: active && !billThumb ? INK : "transparent", color: active ? BONE : P.textSub, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", transition: "color 0.3s ease", display: "flex", alignItems: "center", gap: 8 }}>
                       {opt.label}
                       {opt.key === "yearly" && (
-                        <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: "0.08em", padding: "3px 8px", borderRadius: 4, background: active ? PUTTY : `${EARTH}26`, color: active ? INK : EARTH }}>
+                        <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: "0.08em", whiteSpace: "nowrap", padding: "3px 8px", borderRadius: 4, background: active ? PUTTY : `${EARTH}26`, color: active ? INK : EARTH }}>
                           {t.twoMonthsFree}
                         </span>
                       )}
@@ -1745,8 +1747,8 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                       </div>
                     )}
                     <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.18em", textTransform: "uppercase", marginBottom: 18, color: dark ? MUSHROOM : P.textLabel }}>{plan.name}</div>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 56, fontWeight: 300, color: dark ? PUTTY : INK, lineHeight: 1 }}>
-                      €<TweenedNumber value={displayPrice} format={(n) => Math.round(n)} /><span key={displaySuffix} className="at-swap" style={{ fontSize: 16, color: dark ? `${BONE}88` : EARTH, fontFamily: "'Jost',sans-serif" }}>{displaySuffix}</span>
+                    <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 56, fontWeight: 300, color: dark ? PUTTY : INK, lineHeight: 1 }}>
+                      €<TweenedNumber value={displayPrice} format={(n) => Math.round(n)} /><span key={displaySuffix} className="at-swap" style={{ fontSize: 16, color: dark ? `${BONE}88` : EARTH, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>{displaySuffix}</span>
                     </div>
                     <div className={`at-yearline${billingCycle === "yearly" ? " open" : ""}`} aria-hidden={billingCycle !== "yearly"}>
                       <div>
@@ -1766,7 +1768,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     {/* marginTop auto: de knoppen staan op één lijn, ook als de
                         lijsten niet even lang zijn (Starter 11, Pro 10). */}
                     <button onClick={() => ownerStart()}
-                      style={{ marginTop: "auto", width: "100%", padding: "15px 20px", borderRadius: R, border: `1px solid ${dark ? PUTTY : INK}`, background: dark ? PUTTY : "transparent", color: INK, fontFamily: "'Jost',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>
+                      style={{ marginTop: "auto", width: "100%", padding: "15px 20px", borderRadius: R, border: `1px solid ${dark ? PUTTY : INK}`, background: dark ? PUTTY : "transparent", color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>
                       {t.getStarted}
                     </button>
                   </div>
@@ -1776,7 +1778,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           </div>
           {/* De eerlijke vergelijking i.p.v. de oude rekensom: geen bedragen van
               andere platforms (die veranderen en verschillen per platform). */}
-          <div data-pricing-honest style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(18px, 2.4vw, 22px)", color: INK, marginTop: 26, lineHeight: 1.4, maxWidth: 640, marginLeft: "auto", marginRight: "auto", textAlign: "center" }}>
+          <div data-pricing-honest style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(18px, 2.4vw, 22px)", color: INK, marginTop: 26, lineHeight: 1.4, maxWidth: 640, marginLeft: "auto", marginRight: "auto", textAlign: "center" }}>
             {lang === "nl"
               ? "Je betaalt nooit per boeking of per nieuwe klant. Bij Professional is je hele team inbegrepen, voor één prijs."
               : lang === "es"
@@ -1810,7 +1812,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                 return (
                   <div key={i} className={`at-faq-card vl-glow${open ? " open" : ""}`} data-faq-card onMouseMove={glowMove}>
                     <div role="button" tabIndex={0} aria-expanded={open} onClick={toggle} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } }} style={{ padding: "16px 16px 16px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, cursor: "pointer" }}>
-                      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(17px, 2.4vw, 21px)", fontWeight: 400, color: INK }}>{q}</div>
+                      <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(17px, 2.4vw, 21px)", fontWeight: 400, color: INK }}>{q}</div>
                       {/* Alleen het plusje draait naar een kruisje; de tegel blijft recht.
                           SVG i.p.v. een "+"-teken: het midden van een letterteken ligt
                           niet op het midden van de tegel, dus draaide het kruisje scheef. */}
@@ -1847,7 +1849,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           <div aria-hidden="true" style={{ position: "absolute", top: "-30%", right: "6%", width: "40%", height: "80%", background: `radial-gradient(ellipse at center, ${EARTH}55 0%, transparent 65%)`, pointerEvents: "none" }} />
           <div style={{ maxWidth: maxW, margin: "0 auto", paddingTop: "clamp(44px, 10vw, 110px)", paddingBottom: "clamp(36px, 8vw, 110px)", paddingLeft: pad, paddingRight: pad, textAlign: "center", position: "relative" }}>
             <Reveal>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "clamp(32px, 6vw, 54px)", fontWeight: 300, color: BONE, lineHeight: 1.12, marginBottom: 16 }}>
+              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(32px, 6vw, 54px)", fontWeight: 300, color: BONE, lineHeight: 1.12, marginBottom: 16 }}>
                 {t.ctaTitle}
               </div>
             </Reveal>
@@ -1861,11 +1863,11 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             <Reveal delay={200}>
               <div className="at-ctas" style={{ justifyContent: "center", gap: 22 }} data-finale-ctas>
                 <button onClick={() => ownerStart()}
-                  style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "'Jost',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: "0 18px 44px -18px rgba(0,0,0,0.55)" }}>
+                  style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: "0 18px 44px -18px rgba(0,0,0,0.55)" }}>
                   {startLabel}
                 </button>
                 <button onClick={() => navigate("/bloomstudio")} data-finale-example
-                  style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Jost',sans-serif", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
+                  style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
                   {lang === "nl" ? "Bekijk een live voorbeeldpagina" : lang === "es" ? "Ver una página de ejemplo en vivo" : "See a live example page"} <ArrowIcon size={11} />
                 </button>
               </div>
