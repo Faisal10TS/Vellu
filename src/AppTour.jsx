@@ -62,7 +62,9 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
       }
       measure(el); // show the spotlight straight away
       const r0 = el.getBoundingClientRect();
-      if (r0.top < 90 || r0.bottom > window.innerHeight - 120) {
+      // The phone's bottom bar is always on screen and sits outside the
+      // scroll area: scrollIntoView there could only shift the window.
+      if (!el.closest("[data-mobile-nav]") && (r0.top < 90 || r0.bottom > window.innerHeight - 120)) {
         try { el.scrollIntoView({ block: "center", behavior: "auto" }); } catch { /* older browsers */ }
         // Re-measure once the scroll has landed. rAF is the accurate signal,
         // but it never fires in a tab that isn't compositing — so never make

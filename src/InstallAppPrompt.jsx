@@ -24,6 +24,20 @@ import { AT } from "./shared.jsx";
 const BRAND = AT.ESPRESSO;
 const BRAND_INK = AT.BONE;
 
+// Chrome vuurt beforeinstallprompt één keer per paginabezoek. Een banner die
+// later opnieuw mount, miste het dan en bleef weg: de medewerker-app zet hem op
+// de telefoon binnen de app-schil en op een breed scherm erboven, dus draaien
+// van staand naar liggend mount hem opnieuw (11-12-2026). Daarom bewaren we
+// het event ook hier. We houden zelf niets tegen: hergebruik alleen als een
+// eerdere banner het al had tegengehouden (defaultPrevented), dus precies de
+// situatie van vóór het opnieuw mounten.
+let lastInstallEvent = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e) => { lastInstallEvent = e; });
+  window.addEventListener("appinstalled", () => { lastInstallEvent = null; });
+}
+const reusableInstallEvent = () => (lastInstallEvent && lastInstallEvent.defaultPrevented ? lastInstallEvent : null);
+
 export default function InstallAppPrompt({
   // Unique localStorage key for this context's dismiss state. For salon
   // pages we scope per-salon (so dismissing at Salon A doesn't hide it
@@ -58,9 +72,10 @@ export default function InstallAppPrompt({
     return { eligible: false, platform: null };
   })();
 
-  const [visible, setVisible] = useState(false);
+  const reuse = env.eligible && env.platform === "android" ? reusableInstallEvent() : null;
+  const [visible, setVisible] = useState(() => !!reuse);
   const [platform] = useState(env.platform);
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(() => reuse);
   const [showIosGuide, setShowIosGuide] = useState(false);
 
   useEffect(() => {
@@ -96,6 +111,7 @@ export default function InstallAppPrompt({
   const install = async () => {
     if (platform === "ios") { setShowIosGuide(true); return; }
     if (!deferredPrompt) return;
+    if (lastInstallEvent === deferredPrompt) lastInstallEvent = null; // kan maar één keer
     deferredPrompt.prompt();
     const choice = await deferredPrompt.userChoice;
     if (choice.outcome === "accepted") {

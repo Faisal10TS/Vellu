@@ -19,7 +19,7 @@ import {
   TIMES, genTimes, SLOT_INTERVALS, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
   DEFAULT_HOURS, T, Layout, NavIcon, ServiceIcon, ServiceIconPicker, serviceIconKeyOf, PTitle, SL, ThemeToggle, LangToggle, Header, PlanCompareTable,
   PAGE_FONTS, getPageFont, ensurePageFontLoaded, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, TAX_REGIONS_BY_COUNTRY, taxRuleFor, currencyForCountry, COUNTRIES, salonLangOf, isSaleRow,
-  AT, AT_COLORS, AtelierSkin, AppSplash, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf, staffScopedRow, partLabelOf,
+  AT, AT_COLORS, AtelierSkin, AppSplash, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, markAppShell, staffShareOf, staffScopedRow, partLabelOf,
   paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, isOpenReceivable, receivableKeyOf, ageLabel, getWhatsAppRefundMsg, getWhatsAppNoShowFeeMsg, waDigits, partPricesOf,
   useReferralPromo, rewardLabel, promoEndLabel, REFERRAL_NEW_SALON_DAYS, referralNewSalonDays, referralReferrerDays, newSalonRewardLabel, useDashboardScrollbars, fetchAllRows,
   RESERVED_SLUGS, salonNow, tzFor, localToUtc, US_TIMEZONES, guessUsTimezone,
@@ -4584,7 +4584,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   const copyText = async (s, done) => {
     try { await navigator.clipboard.writeText(s); }
     catch {
-      const el = document.createElement("textarea"); el.value = s; document.body.appendChild(el); el.select();
+      const el = document.createElement("textarea"); el.value = s; el.setAttribute("readonly", ""); el.style.position = "fixed"; el.style.opacity = "0"; document.body.appendChild(el); el.select();
       try { document.execCommand("copy"); } catch { /* geef op */ }
       document.body.removeChild(el);
     }
@@ -16230,7 +16230,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           staffList={(salonData.staff || []).filter(m => m.active !== false || m.id === rescheduling?.staff_id)}
         />
       )}
-      <div style={{
+      <div ref={isMobile ? markAppShell : undefined} data-app-shell={isMobile ? "" : undefined} style={{
         background: c.bg,
         minHeight: "100dvh",
         // Mobiel = app-shell met vaste hoogte: de inhoud scrolt in een eigen
@@ -16374,9 +16374,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             </div>
           )}
 
-          {/* Mobile Header */}
+          {/* Mobile Header (data-app-header: geen paginaveeg, zie makeCSS) */}
           {isMobile && (
-            <div style={{
+            <div data-app-header style={{
               position: "sticky",
               top: 0,
               zIndex: 50,
@@ -17302,7 +17302,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         van de rand). */}
                     {isMobile && !lastSale && cartCount > 0 && !kassaCartInView && (
                       <div data-kassa-bar style={{ position: "sticky", bottom: 10, zIndex: 5, marginTop: 12, marginRight: 60 }}>
-                        <button type="button" className="btn-primary" onClick={() => kassaCartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                        <button type="button" className="btn-primary" onClick={() => {
+                          // Alleen het scrollgebied schuiven: scrollIntoView gaf
+                          // wat het daar niet kwijt kon door aan het venster.
+                          const cart = kassaCartRef.current;
+                          const sc = document.querySelector(".vl-app-scroll");
+                          if (cart && sc) sc.scrollBy({ top: cart.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12, behavior: "smooth" });
+                          else cart?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
                           style={{ width: "100%", padding: "14px 16px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, borderRadius: 12, boxShadow: "0 10px 26px -10px rgba(0,0,0,0.45)" }}>
                           <span style={{ flex: 1, textAlign: "left", textTransform: "none", letterSpacing: "0.02em" }}>{L(cartCount === 1 ? "1 artikel" : `${cartCount} artikelen`, cartCount === 1 ? "1 item" : `${cartCount} items`, cartCount === 1 ? "1 artículo" : `${cartCount} artículos`)} · {fmtAmt(cur, tot)}</span>
                           <span>{L("Afrekenen", "Check out", "Cobrar")}</span>

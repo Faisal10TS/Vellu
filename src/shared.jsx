@@ -2574,15 +2574,57 @@ export const accentEdge = (raw, themeName) => {
 // alleen een onzichtbaar 1px-scroll-duwtje ("nudge") op de momenten waarop
 // het OS hangende fixed-lagen opnieuw ankert — direct na keyboard-dismiss
 // (gap zakt van groot naar ~0) en na elke focusout uit een invoerveld.
+// Ref-callback op de wrapper van de telefoon-app-schil (OwnerApp/StaffApp,
+// alleen op mobiel): zet html.vl-app-shell zolang die schil in beeld is. De
+// CSS in makeCSS en het herstel in useVisualBottomLock hangen daaraan, dus
+// onboarding, de computer en de publieke pagina's (gewone paginascroll)
+// merken er niets van.
+export function markAppShell(el) {
+  if (typeof document === "undefined") return;
+  document.documentElement.classList.toggle("vl-app-shell", !!el);
+}
+
 export function useVisualBottomLock() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const vv = window.visualViewport;
+    const root = document.documentElement;
     let prevGap = 0;
     let t = 0;
+    let healT = 0;
+    let touching = 0;
+    let lastTouchAt = 0;
     const nudge = () => {
       try { window.scrollBy(0, 1); window.scrollBy(0, -1); } catch { /* stil */ }
     };
+    const NO_KEYBOARD = /^(button|checkbox|radio|range|color|file|submit|reset|image)$/i;
+    const isEditable = (el) => {
+      const tag = el && el.tagName;
+      return !!el && (el.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && !NO_KEYBOARD.test(el.type || "")));
+    };
+    // Herstel voor de telefoon-app-schil (11-12-2026): daar staat de pagina
+    // altijd op 0 en scrolt alleen .vl-app-scroll. Is het venster toch
+    // verschoven (veeg over een balk, iOS-viewportfout na het toetsenbord,
+    // scrollIntoView), dan zet dit hem terug op 0. Niet tijdens een aanraking,
+    // niet met het toetsenbord open of een invoerveld actief (dan verschuift
+    // iOS het venster juist om het veld te tonen), niet ingezoomd. Doet niets
+    // als er niets verschoven is, dus een vloeiende scroll in de inhoud wordt
+    // nooit onderbroken (de reden voor het smalle focusout-duwtje hieronder).
+    const inShell = () => root.classList.contains("vl-app-shell");
+    const keyboardUp = () => !!vv && window.innerHeight - vv.height > 80;
+    const heal = () => {
+      // Een vinger op het scherm wacht het herstel af. Komt het einde van de
+      // aanraking nooit binnen (element tijdens de aanraking weggehaald, of iOS
+      // nam de veeg over als thuisgebaar), dan telt hij na 2,5 s stilte niet meer.
+      const fingerDown = touching > 0 && Date.now() - lastTouchAt < 2500;
+      if (!inShell() || fingerDown || keyboardUp() || isEditable(document.activeElement)) return;
+      if (vv && vv.scale > 1.01) return;
+      const shifted = Math.abs(window.scrollY || 0) > 0.5 || (!!vv && vv.offsetTop > 0.5);
+      if (!shifted) return;
+      try { window.scrollTo(0, 0); } catch { /* stil */ }
+      nudge();
+    };
+    const healSoon = (ms) => { clearTimeout(healT); healT = setTimeout(heal, ms); };
     const onChange = () => {
       if (!vv) return;
       const gap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
@@ -2591,31 +2633,59 @@ export function useVisualBottomLock() {
         t = setTimeout(nudge, 80);
       }
       prevGap = gap;
+      if (inShell()) healSoon(300);
     };
-    // Alleen na een invoerveld (daar hoort het toetsenbord bij). Verliest een
-    // knop of link de focus, dan gaf het duwtje 250 ms later een scrollBy die
-    // een vloeiende scroll halverwege afbrak (Instellingen: een sectie in de
-    // lijst links had twee klikken nodig, 11-12-2026).
-    const NO_KEYBOARD = /^(button|checkbox|radio|range|color|file|submit|reset|image)$/i;
+    // Het duwtje alleen na een invoerveld (daar hoort het toetsenbord bij).
+    // Verliest een knop of link de focus, dan gaf het duwtje 250 ms later een
+    // scrollBy die een vloeiende scroll halverwege afbrak (Instellingen: een
+    // sectie in de lijst links had twee klikken nodig, 11-12-2026). In de
+    // app-schil kijkt het herstel wél na elke focusout: dat doet alleen iets
+    // als de pagina echt verschoven staat.
     const onFocusOut = (e) => {
-      const el = e.target;
-      const tag = el && el.tagName;
-      const editable = el && (el.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && !NO_KEYBOARD.test(el.type || "")));
-      if (!editable) return;
+      if (inShell()) healSoon(250);
+      if (!isEditable(e.target)) return;
       clearTimeout(t); t = setTimeout(nudge, 250);
+    };
+    const onTouch = (e) => {
+      touching = e.touches ? e.touches.length : 0;
+      lastTouchAt = Date.now();
+      if (touching) clearTimeout(healT);
+      else if (inShell()) healSoon(400);
+    };
+    const onTouchMove = () => { lastTouchAt = Date.now(); };
+    const onScroll = () => { if (!touching && inShell()) healSoon(300); };
+    // Terug in de app (of weg): een eventuele oude aanraking telt niet meer.
+    const onShow = () => {
+      touching = 0;
+      if (document.visibilityState !== "hidden" && inShell()) healSoon(150);
     };
     if (vv) {
       vv.addEventListener("resize", onChange);
       vv.addEventListener("scroll", onChange);
     }
     document.addEventListener("focusout", onFocusOut, true);
+    window.addEventListener("touchstart", onTouch, { passive: true, capture: true });
+    window.addEventListener("touchend", onTouch, { passive: true, capture: true });
+    window.addEventListener("touchcancel", onTouch, { passive: true, capture: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true, capture: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pageshow", onShow);
+    document.addEventListener("visibilitychange", onShow);
     return () => {
       clearTimeout(t);
+      clearTimeout(healT);
       if (vv) {
         vv.removeEventListener("resize", onChange);
         vv.removeEventListener("scroll", onChange);
       }
       document.removeEventListener("focusout", onFocusOut, true);
+      window.removeEventListener("touchstart", onTouch, { capture: true });
+      window.removeEventListener("touchend", onTouch, { capture: true });
+      window.removeEventListener("touchcancel", onTouch, { capture: true });
+      window.removeEventListener("touchmove", onTouchMove, { capture: true });
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pageshow", onShow);
+      document.removeEventListener("visibilitychange", onShow);
     };
   }, []);
 }
@@ -2962,6 +3032,20 @@ const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName =
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
   body { overscroll-behavior: none; overflow-x: clip; }
+  /* Telefoon-app-schil van eigenaar en medewerker (html.vl-app-shell, gezet
+     door markAppShell). Daar scrolt alleen .vl-app-scroll; de pagina zelf hoort
+     nooit te bewegen. Vegen over de onderbalk of de kopbalk ging naar de pagina
+     en liet in de thuisscherm-app de hele schil ~125px omhoog hangen (Faisal
+     11-12-2026, Kassa). Drie dingen:
+     - overscroll-behavior op <html>: WebKit leest dat voor de pagina alleen
+       daar (de regel op body hierboven doet voor de pagina niets);
+     - min-height 0 i.p.v. 100vh uit index.css: op iOS is 100vh de grote
+       viewport, dus kon de pagina hoger worden dan de 100dvh-schil;
+     - touch-action: none op de balken buiten het scrollgebied: een veeg daar
+       start geen pagina-scroll meer, tikken werkt gewoon. */
+  html.vl-app-shell { overscroll-behavior: none; }
+  html.vl-app-shell, html.vl-app-shell body, html.vl-app-shell #root { min-height: 0; }
+  html.vl-app-shell [data-mobile-nav], html.vl-app-shell [data-app-header], html.vl-app-shell [data-more-sheet] { touch-action: none; }
   ::-webkit-scrollbar { width: 0; height: 0; }
   /* Zichtbare schuifbalk voor een lijst die binnen een vast vak schuift
      (kassa-raster, 21-09-2026). Overal elders blijven schuifbalken verborgen

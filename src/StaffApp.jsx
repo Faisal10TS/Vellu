@@ -9,7 +9,7 @@ import {
   getPaymentLinkWithAmount,
   fmt, parseDate, getDays,
   TIMES, DAY_NL, DAY_EN, DAY_ES, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES, MON_NL, MON_EN, MON_ES,
-  DEFAULT_HOURS, T, Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header, isSaleRow, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, salonLangOf, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, staffShareOf,
+  DEFAULT_HOURS, T, Layout, NavIcon, PTitle, SL, ThemeToggle, LangToggle, Header, isSaleRow, curSym, fmtAmt, variantFromPrice, taxForCountry, resolveTax, salonLangOf, readableAccent, onAccentInk, blockAppliesOn, PullToRefresh, useVisualBottomLock, markAppShell, staffShareOf,
   paidAmountOf, outstandingOf, isLateCancel, feeOfAppt, emailErrorCodeOf, paymentPatchForPrice, OPEN_PAY_METHODS, getWhatsAppRefundMsg, partPricesOf, partLabelOf, useDashboardScrollbars,
   salonNow, tzFor, localToUtc, fetchAllRows,
   EmailTypoHint,
@@ -2137,6 +2137,18 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     ["instellingen", "instellingen", t.settings]
   ];
 
+  // Installeerbalk: op mobiel als eerste rij BINNEN de app-schil (zoals
+  // OwnerApp sinds 25-09): ervoor maakte hij in Safari de pagina hoger dan de
+  // 100dvh-schil, waardoor de hele schil kon verschuiven.
+  const installPrompt = (
+    <InstallAppPrompt
+      dismissKey="vellu_install_dismissed_staff"
+      title={lang === "nl" ? "Installeer Vellu" : lang === "es" ? "Instalar Vellu" : "Install Vellu"}
+      subtitle={lang === "nl" ? "Snelle toegang tot je agenda" : lang === "es" ? "Acceso rápido a tu agenda" : "Quick access to your agenda"}
+      lang={lang} c={c}
+    />
+  );
+
   return (
     <Layout accent={accent} rawAccent={salonProfile.accent_color}>
       <PullToRefresh />
@@ -2147,12 +2159,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       {/* Mobile-only PWA install banner — staff are Vellu users just like
           owners (they open their agenda daily), so they get the same install
           nudge. Deliberately NOT shown to salon clients (see ClientApp). */}
-      <InstallAppPrompt
-        dismissKey="vellu_install_dismissed_staff"
-        title={lang === "nl" ? "Installeer Vellu" : lang === "es" ? "Instalar Vellu" : "Install Vellu"}
-        subtitle={lang === "nl" ? "Snelle toegang tot je agenda" : lang === "es" ? "Acceso rápido a tu agenda" : "Quick access to your agenda"}
-        lang={lang} c={c}
-      />
+      {!isMobile && installPrompt}
       {/* Wrapper: on desktop, use fixed 100dvh + overflow:hidden so the sidebar
           stays put while only the main pane scrolls. On mobile, use natural page
           scroll — nesting a scroll container inside 100dvh prevents iOS Safari
@@ -2160,7 +2167,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       {/* Mobiel = app-shell-kolom met vaste hoogte: content scrolt in een eigen
           gebied en de onderbalk is een gewone flex-sibling — geen fixed meer,
           dus de iOS zwevende-balk-bug heeft niets meer om te raken (30-08). */}
-      <div style={{ display: "flex", ...(isMobile ? { height: "100dvh", overflow: "hidden", flexDirection: "column" } : { height: "100dvh", overflow: "hidden" }), background: c.bg, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
+      <div ref={isMobile ? markAppShell : undefined} data-app-shell={isMobile ? "" : undefined} style={{ display: "flex", ...(isMobile ? { height: "100dvh", overflow: "hidden", flexDirection: "column" } : { height: "100dvh", overflow: "hidden" }), background: c.bg, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
+        {isMobile && <div style={{ flexShrink: 0 }}>{installPrompt}</div>}
         {/* Desktop Sidebar */}
         {!isMobile && (
           <aside style={{

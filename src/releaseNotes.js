@@ -14,6 +14,25 @@
 
 export const RELEASES = [
   {
+    // 11-12-2026: in de app op het beginscherm schoof de hele app ~125px
+    // omhoog en bleef zo hangen na een veeg over de onderbalk (Kassa). De
+    // pagina kan nu niet meer meebewegen; verschuift hij toch, dan zet de app
+    // hem zelf terug.
+    id: "2026-12-11b",
+    date: "2026-12-11",
+    title: { nl: "Onderbalk loopt niet meer vast", en: "Bottom bar no longer gets stuck", es: "La barra inferior ya no se bloquea" },
+    items: [
+      {
+        kind: "fix", audience: ["owner", "staff"],
+        text: {
+          nl: "Vegen over de onderbalk in de app op je beginscherm schuift de app niet meer omhoog en laat hem niet meer vastlopen.",
+          en: "Swiping on the bottom bar in the app on your home screen no longer pushes the app up or leaves it stuck.",
+          es: "Deslizar sobre la barra inferior de la app en tu pantalla de inicio ya no desplaza la app hacia arriba ni la deja bloqueada.",
+        },
+      },
+    ],
+  },
+  {
     // 11-12-2026: Instellingen in een nieuwe opmaak: kaarten per onderwerp met
     // korte uitleg + "Meer uitleg", een lijst met onderdelen (computer: links,
     // telefoon: plakbalk bovenaan) en de Opslaan-knop in de salonkleur.
