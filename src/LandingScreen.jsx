@@ -1121,7 +1121,8 @@ function Marquee({ items, c, accent = ACCENT }) {
       {items.map((w, i) => (
         <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 26, padding: "0 13px", fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(24px, 3.6vw, 34px)", lineHeight: 0.91, fontWeight: 400, letterSpacing: "0.04em", color: c.textSub, whiteSpace: "nowrap" }}>
           {w}
-          <span aria-hidden="true" style={{ fontSize: 11, color: accent, opacity: 0.75 }}>✦</span>
+          {/* Dunne staande lijn als scheiding (12-12-2026, Faisal koos optie 5; was een ✦-teken). 0,76em: past binnen de regel, de band blijft even hoog. */}
+          <span aria-hidden="true" style={{ width: 1, height: "0.76em", background: accent, opacity: 0.55, flexShrink: 0 }} />
         </span>
       ))}
     </div>
