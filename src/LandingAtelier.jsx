@@ -1284,7 +1284,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
              volloopt; als het vol is komt het volgende thema. Stil zolang het
              blok niet in beeld is (.run ontbreekt) of de muis op de knoppen
              staat. Bij "minder beweging" geen lijntje, dus ook geen draaien. */
-          .at-th-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: ${EARTH}; opacity: 0.75; transform: scaleX(0); transform-origin: 0 50%; animation-name: atThFill; animation-timing-function: linear; animation-fill-mode: forwards; pointer-events: none; }
+          .at-th-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: ${EARTH}; transform: scaleX(0); transform-origin: 0 50%; animation-name: atThFill; animation-timing-function: linear; animation-fill-mode: forwards; pointer-events: none; }
           @keyframes atThFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
           .at-th:not(.run) .at-th-bar { animation-play-state: paused; }
           @media (hover: hover) { .at-th-tabs:hover .at-th-bar { animation-play-state: paused; } }
