@@ -19,6 +19,9 @@ const MONO = "'SFMono-Regular',Menlo,Consolas,'Courier New',monospace";
 // @font-face binnen @media screen: klassiek Outlook (Word) negeert dat blok.
 const FONTS = `<style>@media screen{@font-face{font-family:'Jost';font-style:normal;font-weight:400 600;src:url(https://www.vellu.cc/fonts/Jost-normal-latin.woff2) format('woff2');}@font-face{font-family:'Cormorant Garamond';font-style:normal;font-weight:300 500;src:url(https://www.vellu.cc/fonts/CormorantGaramond-normal-latin.woff2) format('woff2');}}</style>`;
 const ICON_API = "https://www.vellu.cc/api/email-icon";
+// Ophogen als api/email-icon.js een icoon anders tekent (een jaar cache per
+// URL). 2 = agenda met puntjes, 11-12-2026. Zelfde getal als in send-emails.
+const ICON_V = 2;
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
 
@@ -43,7 +46,7 @@ export function clientKit(accentRaw: unknown) {
   const DK = (() => { const bg = lum([36, 33, 30]); let c: RGB = acc.map((v) => v * 0.75 + 255 * 0.25); for (let i = 0; i < 20 && (lum(c) + 0.05) / (bg + 0.05) < 4.5; i++) c = c.map((v) => v * 0.88 + 255 * 0.12); return hexOf(c); })();
   const D_RING = hexOf(acc.map((v, i) => v * 0.45 + [31, 28, 25][i] * 0.55));
   const RING = hexOf(acc.map((v) => v * 0.32 + 255 * 0.68));
-  const icoUrl = (n: string, m: "light" | "dark") => `${ICON_API}?n=${n}&c=${AC.replace("#", "").toLowerCase()}&m=${m}`;
+  const icoUrl = (n: string, m: "light" | "dark") => `${ICON_API}?n=${n}&c=${AC.replace("#", "").toLowerCase()}&m=${m}&v=${ICON_V}`;
   // Licht zichtbaar, donker verborgen; doc() wisselt ze in donkere modus.
   const dualImg = (n: string, w: number, h: number, style: string) => `<img class="vl-l" src="${icoUrl(n, "light")}" width="${w}" height="${h}" alt="" style="${style}border:0;" /><!--[if !mso]><!--><img class="vl-d" src="${icoUrl(n, "dark")}" width="${w}" height="${h}" alt="" style="display:none;${style.replace(/display:[a-z-]+;/, "")}border:0;max-height:0;overflow:hidden;mso-hide:all;" /><!--<![endif]-->`;
 

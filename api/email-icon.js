@@ -23,6 +23,8 @@
 //       check en h* = grote ronde kop bovenaan een mail)
 //   c: accentkleur zonder #, precies 6 hex
 //   m: light = lichte tegel + donker accent, dark = donkere tegel + licht accent
+//   v: versie, wordt genegeerd; staat er alleen zodat een nieuwe tekening een
+//      nieuwe URL krijgt (v=2 sinds 11-12-2026: agenda met puntjes)
 // Alles is deterministisch per URL: een jaar cachen op de CDN van Vercel, dus
 // elk icoon per kleur wordt maar één keer getekend.
 //
@@ -60,8 +62,18 @@ const arcTo = (p0, r, large, sweep, p1, n = 24) => {
   if (!sweep && da > 0) da -= 2 * Math.PI;
   return Array.from({ length: n + 1 }, (_, i) => [cx + rr * Math.cos(a0 + (da * i) / n), cy + rr * Math.sin(a0 + (da * i) / n)]);
 };
+// Versie van de tekeningen; zie ICON_V in de mailfuncties (11-12-2026: 2).
+const ICON_V = 2;
 const ICONS = {
-  calendar: [rrect(3, 4, 18, 18, 2), [[16, 2], [16, 6]], [[8, 2], [8, 6]], [[3, 10], [21, 10]]],
+  // Met de vijf puntjes van NavIcon calendar/planning (11-12-2026); een punt =
+  // een lijntje van 0,01 lang, net als de punt van tag. Wie een icoon hier anders
+  // tekent: ICON_V hieronder én in send-emails, _shared/clientMail.ts en
+  // _shared/teamMail.ts ophogen, anders blijven Gmail en de CDN het oude plaatje
+  // tonen (een jaar). Eerst deze route live, dan pas de functies. De auth-mails
+  // in supabase/templates/*.html hebben vaste URL's zonder v (check, clock,
+  // user, hrefresh, hbell, hlink, hclock): teken je die anders, zet daar ook &v=.
+  calendar: [rrect(3, 4, 18, 18, 2), [[16, 2], [16, 6]], [[8, 2], [8, 6]], [[3, 10], [21, 10]],
+    [[8, 14], [8.01, 14]], [[12, 14], [12.01, 14]], [[16, 14], [16.01, 14]], [[8, 18], [8.01, 18]], [[12, 18], [12.01, 18]]],
   scissors: [circle(6, 6, 3), circle(6, 18, 3), [[20, 4], [8.12, 15.88]], [[14.47, 14.48], [20, 20]], [[8.12, 8.12], [12, 12]]],
   // M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z + cirkel
   mappin: [[...cubic([21, 10], [21, 17], [12, 23], [12, 23]), ...cubic([12, 23], [12, 23], [3, 17], [3, 10]).slice(1), ...arcTo([3, 10], 9, 0, 1, [21, 10], 36).slice(1)], circle(12, 10, 3)],
@@ -233,7 +245,11 @@ export default function handler(req, res) {
   }
   const body = render(n, c, m);
   res.setHeader("Content-Type", "image/png");
-  res.setHeader("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+  // Vraagt een mail om een nieuwere versie dan deze route kent (functies eerder
+  // live dan de frontend), dan niet cachen: anders blijft het oude plaatje een
+  // jaar onder de nieuwe URL staan.
+  const v = Number(q.v || 0);
+  res.setHeader("Cache-Control", v > ICON_V ? "no-store" : "public, max-age=31536000, s-maxage=31536000, immutable");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.status(200).send(body);
 }

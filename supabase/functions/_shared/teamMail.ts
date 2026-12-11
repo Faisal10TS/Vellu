@@ -19,6 +19,9 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 // (anders viel het voor alle tekst terug op Times New Roman). Zelfde als send-emails.
 const FONTS = `<style>@media screen{@font-face{font-family:'Jost';font-style:normal;font-weight:400 600;src:url(https://www.vellu.cc/fonts/Jost-normal-latin.woff2) format('woff2');}@font-face{font-family:'Cormorant Garamond';font-style:normal;font-weight:300 500;src:url(https://www.vellu.cc/fonts/CormorantGaramond-normal-latin.woff2) format('woff2');}}</style>`;
 const ICON_API = "https://www.vellu.cc/api/email-icon";
+// Ophogen als api/email-icon.js een icoon anders tekent (een jaar cache per
+// URL). 2 = agenda met puntjes, 11-12-2026. Zelfde getal als in send-emails.
+const ICON_V = 2;
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
 
@@ -40,7 +43,7 @@ const RING = mix(ACC, WHITE, 0.32), D_RING = mix(ACC, DARK_BG, 0.45);
 const DK = (() => { const bg = lum([36, 33, 30]); let c: RGB = ACC.map((v) => v * 0.75 + 255 * 0.25); for (let i = 0; i < 20 && (lum(c) + 0.05) / (bg + 0.05) < 4.5; i++) c = c.map((v) => v * 0.88 + 255 * 0.12); return hexOf(c); })();
 
 // ---------- iconen ----------
-const icoUrl = (n: string, m: "light" | "dark") => `${ICON_API}?n=${n}&c=${AC.replace("#", "").toLowerCase()}&m=${m}`;
+const icoUrl = (n: string, m: "light" | "dark") => `${ICON_API}?n=${n}&c=${AC.replace("#", "").toLowerCase()}&m=${m}&v=${ICON_V}`;
 // Licht zichtbaar, donker verborgen; mailDoc wisselt ze in donkere modus.
 // Klassiek Outlook kent display:none niet altijd: donker ook in [if !mso].
 const dualImg = (n: string, w: number, h: number, style: string) => `<img class="vl-l" src="${icoUrl(n, "light")}" width="${w}" height="${h}" alt="" style="${style}border:0;" /><!--[if !mso]><!--><img class="vl-d" src="${icoUrl(n, "dark")}" width="${w}" height="${h}" alt="" style="display:none;${style.replace(/display:[a-z-]+;/, "")}border:0;max-height:0;overflow:hidden;mso-hide:all;" /><!--<![endif]-->`;
