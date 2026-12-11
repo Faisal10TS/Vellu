@@ -26,7 +26,7 @@ import { useNavigate } from "react-router-dom";
 import SupportChat from "./SupportChat.jsx";
 import { supabase } from "./supabase.js";
 import { splitPlace } from "./salonSchema.js";
-import { useSEO, T, Layout, NavIcon, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays, planMatrix,
+import { useSEO, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays, planMatrix,
   setFormatRegion,
 } from "./shared.jsx";
 import {
@@ -591,11 +591,15 @@ function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onNavigate, onOpen
 function AtHeroPhone({ lang, ready }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const services = [
-    { icon: "sparkle", name: L("Gel manicure", "Gel manicure", "Manicura en gel"), min: 45, price: "€38" },
-    { icon: "diamond", name: L("BIAB nieuwe set", "BIAB new set", "BIAB set nuevo"), min: 75, price: "€52" },
-    { icon: "eye", name: "Lash lift", min: 60, price: "€49" },
-    { icon: "star2", name: L("Brow shaping", "Brow shaping", "Diseño de cejas"), min: 20, price: "€18" },
+    { name: L("Gel manicure", "Gel manicure", "Manicura en gel"), min: 45, price: "€38" },
+    { name: L("BIAB nieuwe set", "BIAB new set", "BIAB set nuevo"), min: 75, price: "€52" },
+    { name: "Lash lift", min: 60, price: "€49" },
+    { name: L("Brow shaping", "Brow shaping", "Diseño de cejas"), min: 20, price: "€18" },
   ];
+  // Dienst-iconen zoals op de echte boekingspagina (11-12-2026, Faisal: "the
+  // icons on the booking are old"): dezelfde gok op de dienstnaam
+  // (serviceIconKeyOf) en dezelfde ServiceIcon, dus nagels = nagel met
+  // kwastje, wimpers, wenkbrauwen. Nieuwe tekening = vanzelf ook hier.
   const book = L("Boek", "Book", "Reservar");
   const scale = HERO_PHONE_INNER / HERO_SCREEN_W;
   const notes = [
@@ -650,7 +654,7 @@ function AtHeroPhone({ lang, ready }) {
               </div>
               {services.map((s, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "center", gap: 13, padding: "12px 14px", marginBottom: 10, borderRadius: 13, background: "#F1ECE4", border: "1px solid #E3DCD0", boxShadow: "0 10px 18px -14px rgba(40,30,20,0.35)" }}>
-                  <span style={{ width: 46, height: 46, borderRadius: 9, border: "1px solid #DCD3C5", background: "#F7F3EC", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><NavIcon name={s.icon} size={19} color={EARTH} /></span>
+                  <span style={{ width: 46, height: 46, borderRadius: 9, border: "1px solid #DCD3C5", background: "#F7F3EC", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><ServiceIcon name={serviceIconKeyOf({ name: s.name })} size={25} color={EARTH} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>{s.name}</div>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "#6B5E4E", border: "1px solid #DCD3C5", borderRadius: 6, padding: "3px 8px" }}><NavIcon name="clock" size={11} color="#6B5E4E" />{s.min} min</span>
