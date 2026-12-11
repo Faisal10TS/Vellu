@@ -18561,6 +18561,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 );
               })()}
 
+              {/* Export direct onder de agenda (11-12-2026, TTNB: stond helemaal
+                  onderaan de lijst, en in de dagweergave alleen met de lijst open).
+                  Exporteert de gekozen dag: wél de losse deelblokken (per deel de
+                  echte tijd in de agenda-app), maar de knop telt afspraken, niet
+                  delen. In week en maand staat de dag erbij, anders lijkt het de
+                  hele week of maand. */}
+              {calViewMode !== "year" && calAppts.length > 0 && (
+                <button type="button" data-cal-export className="btn-ghost" style={{ width: "100%", marginBottom: 14, display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center" }} onClick={() => exportCalendar(filteredAgendaAppts.filter(a => a.date === calDate))}>
+                  <NavIcon name="upload" size={13} color="currentColor" /> {lang === "nl" ? `Exporteer ${calAppts.length} afspraak(en)` : lang === "es" ? `Exportar ${calAppts.length} cita(s)` : `Export ${calAppts.length} appointment(s)`}
+                  {calViewMode !== "day" && <span style={{ opacity: 0.7 }}> · {parseDate(calDate).toLocaleDateString(dateLocale(lang), { weekday: "short", day: "numeric", month: "short" })}</span>}
+                </button>
+              )}
+
               {/* Staff-authored block banners (staff_day_overrides). One card
                   per matching row so the owner can unblock each individually. */}
               {calViewMode !== "year" && (salonData.staff_blocks || [])
@@ -18703,13 +18716,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   );
                 })() : (
                   calAppts.map(a => renderApptCard(a))
-                )}
-                {/* Export: wél de losse deelblokken (per deel de echte tijd in de
-                    agenda-app), maar de knop telt afspraken, niet delen. */}
-                {calAppts.length > 0 && (
-                  <button className="btn-ghost" style={{ width: "100%", marginTop: 14, display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center" }} onClick={() => exportCalendar(filteredAgendaAppts.filter(a => a.date === calDate))}>
-                    <NavIcon name="upload" size={13} color="currentColor" /> {lang === "nl" ? `Exporteer ${calAppts.length} afspraak(en)` : lang === "es" ? `Exportar ${calAppts.length} cita(s)` : `Export ${calAppts.length} appointment(s)`}
-                  </button>
                 )}
                 </>)}
               </>)}
