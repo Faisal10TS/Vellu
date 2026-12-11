@@ -30,6 +30,7 @@ import { splitPlace } from "./salonSchema.js";
 import { useSEO, T, Layout, NavIcon, ServiceIcon, serviceIconKeyOf, AT, AT_COLORS, AT_RADIUS, rememberRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays, planMatrix,
   setFormatRegion, selRing,
 } from "./shared.jsx";
+import { nums } from "./siteNums.jsx";
 import {
   SalonFinder, StickyStartPill, ArrowIcon,
   Reveal, KineticLine, HeroEnter, Marquee, TweenedNumber,
@@ -42,6 +43,15 @@ const { ESPRESSO, EARTH, MUSHROOM, PUTTY, BONE } = AT;
 const INK = ESPRESSO;
 const ESPRESSO_DEEP = AT.DEEP;
 const P = AT_COLORS;
+
+// Oswald op de homepage (11-12-2026, Faisal: "put the numbers here all in
+// oswald. and all the titles too"): elke kop en elk getal. 'Vellu Display'
+// staat op 69%, dus maten x1,2 t.o.v. Vellu Heading (koppen) en 1,3em t.o.v.
+// DM Sans/Jost (cijfers dan even hoog als de tekst ernaast, gemeten; nums()
+// in shared.jsx). Bewust niet: de bedrijfsregel in de voet (KVK/BTW zijn
+// nummers, geen getallen), de reviewquotes, de band met beroepen, initialen
+// en kleine labels in hoofdletters (STARTER, kolomkoppen in de voet).
+const OSW = "var(--app-display-font, 'Cormorant Garamond', serif)";
 
 // Nieuwe hero-telefoon (11-11-2026, homepage-review: "de hero toont de
 // backoffice, niet het resultaat"). In de telefoon staat nu de boekingspagina
@@ -101,7 +111,7 @@ function AtMobileBar({ lang, onStart, label }) {
       </button>
       <button type="button" tabIndex={show ? 0 : -1} onClick={onStart}
         style={{ flex: 1, minWidth: 0, height: 48, borderRadius: AT_RADIUS, border: "none", background: ESPRESSO, color: BONE, boxShadow: selRing(ESPRESSO, BONE, false), fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
-        {label || L("Probeer 14 dagen gratis", "Try 14 days free", "Prueba 14 días gratis")}
+        {nums(label || L("Probeer 14 dagen gratis", "Try 14 days free", "Prueba 14 días gratis"))}
       </button>
     </div>
   );
@@ -158,7 +168,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           {avatar("B")}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13.5, fontWeight: 600 }}>Bloom Studio</div>
-            <div style={{ fontSize: 11, color: sub, marginTop: 1 }}>{L("BIAB nieuwe set", "BIAB new set", "BIAB set nuevo")} · 75 min · €52</div>
+            <div style={{ fontSize: 11, color: sub, marginTop: 1 }}>{L("BIAB nieuwe set", "BIAB new set", "BIAB set nuevo")}{nums(" · 75 min · €52")}</div>
           </div>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, color: EARTH, border: `1px solid ${PUTTY}`, borderRadius: 8, padding: "6px 9px", background: BONE }}><NavIcon name="link" size={12} color={EARTH} />vellu.cc/bloomstudio</span>
         </div>
@@ -185,7 +195,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           })}
         </div>
         <div style={{ position: "absolute", left: 22, right: 22, bottom: 20, height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>
-          {L("Boek di 17 nov · 10:00", "Book Tue 17 Nov · 10:00", "Reservar mar 17 nov · 10:00")}
+          {nums(L("Boek di 17 nov · 10:00", "Book Tue 17 Nov · 10:00", "Reservar mar 17 nov · 10:00"))}
         </div>
       </div>
     );
@@ -203,7 +213,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
     return (
       <div style={{ ...card, padding: "20px 24px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26, fontWeight: 400 }}>{L("Afrekenen", "Checkout", "Cobrar")}</div>
+          <div style={{ fontFamily: OSW, fontSize: 31, fontWeight: 400 }}>{L("Afrekenen", "Checkout", "Cobrar")}</div>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 500 }}>{avatar("NS", 28)}Naomi Smit</span>
         </div>
         <div style={{ marginTop: 8 }}>
@@ -225,7 +235,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           ))}
         </div>
         <div style={{ position: "absolute", left: 24, right: 24, bottom: 20 }}>
-          <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00")}</div>
+          <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{nums(L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00"))}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 11, color: sub, marginTop: 9 }}><NavIcon name="mail" size={12} color={sub} />{L("De factuur gaat per mail naar Naomi", "The invoice is emailed to Naomi", "La factura se envía a Naomi por correo")}</div>
         </div>
       </div>
@@ -244,14 +254,14 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           {avatar("SJ", 42)}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 600 }}>Sophie Jansen</div>
-            <div style={{ fontSize: 11, color: sub, marginTop: 2 }}>{L("9 bezoeken", "9 visits", "9 visitas")} · Signature facial</div>
+            <div style={{ fontSize: 11, color: sub, marginTop: 2 }}>{nums(L("9 bezoeken", "9 visits", "9 visitas"))} · Signature facial</div>
           </div>
-          <span style={{ fontSize: 10.5, color: EARTH, border: `1px solid ${PUTTY}`, borderRadius: 8, padding: "6px 9px", background: BONE, whiteSpace: "nowrap" }}>{L("Volgende: di 17 nov · 14:30", "Next: Tue 17 Nov · 14:30", "Próxima: mar 17 nov · 14:30")}</span>
+          <span style={{ fontSize: 10.5, color: EARTH, border: `1px solid ${PUTTY}`, borderRadius: 8, padding: "6px 9px", background: BONE, whiteSpace: "nowrap" }}>{nums(L("Volgende: di 17 nov · 14:30", "Next: Tue 17 Nov · 14:30", "Próxima: mar 17 nov · 14:30"))}</span>
         </div>
         <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 12, background: BONE, border: `1px solid ${PUTTY}` }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <span style={label}>{L("Stempelkaart", "Loyalty card", "Tarjeta de fidelidad")}</span>
-            <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 19 }}>7 / 10</span>
+            <span style={{ fontFamily: OSW, fontSize: 23 }}>7 / 10</span>
           </div>
           <div style={{ display: "flex", gap: 7, marginTop: 9 }}>
             {Array.from({ length: 10 }, (_, i) => (
@@ -270,7 +280,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
             <div key={a.t} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0" }}>
               <span style={{ width: 28, height: 28, borderRadius: 8, background: `${EARTH}14`, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><NavIcon name={a.icon} size={13} color={EARTH} /></span>
               <span style={{ fontSize: 12.5, fontWeight: 500, flex: 1 }}>{a.t}</span>
-              <span style={{ fontSize: 10.5, color: sub }}>{a.m}</span>
+              <span style={{ fontSize: 10.5, color: sub }}>{nums(a.m)}</span>
             </div>
           ))}
         </div>
@@ -294,8 +304,8 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
   return (
     <div style={{ ...card, padding: "18px 22px" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-        <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 26 }}>{L("Vandaag", "Today", "Hoy")}</span>
-        <span style={{ fontSize: 11.5, color: sub }}>{L("di 17 nov", "Tue 17 Nov", "mar 17 nov")}</span>
+        <span style={{ fontFamily: OSW, fontSize: 31 }}>{L("Vandaag", "Today", "Hoy")}</span>
+        <span style={{ fontSize: 11.5, color: sub }}>{nums(L("di 17 nov", "Tue 17 Nov", "mar 17 nov"))}</span>
         <span style={{ flex: 1 }} />
         {[[you, EARTH], ["Noor", MUSHROOM]].map(([n, col]) => (
           <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, marginLeft: 12 }}><span style={{ width: 9, height: 9, borderRadius: "50%", background: col }} />{n}</span>
@@ -303,7 +313,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
       </div>
       <div style={{ position: "relative", marginTop: 14, height: ROW * 6, display: "grid", gridTemplateColumns: "44px 1fr 1fr", columnGap: 8 }}>
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} style={{ position: "absolute", left: 0, right: 0, top: i * ROW, borderTop: `1px solid ${PUTTY}`, fontSize: 10, color: sub, paddingTop: 3 }}>{String(9 + i).padStart(2, "0")}:00</div>
+          <div key={i} style={{ position: "absolute", left: 0, right: 0, top: i * ROW, borderTop: `1px solid ${PUTTY}`, fontFamily: OSW, fontSize: 13, color: sub, paddingTop: 3 }}>{String(9 + i).padStart(2, "0")}:00</div>
         ))}
         {appts.map((a) => {
           const h = Math.max(22, top(a.e) - top(a.s) - 3);
@@ -311,7 +321,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           return (
             <div key={a.s + a.col} style={{ position: "absolute", zIndex: 1, top: top(a.s) + 2, height: h, left: a.col === 0 ? 52 : "calc(52px + (100% - 52px) / 2 + 4px)", width: "calc((100% - 52px) / 2 - 4px)", boxSizing: "border-box", borderRadius: 8, background: a.col === 0 ? "#ECE5DA" : "#F3EBDD", borderLeft: `3px solid ${col}`, padding: "4px 8px", overflow: "hidden" }}>
               <div style={{ fontSize: 11.5, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.t}</div>
-              {h > 34 && <div style={{ fontSize: 10.5, color: sub, whiteSpace: "nowrap" }}>{a.s} · {a.c}</div>}
+              {h > 34 && <div style={{ fontSize: 10.5, color: sub, whiteSpace: "nowrap" }}>{nums(a.s)} · {a.c}</div>}
             </div>
           );
         })}
@@ -339,12 +349,12 @@ function AtStepVisual({ n, lang }) {
     return (
       <div style={{ ...box, display: "flex", alignItems: "center", gap: 10 }}>
         <div style={{ width: 98, flexShrink: 0, background: "#FFFDF8", border: `1px solid ${PUTTY}`, borderRadius: 6, padding: "8px 7px 9px", boxShadow: "0 8px 14px -10px rgba(69,58,43,0.5)" }}>
-          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontStyle: "italic", fontSize: 13, marginBottom: 4 }}>{L("Prijslijst", "Price list", "Precios")}</div>
+          <div style={{ fontFamily: OSW, fontSize: 15.5, marginBottom: 4 }}>{L("Prijslijst", "Price list", "Precios")}</div>
           {items.map(([nm, p]) => (
             <div key={nm} style={{ display: "flex", alignItems: "baseline", gap: 2, fontSize: 8.5, color: sub, lineHeight: 1.7 }}>
               <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</span>
               <span style={{ flex: 1, borderBottom: `1px dotted ${MUSHROOM}`, minWidth: 4 }} />
-              <span>{p}</span>
+              <span style={{ fontFamily: OSW, fontSize: 11, lineHeight: 1 }}>{p}</span>
             </div>
           ))}
         </div>
@@ -354,7 +364,7 @@ function AtStepVisual({ n, lang }) {
             <div key={nm} style={{ ...chip, padding: "5px 8px", gap: 5 }}>
               <NavIcon name="check" size={11} color={EARTH} />
               <span style={{ fontSize: 10.5, fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</span>
-              <span style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 13 }}>€{p}</span>
+              <span style={{ fontFamily: OSW, fontSize: 15.5 }}>€{p}</span>
             </div>
           ))}
         </div>
@@ -491,7 +501,7 @@ function AtFeatureThemes({ lang }) {
             <span className="at-th-num">{String(i + 1).padStart(2, "0")}</span>
             <span className="at-th-tabtext">
               <span className="at-th-title">{th.title}</span>
-              <span className="at-th-lead">{th.lead}</span>
+              <span className="at-th-lead">{nums(th.lead)}</span>
             </span>
             <span className="at-th-go" aria-hidden="true"><ArrowIcon size={13} /></span>
             {auto && i === active && (
@@ -637,7 +647,7 @@ function AtHeroPhone({ lang, ready }) {
           <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: HERO_SCREEN_W, height: HERO_SCREEN_H, transform: `scale(${scale})`, transformOrigin: "0 0", fontFamily: "'Jost',sans-serif", color: "#2B2420" }}>
             {/* Statusbalk */}
             <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 48, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 30px", zIndex: 3, color: BONE }}>
-              <span style={{ fontSize: 16, fontWeight: 600 }}>9:41</span>
+              <span style={{ fontFamily: OSW, fontSize: 20.5, fontWeight: 500 }}>9:41</span>
               <div style={{ position: "absolute", top: 11, left: "50%", transform: "translateX(-50%)", width: 118, height: 34, borderRadius: 100, background: "#000" }} />
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <div style={{ display: "flex", alignItems: "flex-end", gap: 2 }}>{[5, 8, 11, 14].map((h) => <span key={h} style={{ width: 3.5, height: h, borderRadius: 1, background: BONE }} />)}</div>
@@ -650,7 +660,7 @@ function AtHeroPhone({ lang, ready }) {
               <div style={{ fontSize: 13, letterSpacing: "0.26em", textTransform: "uppercase", opacity: 0.82, marginTop: 4 }}>Amsterdam</div>
               <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14, marginTop: 16, opacity: 0.95 }}>
                 <NavIcon name="clock" size={14} color={BONE} />
-                <span>{L("Eerstvolgend", "Next available", "Próxima disponibilidad")} <b style={{ fontWeight: 600 }}>{L("Vandaag 15:00", "Today 15:00", "Hoy 15:00")}</b></span>
+                <span>{L("Eerstvolgend", "Next available", "Próxima disponibilidad")} <b style={{ fontWeight: 600 }}>{nums(L("Vandaag 15:00", "Today 15:00", "Hoy 15:00"))}</b></span>
               </div>
               <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
                 <span style={{ display: "inline-flex", padding: 3, borderRadius: 9, border: `1.5px solid ${BONE}` }}>
@@ -674,10 +684,10 @@ function AtHeroPhone({ lang, ready }) {
                   <span style={{ width: 46, height: 46, borderRadius: 9, border: "1px solid #DCD3C5", background: "#F7F3EC", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><ServiceIcon name={serviceIconKeyOf({ name: s.name })} size={25} color={EARTH} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>{s.name}</div>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "#6B5E4E", border: "1px solid #DCD3C5", borderRadius: 6, padding: "3px 8px" }}><NavIcon name="clock" size={11} color="#6B5E4E" />{s.min} min</span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "#6B5E4E", border: "1px solid #DCD3C5", borderRadius: 6, padding: "3px 8px" }}><NavIcon name="clock" size={11} color="#6B5E4E" />{nums(`${s.min} min`)}</span>
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 19, marginBottom: 6 }}>{s.price}</div>
+                    <div style={{ fontFamily: OSW, fontSize: 22.5, marginBottom: 6 }}>{s.price}</div>
                     <span style={{ display: "inline-block", padding: "7px 12px", borderRadius: 7, background: EARTH, color: BONE, boxShadow: phoneRing(EARTH), fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{book}</span>
                   </div>
                 </div>
@@ -699,9 +709,9 @@ function AtHeroPhone({ lang, ready }) {
             <span style={{ minWidth: 0, flex: 1 }}>
               <span className="at-hero-note-head">
                 <span className="at-hero-note-title">{n.title}</span>
-                <span className="at-hero-note-meta">{n.meta}</span>
+                <span className="at-hero-note-meta">{nums(n.meta)}</span>
               </span>
-              <span className="at-hero-note-sub">{n.sub}</span>
+              <span className="at-hero-note-sub">{nums(n.sub)}</span>
             </span>
           </div>
         </div>
@@ -749,7 +759,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
   const cell = (v, dark) => {
     if (v === true) return <NavIcon name="check" size={15} color={dark ? INK : EARTH} />;
     if (v === false) return <span aria-label={L("niet inbegrepen", "not included", "no incluido")} style={{ display: "inline-block", width: 12, height: 1.5, background: `${EARTH}66`, verticalAlign: "middle" }} />;
-    return <span style={{ fontSize: 12, fontWeight: 600, color: INK }}>{v}</span>;
+    return <span style={{ fontSize: 12, fontWeight: 600, color: INK }}>{nums(v)}</span>;
   };
   return (
     <div style={{ maxWidth: 820, margin: "30px auto 0" }}>
@@ -768,7 +778,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
             {/* Kop met kruisje */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "18px clamp(14px, 3vw, 26px) 14px", borderBottom: `1px solid ${PUTTY}` }}>
               <div>
-                <div id="at-cmp-title" style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(22px, 3vw, 28px)", color: INK, lineHeight: 1.1 }}>Starter <span style={{ color: EARTH, fontStyle: "italic", fontSynthesis: "weight" }}>vs</span> Professional</div>
+                <div id="at-cmp-title" style={{ fontFamily: OSW, fontSize: "clamp(26px, 3.6vw, 34px)", color: INK, lineHeight: 1.1 }}>Starter <span style={{ color: EARTH, fontStyle: "italic", fontSynthesis: "weight" }}>vs</span> Professional</div>
                 <div style={{ fontSize: 12, color: P.textLabel, marginTop: 4 }}>{L("Alles wat elk plan bevat, naast elkaar.", "Everything each plan includes, side by side.", "Todo lo que incluye cada plan, lado a lado.")}</div>
               </div>
               <button type="button" ref={closeRef} data-plan-compare-close onClick={closeModal} aria-label={L("Sluiten", "Close", "Cerrar")}
@@ -797,7 +807,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
                 const last = gi === groups.length - 1 && ri === g.rows.length - 1;
                 return (
                   <div key={ri} role="row" data-cmp-row className="at-cmp-row" style={{ padding: "10px clamp(14px, 3vw, 26px)", borderBottom: last ? "none" : `1px solid ${PUTTY}99` }}>
-                    <div role="cell" style={{ fontSize: 13, color: P.textSub, lineHeight: 1.45, paddingRight: 10 }}>{label}</div>
+                    <div role="cell" style={{ fontSize: 13, color: P.textSub, lineHeight: 1.45, paddingRight: 10 }}>{nums(label)}</div>
                     <div role="cell" style={{ textAlign: "center" }}>{cell(starter)}</div>
                     <div role="cell" className="at-cmp-pro" style={{ textAlign: "center" }}>{cell(pro, true)}</div>
                   </div>
@@ -812,7 +822,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
                       (Faisal 11-11); nu espresso zoals de andere knoppen. */}
                   <button type="button" data-plan-compare-start onClick={() => { closeModal(); onStart(); }}
                     style={{ padding: "16px 36px", borderRadius: AT_RADIUS, border: "none", background: INK, color: BONE, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", boxShadow: `${selRing(INK, P.bgCard, false)}, 0 16px 30px -16px rgba(40,30,20,0.6)` }}>
-                    {startLabel}
+                    {nums(startLabel)}
                   </button>
                 </div>
               )}
@@ -851,7 +861,7 @@ function AtHead({ title, accent, sub, tone = "bone" }) {
   return (
     <div style={{ textAlign: "center", marginBottom: 42 }}>
       <Reveal from="translateY(14px)" duration={0.55}>
-        <h2 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(30px, 5.4vw, 46px)", fontWeight: 300, lineHeight: 1.1, color: titleCol, letterSpacing: "0.01em" }}>{body}</h2>
+        <h2 style={{ fontFamily: OSW, fontSize: "clamp(36px, 6.5vw, 55px)", fontWeight: 300, lineHeight: 1.1, color: titleCol, letterSpacing: "0.01em" }}>{body}</h2>
       </Reveal>
       {sub && (
         <Reveal delay={160}>
@@ -900,7 +910,7 @@ function SalonRatingLine({ lang, sum }) {
     // de tekst, allebei gecentreerd, i.p.v. sterren links naast twee regels.
     <div data-hero-rating style={{ marginTop: 12, display: "inline-flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: "6px 10px", fontSize: 12, color: INK, letterSpacing: "0.03em" }}>
       <StarRow value={avg} />
-      <span><strong style={{ fontWeight: 600 }}>{avgStr}</strong>{rest}</span>
+      <span><strong style={{ fontWeight: 600 }}>{nums(avgStr)}</strong>{nums(rest)}</span>
     </div>
   );
 }
@@ -1233,17 +1243,17 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-th-tab:hover .at-th-go { color: ${EARTH}; transform: translateX(3px); }
           .at-th-tab.on .at-th-go { color: ${EARTH}; }
           .at-th-tab:focus-visible { outline: 2px solid ${EARTH}; outline-offset: 2px; }
-          .at-th-num { font-family: var(--display-font, 'Cormorant Garamond', serif); font-size: 15px; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease; }
+          .at-th-num { font-family: ${OSW}; font-size: 18px; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease; }
           .at-th-tab.on .at-th-num { color: ${EARTH}; }
           .at-th-tabtext { display: flex; flex-direction: column; min-width: 0; }
-          .at-th-title { font-family: var(--display-font, 'Cormorant Garamond', serif); font-size: 17px; line-height: 1.15; color: ${INK}; }
+          .at-th-title { font-family: ${OSW}; font-size: 20px; line-height: 1.15; color: ${INK}; }
           .at-th-lead { display: none; }
           @media (min-width: 900px) {
             .at-th-tabs { gap: 10px; }
             .at-th-tab { padding: 16px 18px; gap: 16px; }
             .at-th-go { display: inline-flex; }
-            .at-th-num { font-size: 22px; }
-            .at-th-title { font-size: 25px; }
+            .at-th-num { font-size: 26px; }
+            .at-th-title { font-size: 30px; }
             .at-th-lead { display: block; font-size: 13px; color: #6b5d4a; margin-top: 4px; line-height: 1.5; }
           }
           .at-th-stage { grid-area: stage; min-width: 0; }
@@ -1284,7 +1294,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-th-panel:not([hidden]) .at-th-points li:nth-child(3) { animation-delay: 0.34s; }
           .at-th-panel:not([hidden]) .at-th-points li:nth-child(4) { animation-delay: 0.41s; }
           .at-th-detail { grid-area: detail; }
-          .at-th-panel-lead { font-family: var(--display-font, 'Cormorant Garamond', serif); font-style: italic; font-size: 21px; color: ${EARTH}; margin-bottom: 10px; }
+          .at-th-panel-lead { font-family: ${OSW}; font-size: 25px; color: ${EARTH}; margin-bottom: 10px; }
           @media (min-width: 900px) { .at-th-panel-lead { display: none; } .at-th-detail { padding-left: 18px; } }
           .at-th-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
           .at-th-points li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.55; color: #4f4333; }
@@ -1445,9 +1455,9 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             binnenkwam. Zelfde belofte als het aanmeldscherm. */}
         {invite?.name && (
           <div data-invite-bar style={{ position: "relative", zIndex: 41, background: INK, color: BONE, textAlign: "center", padding: `calc(9px + env(safe-area-inset-top, 0px)) ${pad} 9px`, fontSize: 12.5, lineHeight: 1.5 }}>
-            {lang === "nl" ? <>Uitgenodigd door <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>je krijgt {refReward} gratis (actie t/m {refUntil}).</> : <>je eerste maand is gratis.</>}</>
-              : lang === "es" ? <>Invitación de <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>tienes {refReward} gratis (promoción hasta el {refUntil}).</> : <>tu primer mes es gratis.</>}</>
-              : <>Invited by <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>you get {refReward} free (offer until {refUntil}).</> : <>your first month is free.</>}</>}
+            {lang === "nl" ? <>Uitgenodigd door <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>je krijgt {nums(refReward)} gratis (actie t/m {nums(refUntil)}).</> : <>je eerste maand is gratis.</>}</>
+              : lang === "es" ? <>Invitación de <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>tienes {nums(refReward)} gratis (promoción hasta el {nums(refUntil)}).</> : <>tu primer mes es gratis.</>}</>
+              : <>Invited by <strong style={{ fontWeight: 600 }}>{invite.name}</strong>: {refLonger ? <>you get {nums(refReward)} free (offer until {nums(refUntil)}).</> : <>your first month is free.</>}</>}
             {" "}
             <button onClick={() => ownerStart()} data-invite-start style={{ background: "none", border: "none", cursor: "pointer", color: BONE, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12.5, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3, padding: "0 2px" }}>
               {lang === "nl" ? "Maak je pagina" : lang === "es" ? "Crea tu página" : "Create your page"} <ArrowIcon size={12} />
@@ -1494,20 +1504,20 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   {t.heroTag}
                 </div>
               </HeroEnter>
-              <h1 style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(44px, 8vw, 78px)", fontWeight: 300, letterSpacing: "0.01em", lineHeight: 1.02, marginBottom: 20, color: INK }}>
+              <h1 style={{ fontFamily: OSW, fontSize: "clamp(53px, 9.6vw, 94px)", fontWeight: 300, letterSpacing: "0.01em", lineHeight: 1.02, marginBottom: 20, color: INK }}>
                 <KineticLine ready={heroReady} delay={120}>{t.heroTitle}</KineticLine>
                 <KineticLine ready={heroReady} delay={260}>{t.heroTitle2}</KineticLine>
                 <KineticLine ready={heroReady} delay={400}><em style={{ fontStyle: "italic", color: EARTH, fontWeight: 400 }}>{t.heroBrand}</em></KineticLine>
               </h1>
               <HeroEnter ready={heroReady} delay={580}>
                 <p data-hero-intro style={{ fontSize: "clamp(14px, 2vw, 16px)", color: P.textSub, lineHeight: 1.75, maxWidth: 460, marginBottom: 26, marginLeft: "auto", marginRight: "auto" }}>
-                  {t.heroSub}
+                  {nums(t.heroSub)}
                 </p>
               </HeroEnter>
               <HeroEnter ready={heroReady} delay={700}>
                 <div className="at-ctas">
                   <button className="btn-primary" style={{ padding: "17px 38px", fontSize: 11 }} onClick={() => ownerStart()}>
-                    {startLabel}
+                    {nums(startLabel)}
                   </button>
                   <button onClick={() => scrollToSection("how-it-works")} data-hero-how
                     style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, paddingBottom: 4 }}>
@@ -1601,7 +1611,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                               taalknoppen van de salonpagina af (Faisal 11-11). */}
                           {(() => { const ink = s.bar === "#0c0b09" ? "#F4EFE6" : "#1f1a15"; return (
                             <div aria-hidden="true" className="at-show-bar" style={{ color: ink }}>
-                              <span>9:41</span>
+                              <span style={{ fontFamily: OSW, fontSize: 13, fontWeight: 500 }}>9:41</span>
                               <span className="at-show-island" />
                               <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 1.5 }}>{[3, 5, 7, 9].map((h) => <span key={h} style={{ width: 2.2, height: h, borderRadius: 1, background: ink }} />)}<span style={{ width: 15, height: 8, borderRadius: 2.5, border: `1px solid ${ink}`, marginLeft: 4, padding: 1, boxSizing: "border-box", display: "inline-block" }}><span style={{ display: "block", width: "70%", height: "100%", borderRadius: 1, background: ink }} /></span></span>
                             </div>
@@ -1611,7 +1621,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                       </div>
                     </a>
                     <div style={{ textAlign: "center", marginTop: 16, maxWidth: 230, marginLeft: "auto", marginRight: "auto" }}>
-                      <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 23, color: INK }}>{s.name}</div>
+                      <div style={{ fontFamily: OSW, fontSize: 27.5, color: INK }}>{s.name}</div>
                       <div style={{ fontSize: 11, color: EARTH, letterSpacing: "0.08em", marginTop: 2 }}>{s.place}</div>
                       <div data-show-what style={{ fontSize: 12.5, color: P.textSub, marginTop: 8, lineHeight: 1.45 }}>{lang === "nl" ? s.what.nl : lang === "es" ? s.what.es : s.what.en}</div>
                       <a href={`/${s.slug}`} target="_blank" rel="noopener" data-show-book style={{ marginTop: 14, padding: "11px 20px", borderRadius: R, border: `1px solid ${INK}`, background: "transparent", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: INK, display: "inline-flex", alignItems: "center", gap: 7, textDecoration: "none" }}>
@@ -1664,9 +1674,9 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                       de hare (Faisal 15-09: "niet naar links gedrukt"). */}
                   {/* lining-nums: Cormorant tekent standaard "oude" cijfers, en
                       dan leek de 1 op een Romeinse I (Faisal 11-11). */}
-                  <div data-step-num style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(40px, 6.4vw, 72px)", fontWeight: 300, color: MUSHROOM, lineHeight: 0.9, textAlign: "center", fontVariantNumeric: "lining-nums", fontFeatureSettings: '"lnum" 1' }}>{s.n}</div>
+                  <div data-step-num style={{ fontFamily: OSW, fontSize: "clamp(48px, 7.7vw, 86px)", fontWeight: 300, color: MUSHROOM, lineHeight: 0.9, textAlign: "center", fontVariantNumeric: "lining-nums", fontFeatureSettings: '"lnum" 1' }}>{s.n}</div>
                   <div data-step-text style={{ textAlign: "center" }}>
-                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(21px, 3vw, 28px)", fontWeight: 400, color: INK, marginBottom: 8 }}>{s.title}</div>
+                    <div style={{ fontFamily: OSW, fontSize: "clamp(25px, 3.6vw, 34px)", fontWeight: 400, color: INK, marginBottom: 8 }}>{s.title}</div>
                     <div style={{ fontSize: 13.5, color: P.textLabel, lineHeight: 1.75, maxWidth: 560, margin: "0 auto" }}>{s.desc}</div>
                   </div>
                   <div className="at-step-vis" aria-hidden="true"><AtStepVisual n={s.n} lang={lang} /></div>
@@ -1725,7 +1735,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                       {opt.label}
                       {opt.key === "yearly" && (
                         <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: "0.08em", whiteSpace: "nowrap", padding: "3px 8px", borderRadius: 4, background: active ? PUTTY : `${EARTH}26`, color: active ? INK : EARTH }}>
-                          {t.twoMonthsFree}
+                          {nums(t.twoMonthsFree)}
                         </span>
                       )}
                     </button>
@@ -1755,7 +1765,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     <div className={`at-yearline${billingCycle === "yearly" ? " open" : ""}`} aria-hidden={billingCycle !== "yearly"}>
                       <div>
                         <div style={{ fontSize: 11, paddingTop: 6, color: dark ? `${BONE}99` : P.textSub }}>
-                          {t.yearlyEquivalent.replace("{m}", (yearlyTotal / 12).toFixed(2).replace(".", ","))} · <span style={{ color: dark ? MUSHROOM : EARTH }}>{t.twoMonthsFree}</span>
+                          {nums(t.yearlyEquivalent.replace("{m}", (yearlyTotal / 12).toFixed(2).replace(".", ",")))} · <span style={{ color: dark ? MUSHROOM : EARTH }}>{nums(t.twoMonthsFree)}</span>
                         </div>
                       </div>
                     </div>
@@ -1763,7 +1773,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 26 }}>
                       {(lang === "nl" ? plan.features.nl : lang === "es" ? plan.features.es : plan.features.en).map((f, j) => (
                         <div key={j} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: dark ? `${BONE}dd` : P.textSub }}>
-                          <NavIcon name="check" size={13} color={dark ? MUSHROOM : EARTH} />{f}
+                          <NavIcon name="check" size={13} color={dark ? MUSHROOM : EARTH} />{nums(f)}
                         </div>
                       ))}
                     </div>
@@ -1822,7 +1832,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     </div>
                     <div style={{ display: "grid", gridTemplateRows: open ? "1fr" : "0fr", transition: "grid-template-rows 0.4s cubic-bezier(0.22, 1, 0.36, 1)" }}>
                       <div style={{ overflow: "hidden" }}>
-                        <div className="at-faq-answer" style={{ padding: "0 24px 20px", fontSize: 13.5, color: "#5f5240", lineHeight: 1.75, maxWidth: 640 }}>{a}</div>
+                        <div className="at-faq-answer" style={{ padding: "0 24px 20px", fontSize: 13.5, color: "#5f5240", lineHeight: 1.75, maxWidth: 640 }}>{nums(a)}</div>
                       </div>
                     </div>
                   </div>
@@ -1851,12 +1861,12 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           <div aria-hidden="true" style={{ position: "absolute", top: "-30%", right: "6%", width: "40%", height: "80%", background: `radial-gradient(ellipse at center, ${EARTH}55 0%, transparent 65%)`, pointerEvents: "none" }} />
           <div style={{ maxWidth: maxW, margin: "0 auto", paddingTop: "clamp(44px, 10vw, 110px)", paddingBottom: "clamp(36px, 8vw, 110px)", paddingLeft: pad, paddingRight: pad, textAlign: "center", position: "relative" }}>
             <Reveal>
-              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(32px, 6vw, 54px)", fontWeight: 300, color: BONE, lineHeight: 1.12, marginBottom: 16 }}>
+              <div style={{ fontFamily: OSW, fontSize: "clamp(38px, 7.2vw, 65px)", fontWeight: 300, color: BONE, lineHeight: 1.12, marginBottom: 16 }}>
                 {t.ctaTitle}
               </div>
             </Reveal>
             <Reveal delay={110}>
-              <p style={{ fontSize: 14, color: MUSHROOM, marginBottom: 34, lineHeight: 1.7 }}>{t.ctaSub}</p>
+              <p style={{ fontSize: 14, color: MUSHROOM, marginBottom: 34, lineHeight: 1.7 }}>{nums(t.ctaSub)}</p>
             </Reveal>
             {/* Twee uitgangen (Faisal 15-09): de bone trialknop én de stille
                 link naar de voorbeeldpagina voor wie nog niet wil aanmelden;
@@ -1866,7 +1876,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               <div className="at-ctas" style={{ justifyContent: "center", gap: 22 }} data-finale-ctas>
                 <button onClick={() => ownerStart()}
                   style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: `${selRing(BONE, INK, false)}, 0 18px 44px -18px rgba(0,0,0,0.55)` }}>
-                  {startLabel}
+                  {nums(startLabel)}
                 </button>
                 <button onClick={() => navigate("/bloomstudio")} data-finale-example
                   style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
@@ -1876,12 +1886,12 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             </Reveal>
             <Reveal delay={280}>
               <div data-finale-reassure style={{ marginTop: 26, fontSize: 12, color: MUSHROOM, letterSpacing: "0.04em", lineHeight: 1.8 }}>
-                {(lang === "nl"
+                {nums((lang === "nl"
                   ? [freeChip, "0% commissie", "jouw klanten blijven jouw klanten"]
                   : lang === "es"
                     ? [freeChip, "0% de comisión", "tus clientes siguen siendo tuyos"]
                     : [freeChip, "0% commission", "your clients stay yours"]
-                ).join("  ·  ")}
+                ).join("  ·  "))}
               </div>
             </Reveal>
           </div>
@@ -1914,7 +1924,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             en anders hangt hij over de voetregels (Faisal 16-09). */}
         {isMobile
           ? <AtMobileBar lang={lang} onStart={() => ownerStart()} label={invited ? startLabel : undefined} />
-          : <StickyStartPill onClick={() => ownerStart()} label={startLabel} bg={INK} fg={BONE} radius={R} ring={BONE} hideWhenInView="[data-finale-ctas]" />}
+          : <StickyStartPill onClick={() => ownerStart()} label={startLabel} labelNode={nums(startLabel)} bg={INK} fg={BONE} radius={R} ring={BONE} hideWhenInView="[data-finale-ctas]" />}
         <SupportChat
           lang={lang}
           c={P}

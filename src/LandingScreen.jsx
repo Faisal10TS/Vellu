@@ -9,6 +9,7 @@ import {
   fetchAllRows, fmtAmt, RESERVED_SLUGS, US_TIMEZONES, guessUsTimezone,
   setFormatRegion, EmailTypoHint, selRing,
 } from "./shared.jsx";
+import { nums } from "./siteNums.jsx";
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
   setFormatRegion(null); // VS fase 2: geen salon, dus de gewone Vellu-schrijfwijze
@@ -875,7 +876,7 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
                         ? <img src={s.logo_url} alt={lang === "nl" ? `Logo van ${s.business_name}` : lang === "es" ? `Logo de ${s.business_name}` : `${s.business_name} logo`} loading="lazy" decoding="async" style={{ width: 40, height: 40, borderRadius: 13, objectFit: "cover", border: `2.5px solid ${c.bgCard}`, background: c.bgCard, flexShrink: 0 }} />
                         : <div style={{ width: 40, height: 40, borderRadius: 13, background: `linear-gradient(135deg, ${acc}, ${acc}88)`, border: `2.5px solid ${c.bgCard}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: "#1a1713", flexShrink: 0 }}>{(s.business_name || "?").trim().slice(0, 1).toUpperCase()}</div>}
                     </div>
-                    <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, marginTop: 8, color: c.text, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.business_name}</div>
+                    <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 21.5, marginTop: 8, color: c.text, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.business_name}</div>
                     <div style={{ fontSize: 10, color: c.textMuted, marginTop: 3, letterSpacing: "0.03em" }}>{[cityOf(s), s.country_code].filter(Boolean).join(" · ")}</div>
                     {/* What this business does — its own first categories,
                         in the visitor's language, truncated to one line. */}
@@ -895,9 +896,9 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
             <button className="salon-card" data-salon-cta onClick={() => navigate("/owner?signup=1")} aria-label={t.findSalonCta}
               style={{ border: `1.5px dashed ${accent}66`, background: `${accent}08`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: 168, padding: "18px 14px", textAlign: "center" }}>
               <div style={{ width: 36, height: 36, borderRadius: "50%", border: `1.5px dashed ${accent}88`, display: "flex", alignItems: "center", justifyContent: "center", color: accent, fontSize: 18, marginBottom: 10 }}>+</div>
-              <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, color: c.text }}>{t.findSalonCta}</div>
-              <div style={{ fontSize: 10, color: c.textLabel, marginTop: 4, lineHeight: 1.5 }}>{t.findSalonCtaSub}</div>
-              <div style={{ marginTop: 10, padding: "6px 14px", borderRadius: smallRadius, background: accent, color: "#fff", fontSize: 10, fontWeight: 600 }}>{t.startFree}</div>
+              <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 21.5, color: c.text }}>{t.findSalonCta}</div>
+              <div style={{ fontSize: 10, color: c.textLabel, marginTop: 4, lineHeight: 1.5 }}>{nums(t.findSalonCtaSub)}</div>
+              <div style={{ marginTop: 10, padding: "6px 14px", borderRadius: smallRadius, background: accent, color: "#fff", fontSize: 10, fontWeight: 600 }}>{nums(t.startFree)}</div>
             </button>
           </div>
           </div>
@@ -934,7 +935,9 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
 // schuift, verdwijnt de zwevende knop — anders hangt hij over de voetregels.
 // ring: de paginakleur voor de spleet van de Opslaan-ring (homepage, 11-12-2026);
 // zonder ring blijft de knop vlak.
-function StickyStartPill({ onClick, label, bg = ACCENT, fg = "#fff", radius = 100, hideWhenInView = null, ring = null }) {
+// labelNode (11-12-2026): zelfde tekst als opgemaakte node (de homepage zet
+// er de cijfers in Oswald in); aria-label blijft de gewone tekst.
+function StickyStartPill({ onClick, label, labelNode = null, bg = ACCENT, fg = "#fff", radius = 100, hideWhenInView = null, ring = null }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const onScroll = () => {
@@ -971,7 +974,7 @@ function StickyStartPill({ onClick, label, bg = ACCENT, fg = "#fff", radius = 10
         transition: "opacity 0.25s, transform 0.25s",
       }}
     >
-      {label}
+      {labelNode || label}
     </button>
   );
 }
