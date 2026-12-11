@@ -14949,7 +14949,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
   const navItems = [
     ["dashboard", "dashboard", t.dashboard],
-    ["agenda", "agenda", t.agenda],
+    ["agenda", "planning", t.agenda], // zelfde icoon als Planning in Instellingen (11-12-2026)
     // Kassa: volwaardig verkooppunt (producten + kadobonnen) voor
     // Professional — Starter ziet de tab ook, maar krijgt een upsell.
     // "Kassa" is Nederlands en bleef in de Engelse UI staan. "Sales" boven

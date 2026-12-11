@@ -2131,7 +2131,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
   const navItems = [
     ["dashboard", "dashboard", t.dashboard],
-    ["agenda", "agenda", t.agenda],
+    ["agenda", "planning", t.agenda], // zelfde icoon als Planning in Instellingen (11-12-2026)
     ["klanten", "user", t.customers || (lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Clients")],
     ...(canInvoice ? [["facturen", "facturen", t.invoices]] : []),
     ["instellingen", "instellingen", t.settings]
