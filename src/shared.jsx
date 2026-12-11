@@ -3959,7 +3959,9 @@ function NavIcon({ name, size = 18, color = "currentColor" }) {
     target: <svg {...props}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>,
     // Kassa: geldlade onder, toetsenblok + display erboven — herkenbaar als
     // kassa i.p.v. de factuur-icoon die de Facturen-tab al gebruikt.
-    kassa: <svg {...props}><rect x="2.5" y="13" width="19" height="8" rx="1.8"/><rect x="6" y="5.5" width="12" height="7.5" rx="1.5"/><line x1="8.5" y1="8.5" x2="15.5" y2="8.5"/><line x1="9.5" y1="17" x2="14.5" y2="17"/></svg>,
+    // Kassa (11-12-2026, op verzoek): kasregister zonder schermpje, met een
+    // bonnetje links, drie toetsen (puntjes) en een lade met greep. Eigen tekening.
+    kassa: <svg {...props}><path d="M5 9h14l1.8 7H3.2z"/><rect x="2.5" y="16" width="19" height="5.5" rx="1"/><line x1="10" y1="18.75" x2="14" y2="18.75"/><path d="M5.8 9V3.5c1.2-.8 2.4.8 3.6 0V9"/><path d="M10.9 12.5h.01M13.9 12.5h.01M16.9 12.5h.01" strokeWidth="2.2"/></svg>,
     // Winkeltas — retailproducten in de kassa en op de boekingspagina.
     bag: <svg {...props}><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>,
     // Streepjescode in een scan-kader — de scanknoppen.
