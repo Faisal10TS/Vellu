@@ -592,20 +592,25 @@ function AtHeroPhone({ lang, ready }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const services = [
     { name: L("Gel manicure", "Gel manicure", "Manicura en gel"), min: 45, price: "€38" },
-    { name: L("BIAB nieuwe set", "BIAB new set", "BIAB set nuevo"), min: 75, price: "€52" },
+    { name: L("Gel pedicure", "Gel pedicure", "Pedicura en gel"), min: 50, price: "€45" },
+    { name: L("Brow lamination", "Brow lamination", "Laminado de cejas"), min: 45, price: "€42" },
     { name: "Lash lift", min: 60, price: "€49" },
-    { name: L("Brow shaping", "Brow shaping", "Diseño de cejas"), min: 20, price: "€18" },
   ];
   // Dienst-iconen zoals op de echte boekingspagina (11-12-2026, Faisal: "the
   // icons on the booking are old"): dezelfde gok op de dienstnaam
   // (serviceIconKeyOf) en dezelfde ServiceIcon, dus nagels = nagel met
   // kwastje, wimpers, wenkbrauwen. Nieuwe tekening = vanzelf ook hier.
+  // Elke rij een ander icoon (Faisal 11-12: BIAB gaf twee keer de nagel),
+  // dus BIAB werd Gel pedicure; booking- en factuurkaartje volgen mee.
+  // Derde rij = wenkbrauwen (Faisal 11-12); Lash lift schoof naar de vierde
+  // rij (achter de boekknop) en Brow shaping ging eruit, anders twee keer
+  // het wenkbrauw-icoon.
   const book = L("Boek", "Book", "Reservar");
   const scale = HERO_PHONE_INNER / HERO_SCREEN_W;
   const notes = [
-    { cls: "n1", icon: "calendar", title: L("Nieuwe boeking", "New booking", "Nueva reserva"), sub: L("Naomi · BIAB nieuwe set", "Naomi · BIAB new set", "Naomi · BIAB set nuevo"), meta: L("do 14:30", "Thu 14:30", "jue 14:30"), delay: 900 },
+    { cls: "n1", icon: "calendar", title: L("Nieuwe boeking", "New booking", "Nueva reserva"), sub: L("Naomi · Gel pedicure", "Naomi · Gel pedicure", "Naomi · Pedicura en gel"), meta: L("do 14:30", "Thu 14:30", "jue 14:30"), delay: 900 },
     { cls: "n2", icon: "send", title: L("Herinnering verstuurd", "Reminder sent", "Recordatorio enviado"), sub: L("Sophie · morgen 10:00", "Sophie · tomorrow 10:00", "Sophie · mañana 10:00"), meta: L("automatisch", "automatic", "automático"), delay: 1150 },
-    { cls: "n3", icon: "facturen", title: L("Factuur verstuurd", "Invoice sent", "Factura enviada"), sub: L("Naomi · €52,00", "Naomi · €52,00", "Naomi · €52,00"), meta: L("na afrekenen", "at checkout", "al cobrar"), delay: 1400 },
+    { cls: "n3", icon: "facturen", title: L("Factuur verstuurd", "Invoice sent", "Factura enviada"), sub: "Naomi · €45,00", meta: L("na afrekenen", "at checkout", "al cobrar"), delay: 1400 },
   ];
   return (
     <div className="at-hero-phone" style={{ position: "relative", display: "flex", justifyContent: "center", padding: "14px 0 18px" }}>
