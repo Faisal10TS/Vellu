@@ -19,7 +19,7 @@
 //    zet de DB-rij desnoods opnieuw (upsert op endpoint).
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
-import { VAPID_PUBLIC_KEY } from "./shared.jsx";
+import { VAPID_PUBLIC_KEY, selRing } from "./shared.jsx";
 
 function urlBase64ToUint8Array(base64) {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -162,7 +162,7 @@ export default function PushSettingsCard({ userId, t, accent, c, toast }) {
   const btn = (primary) => ({
     padding: "9px 14px", borderRadius: 8, fontFamily: "inherit", fontSize: 12, fontWeight: 600, cursor: busy ? "wait" : "pointer",
     border: `1px solid ${primary ? accent : c.border}`, background: primary ? accent : "transparent",
-    color: primary ? "#fff" : c.text, opacity: busy ? 0.6 : 1,
+    color: primary ? "#fff" : c.text, opacity: busy ? 0.6 : 1, boxShadow: primary ? selRing(accent, c.bg) : "none",
   });
 
   // Geen eigen kaart, titel of uitleg: die staan in de SetRow eromheen.

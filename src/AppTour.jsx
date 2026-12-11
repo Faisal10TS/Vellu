@@ -202,7 +202,7 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
             </div>
           )}
           <div onClick={() => (last ? finish(true) : setI(v => v + 1))}
-               style={{ ...btn, background: accent, color: c.btnOnDark }}>
+               style={{ ...btn, background: accent, borderColor: accent, color: c.btnOnDark, boxShadow: `inset 0 0 0 2px ${c.bg}` }}>
             {last ? (lang === "nl" ? "Klaar" : "Done") : (lang === "nl" ? "Volgende" : "Next")}
           </div>
         </div>

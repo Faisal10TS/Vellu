@@ -198,7 +198,7 @@ export default function PhotoCropEditor({ photo, lang, accent, onSave, onClose }
             {tr(lang, "Herstel", "Reset", "Restablecer")}
           </button>
           <button type="button" data-crop-save onClick={save} disabled={saving}
-            style={{ flex: 1, height: 46, borderRadius: 8, border: "none", background: accent, color: "#fff", fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", fontWeight: 600, cursor: saving ? "default" : "pointer", opacity: saving ? 0.6 : 1, fontFamily: "inherit" }}>
+            style={{ flex: 1, height: 46, borderRadius: 8, border: "none", background: accent, boxShadow: `inset 0 0 0 1px ${accent}, inset 0 0 0 3px #141210`, color: "#fff", fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", fontWeight: 600, cursor: saving ? "default" : "pointer", opacity: saving ? 0.6 : 1, fontFamily: "inherit" }}>
             {saving ? "..." : tr(lang, "Opslaan", "Save", "Guardar")}
           </button>
         </div>

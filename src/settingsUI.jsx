@@ -189,7 +189,7 @@ export function SetButton({ children, onClick, tone, icon, disabled, style, ...r
   return (
     <button type="button" className="btn-ghost" onClick={onClick} disabled={disabled} {...rest}
       style={{ width: "auto", fontSize: 10.5, padding: "8px 13px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
-        color: solid ? c.btnOnDark : col, borderColor: tone ? (solid ? col : `${col}55`) : undefined, ...(solid ? { background: col, fontWeight: 600 } : {}), ...style }}>
+        color: solid ? c.btnOnDark : col, borderColor: tone ? (solid ? col : `${col}55`) : undefined, ...(solid ? { background: col, fontWeight: 600, boxShadow: selRing(col, c.bg) } : {}), ...style }}>
       {icon && <NavIcon name={icon} size={13} color="currentColor" />}{children}
     </button>
   );

@@ -2118,11 +2118,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   );
 
   return (
-    <Layout accent={accent} rawAccent={salonProfile.accent_color}>
+    <Layout accent={accent} rawAccent={salonProfile.accent_color} appRing>
       <PullToRefresh lang={lang} accent={accent} />
 
       <ToastContainer toasts={toast.toasts} />
-      <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} />
+      <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} ring />
       {whatsNew && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
       {/* Mobile-only PWA install banner — staff are Vellu users just like
           owners (they open their agenda daily), so they get the same install

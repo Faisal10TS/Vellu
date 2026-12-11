@@ -13,7 +13,7 @@
 // quick access to your dashboard").
 
 import { useState, useEffect } from "react";
-import { AT } from "./shared.jsx";
+import { AT, selRing } from "./shared.jsx";
 
 // Kleur van de knoppen (22-09-2026, Faisal: "u can barely read the install
 // thing … it should be brown and match the apps theme"). Dit is een bericht
@@ -171,7 +171,7 @@ export default function InstallAppPrompt({
           data-install-btn
           style={{
             background: BRAND, color: BRAND_INK, border: "none",
-            borderRadius: 8, padding: "8px 16px",
+            borderRadius: 8, padding: "8px 16px", boxShadow: selRing(BRAND, c.bg, false),
             fontSize: 11, fontWeight: 600, letterSpacing: "0.06em",
             textTransform: "uppercase", cursor: "pointer",
             fontFamily: "var(--body-font, 'Jost', sans-serif)", flexShrink: 0,
@@ -257,7 +257,7 @@ export default function InstallAppPrompt({
             <button
               onClick={() => { setShowIosGuide(false); dismiss(); }}
               style={{
-                width: "100%", background: BRAND, color: BRAND_INK, border: "none",
+                width: "100%", background: BRAND, color: BRAND_INK, border: "none", boxShadow: selRing(BRAND, c.bg, false),
                 borderRadius: 8, padding: "14px", fontSize: 13, fontWeight: 600,
                 letterSpacing: "0.08em", textTransform: "uppercase",
                 cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)",

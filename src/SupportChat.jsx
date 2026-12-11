@@ -213,7 +213,7 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
                 aria-label={tr("Verstuur", "Send", "Enviar")}
                 style={{
                   width: 38, height: 38, borderRadius: 11, border: "none", flexShrink: 0,
-                  background: (busy || !input.trim() || notConfigured) ? c.inputBorder : accent,
+                  background: (busy || !input.trim() || notConfigured) ? c.inputBorder : accent, boxShadow: (busy || !input.trim() || notConfigured) ? "none" : `inset 0 0 0 1px ${accent}, inset 0 0 0 3px ${c.bg}`,
                   color: c.btnOnDark || "#fff", cursor: (busy || !input.trim() || notConfigured) ? "default" : "pointer",
                   display: "flex", alignItems: "center", justifyContent: "center",
                 }}>

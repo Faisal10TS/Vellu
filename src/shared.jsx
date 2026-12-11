@@ -376,7 +376,10 @@ function useConfirm() {
   return { confirmState: state, confirm, handleYes, handleNo };
 }
 
-function ConfirmModal({ state, onYes, onNo, lang }) {
+// ring: salon-app (eigenaar/medewerker); de bevestigknop krijgt dan de
+// Opslaan-ring net als .btn-primary daar (Layout appRing). Niet op het
+// abonnementskeuzescherm.
+function ConfirmModal({ state, onYes, onNo, lang, ring = false }) {
   const { colors: c } = useTheme();
   const trapRef = useRef(null);
   const t = T[lang];
@@ -404,7 +407,7 @@ function ConfirmModal({ state, onYes, onNo, lang }) {
           <button onClick={onNo} style={{ flex: 1, padding: "12px", borderRadius: 12, border: "1px solid " + c.border, background: "transparent", color: c.textSub, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {state.cancelText || t.cancel}
           </button>
-          <button onClick={onYes} style={{ flex: 1, padding: "12px", borderRadius: 12, border: "none", background: isDanger ? "#f87171" : c.text, color: isDanger ? "#fff" : c.bg, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
+          <button onClick={onYes} style={{ flex: 1, padding: "12px", borderRadius: 12, border: "none", background: isDanger ? "#f87171" : c.text, color: isDanger ? "#fff" : c.bg, boxShadow: ring ? selRing(isDanger ? "#f87171" : c.text, c.bg, false) : "none", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
             {confirmLabel}
           </button>
         </div>
@@ -3085,7 +3088,7 @@ export const blockAppliesOn = (b, dateStr) => {
 // voor tekst/tinten/randen; `surfaceRaw` is de ONbewerkte merkkleur voor
 // gevulde knoppen en chips — een "witte" salon houdt zo witte pillen, met een
 // automatische outline (accentEdge) zodat ze niet in de achtergrond wegvallen.
-const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName = null, textRaw = rawAccent) => {
+const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName = null, textRaw = rawAccent, appRing = false) => {
   const accent = _sanitizeAccent(rawAccent);
   // Accent als tekst/icoon (accentTextOn); standaard gelijk aan accent, de
   // boekingspagina geeft een leesbare variant mee (Layout textAccent).
@@ -3173,6 +3176,15 @@ const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName =
      het veld aan dat nog ontbreekt (stap Gegevens). */
   .btn-primary[aria-disabled="true"] { opacity: 0.4; transform: none; box-shadow: none; }
   .btn-primary:focus-visible { outline: 2px solid ${accent}; outline-offset: 2px; }
+${appRing ? `
+  /* Salon-app (eigenaar + medewerker, Layout appRing): gevulde knoppen krijgen
+     de ring van de Opslaan-knop, net als gekozen chips (selRing): de rand in de
+     knopkleur, binnen een smalle spleet in de paginakleur (11-12-2026). Niet op
+     de boekingspagina en andere publieke pagina's. */
+  .btn-primary { box-shadow: inset 0 0 0 2px ${c.bg}; }
+  .btn-primary:hover { box-shadow: inset 0 0 0 2px ${c.bg}, 0 12px 32px ${accent}55; }
+  .btn-primary:disabled, .btn-primary[aria-disabled="true"] { box-shadow: inset 0 0 0 2px ${c.bg}; }
+` : ""}
 
   .btn-ghost {
     background: transparent; color: ${c.textSub};
@@ -3270,7 +3282,8 @@ const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName =
   [data-sheet-card] .appt-card { border: none; box-shadow: none; padding: 0; margin: 0; background: transparent; }
   .vl-tile:hover { transform: translateY(-2px); border-color: ${c.borderHover}; }
   .vl-tile.primary { background: ${surface}; color: ${surfaceInk}; border-color: ${surfaceBorder}; }
-  .vl-tile .vl-tile-ico { width: 34px; height: 34px; border-radius: 9px; background: ${accent}18; color: ${accentInk}; display: flex; align-items: center; justify-content: center; }
+${appRing ? `  .vl-tile.primary { box-shadow: inset 0 0 0 2px ${c.bg}, 0 10px 22px -18px rgba(0,0,0,0.35); }
+` : ""}  .vl-tile .vl-tile-ico { width: 34px; height: 34px; border-radius: 9px; background: ${accent}18; color: ${accentInk}; display: flex; align-items: center; justify-content: center; }
   .vl-tile.primary .vl-tile-ico { background: rgba(255,255,255,0.18); color: ${surfaceInk}; }
 
   .nav-item {
@@ -3938,11 +3951,12 @@ function useDashboardScrollbars() {
   }, []);
 }
 
-function Layout({ children, accent = ACCENT, rawAccent = null, textAccent = null, maxWidth = "100%" }) {
+function Layout({ children, accent = ACCENT, rawAccent = null, textAccent = null, maxWidth = "100%", appRing = false }) {
   // rawAccent = de onbewerkte merkkleur voor gevulde knoppen/chips (zie
   // makeCSS); zonder die prop gedragen vlakken zich als voorheen (= accent).
+  // appRing: salon-app; gevulde knoppen krijgen de Opslaan-ring (makeCSS).
   const { colors: c, theme } = useTheme();
-  const css = useMemo(() => makeCSS(accent, c, rawAccent || accent, theme, textAccent || accent), [accent, c, rawAccent, theme, textAccent]);
+  const css = useMemo(() => makeCSS(accent, c, rawAccent || accent, theme, textAccent || accent, appRing), [accent, c, rawAccent, theme, textAccent, appRing]);
   return (
     <div style={{ width: "100%", maxWidth, margin: "0 auto", background: c.bg, minHeight: "100dvh" }}>
       <style>{css}</style>

@@ -606,7 +606,7 @@ function ReferralBlock({ salonData, lang, c, accent, toast }) {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {/* WhatsApp voorop: daar leven de collega's van een nail tech. */}
           <a href={referralWhatsAppUrl(promoText)} target="_blank" rel="noopener noreferrer" className="btn-ghost"
-            style={{ ...btn, textDecoration: "none", background: accent, borderColor: accent, color: c.btnOnDark, fontWeight: 600, pointerEvents: code ? "auto" : "none", opacity: code ? 1 : 0.5 }}>
+            style={{ ...btn, textDecoration: "none", background: accent, borderColor: accent, color: c.btnOnDark, fontWeight: 600, boxShadow: selRing(accent, c.bg), pointerEvents: code ? "auto" : "none", opacity: code ? 1 : 0.5 }}>
             <WhatsAppGlyph size={14} /> {T3("Stuur via WhatsApp", "Send via WhatsApp", "Enviar por WhatsApp")}
           </a>
           <button type="button" className="btn-ghost" style={btn} onClick={copy} disabled={!code}>
@@ -15138,10 +15138,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   }
 
   return (
-    <Layout accent={accent} rawAccent={salonData.accent}>
+    <Layout accent={accent} rawAccent={salonData.accent} appRing>
       <PullToRefresh lang={lang} accent={accent} />
       <ToastContainer toasts={toast.toasts} />
-      <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} />
+      <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} ring />
 
       {/* Beleidsvraag bij het aanzetten van de no-show-vergoeding. */}
       {noShowFeeAsk != null && (
@@ -17343,7 +17343,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           if (cart && sc) sc.scrollBy({ top: cart.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12, behavior: "smooth" });
                           else cart?.scrollIntoView({ behavior: "smooth", block: "start" });
                         }}
-                          style={{ width: "100%", padding: "14px 16px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, borderRadius: 12, boxShadow: "0 10px 26px -10px rgba(0,0,0,0.45)" }}>
+                          style={{ width: "100%", padding: "14px 16px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, borderRadius: 12, boxShadow: `inset 0 0 0 2px ${c.bg}, 0 10px 26px -10px rgba(0,0,0,0.45)` }}>
                           <span style={{ flex: 1, textAlign: "left", textTransform: "none", letterSpacing: "0.02em" }}>{L(cartCount === 1 ? "1 artikel" : `${cartCount} artikelen`, cartCount === 1 ? "1 item" : `${cartCount} items`, cartCount === 1 ? "1 artículo" : `${cartCount} artículos`)} · {fmtAmt(cur, tot)}</span>
                           <span>{L("Afrekenen", "Check out", "Cobrar")}</span>
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
@@ -24133,7 +24133,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 );
                 // Gevulde knop voor het opslaan van een formulier (Toevoegen/Opslaan):
                 // de rand-knop las als uitgeschakeld naast Annuleren.
-                const solidBtn = { background: accent, color: c.btnOnDark, borderColor: accent };
+                const solidBtn = { background: accent, color: c.btnOnDark, borderColor: accent, boxShadow: selRing(accent, c.bg) };
                 const formActions = isMobile
                   ? { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8, marginTop: 12 }
                   : { display: "flex", gap: 8, marginTop: 12, justifyContent: "flex-end", flexWrap: "wrap" };
@@ -26373,7 +26373,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   onClick={() => setCancelConfirmOpen(false)}>
                             {lang === "nl" ? "Behouden" : lang === "es" ? "Conservar" : "Keep"}
                           </button>
-                          <button className="btn-primary" style={{ flex: 1, background: c.danger, color: "#fff" }} disabled={cancelBusy}
+                          <button className="btn-primary" style={{ flex: 1, background: c.danger, color: "#fff", border: `1px solid ${c.danger}` }} disabled={cancelBusy}
                                   onClick={() => handleCancel(false)}>
                             {cancelBusy ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Un momento…" : "…") : (lang === "nl" ? "Opzeggen" : lang === "es" ? "Cancelar" : "Cancel")}
                           </button>
