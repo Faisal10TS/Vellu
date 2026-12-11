@@ -27,6 +27,20 @@ import { BreakRow, dayWithValidBreak } from "./staffBreak.jsx";
 // Ophaalvenster van de agenda: 90 dagen terug, op de klok van de salon.
 const windowStartFor = (countryCode) => { const d = salonNow(countryCode); d.setDate(d.getDate() - 90); return fmt(d); };
 
+// Herladen opent weer het scherm waar je was, met het tabblad in
+// Instellingen (11-12-2026). Alleen binnen dezelfde sessie (sessionStorage);
+// Facturen zonder factuurrecht valt via het bestaande effect terug op het
+// dashboard.
+const STAFF_VIEW_MEMORY = "vellu_staff_view";
+const STAFF_VIEWS = new Set(["dashboard", "agenda", "klanten", "facturen", "instellingen"]);
+const STAFF_SETTINGS_TABS = new Set(["werktijden", "diensten", "facturatie"]);
+function readStaffViewMemory() {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(STAFF_VIEW_MEMORY) || "null");
+    return m && typeof m === "object" ? m : {};
+  } catch { return {}; }
+}
+
 function StaffApp({ staffUser, lang, setLang, onLogout }) {
   useAppFonts();
   const { colors: themeC, theme } = useTheme();
@@ -208,7 +222,10 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
   // Weggaan uit Instellingen met iets niet opgeslagen gaat langs leaveGuardRef
   // (verderop gezet, bij saveWorkingHours); setViewRaw wisselt zonder vraag.
-  const [view, setViewRaw] = useState("dashboard");
+  const [view, setViewRaw] = useState(() => {
+    const was = readStaffViewMemory().view;
+    return STAFF_VIEWS.has(was) ? was : "dashboard";
+  });
   const leaveGuardRef = useRef(null);
   const setView = (next) => { if (leaveGuardRef.current?.(next)) return; setViewRaw(next); };
   // Scroll-nudge na iOS-toetsenbord-dismiss voor overgebleven fixed elementen;
@@ -295,7 +312,14 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const [newSvc, setNewSvc] = useState({ name_nl: "", name_en: "", price: "", duration: "60" });
   const [svcError, setSvcError] = useState("");
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  const [staffSettingsTab, setStaffSettingsTab] = useState("werktijden");
+  const [staffSettingsTab, setStaffSettingsTab] = useState(() => {
+    const was = readStaffViewMemory().settingsTab;
+    return STAFF_SETTINGS_TABS.has(was) ? was : "werktijden";
+  });
+  // Onthoud scherm + tabblad voor na herladen (zie STAFF_VIEW_MEMORY).
+  useEffect(() => {
+    try { sessionStorage.setItem(STAFF_VIEW_MEMORY, JSON.stringify({ view, settingsTab: staffSettingsTab })); } catch { /* privémodus */ }
+  }, [view, staffSettingsTab]);
   // Elk tabblad opent bovenaan: de inhoud wisselt binnen hetzelfde
   // scrollvak, dus zonder reset opende Klanten halverwege (audit S1-18).
   const scrollPaneRef = useRef(null);

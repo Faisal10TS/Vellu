@@ -7260,6 +7260,24 @@ const SALON_PC_LOCKED_VIEWS = new Set(["dashboard", "analytics", "facturen", "in
 const SALON_PC_IDLE_MS = 2 * 60 * 1000;
 const SALON_PC_MAX_TRIES = 5;       // daarna even wachten
 const SALON_PC_WAIT_MS = 30 * 1000;
+
+// Herladen (omlaag trekken in de app, of de browser) opent weer het scherm
+// waar je was, met het tabblad in Instellingen en Analytics (11-12-2026:
+// "refresh in Analytics opent het dashboard"). Alleen binnen dezelfde sessie
+// (sessionStorage): de app opnieuw openen begint gewoon op het dashboard.
+// Alleen bekende waarden komen terug; een ?tab=-link uit een mail gaat voor
+// (dat effect zet het scherm na het laden), en op een saloncomputer op slot
+// opent een afgeschermd scherm niet vanzelf.
+const OWNER_VIEW_MEMORY = "vellu_owner_view";
+const OWNER_VIEWS = new Set(["dashboard", "agenda", "kassa", "klanten", "analytics", "facturen", "instellingen"]);
+const OWNER_SETTINGS_TABS = new Set(["salon", "diensten", "team", "planning", "facturatie", "billing"]);
+const OWNER_ANALYTICS_TABS = new Set(["overview", "agenda", "clients", "team"]);
+function readOwnerViewMemory() {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(OWNER_VIEW_MEMORY) || "null");
+    return m && typeof m === "object" ? m : {};
+  } catch { return {}; }
+}
 const salonPcKey = (ownerId) => `vellu_salon_pc_${ownerId}`;
 const salonPcResetKey = (ownerId) => `vellu_salon_pc_reset_${ownerId}`;
 // Foute pogingen buiten de vraag zelf bewaard: sluiten en opnieuw openen (of
@@ -7536,7 +7554,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const pcActivityRef = useRef(0);
   // { mode: "unlock", target } of { mode: "setup" } zolang de pincode-vraag openstaat.
   const [pcDialog, setPcDialog] = useState(null);
-  const [view, setViewRaw] = useState(() => salonPc ? "agenda" : "dashboard");
+  const [view, setViewRaw] = useState(() => {
+    const was = readOwnerViewMemory().view;
+    const v = OWNER_VIEWS.has(was) ? was : null;
+    if (salonPc) return v && !SALON_PC_LOCKED_VIEWS.has(v) ? v : "agenda";
+    return v || "dashboard";
+  });
   // Instellingen verlaten met iets niet opgeslagen (06-12-2026): elke setView
   // gaat langs leaveGuardRef (verderop gezet, waar de rest bestaat). Houdt die
   // hem tegen, dan blijft de eigenaar in Instellingen en verschijnt de vraag
@@ -7558,7 +7581,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // switching tabs doesn't silently re-filter the other view).
   const [dashStaff, setDashStaff] = useState(null);
   // Laatst gekozen Analytics-tab (het dashboard opent hem ook op Klanten).
-  const [analyticsTab, setAnalyticsTab] = useState("overview");
+  const [analyticsTab, setAnalyticsTab] = useState(() => {
+    const was = readOwnerViewMemory().analyticsTab;
+    return OWNER_ANALYTICS_TABS.has(was) ? was : "overview";
+  });
   // Stempelkaart-instellingen: welke rijen op "Anders…" staan (eigen waarde),
   // ook als de eigen waarde toevallig gelijk is aan een van de vaste keuzes.
   const [loyaltyCustom, setLoyaltyCustom] = useState({});
@@ -8346,7 +8372,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [editingExtra, setEditingExtra] = useState(null);
   const [copyExtrasFrom, setCopyExtrasFrom] = useState(null); // dienst-id: extra's kopiëren naar andere diensten
   const [editExtraForm, setEditExtraForm] = useState({ name_nl: "", name_en: "", price: "", duration: "", per_unit: false });
-  const [settingsTab, setSettingsTab] = useState("salon");
+  const [settingsTab, setSettingsTab] = useState(() => {
+    const was = readOwnerViewMemory().settingsTab;
+    return OWNER_SETTINGS_TABS.has(was) ? was : "salon";
+  });
+  // Onthoud scherm + tabbladen voor na herladen (zie OWNER_VIEW_MEMORY).
+  useEffect(() => {
+    try { sessionStorage.setItem(OWNER_VIEW_MEMORY, JSON.stringify({ view, settingsTab, analyticsTab })); } catch { /* privémodus */ }
+  }, [view, settingsTab, analyticsTab]);
   // Eigen no-show-percentage: wie het tabblad verlaat, laat een nog niet
   // toegepast getal achter; terugkomen toont weer het opgeslagen percentage.
   useEffect(() => { setNoShowCustom(null); }, [settingsTab, view]);
