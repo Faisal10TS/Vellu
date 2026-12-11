@@ -26,6 +26,7 @@ import {
   EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate,
   formatRegion,
+  selRing,
 } from "./shared.jsx";
 import { useAppFonts } from "./appFonts.js";
 import Kasboek from "./Kasboek.jsx";
@@ -6235,7 +6236,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
             return (
               <button key={k} type="button" data-clients-filter={k} aria-pressed={on}
                 onClick={() => { setClientFilter(k); setClientsShown(CLIENTS_FOLD); setLastAddedClient(null); }}
-                style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, padding: "6px 10px", borderRadius: 8, border: `1px solid ${on ? accent : c.inputBorder}`, background: on ? accent : "transparent", color: on ? c.bg : c.textSub, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, padding: "6px 10px", borderRadius: 8, border: `1px solid ${on ? accent : c.inputBorder}`, background: on ? accent : "transparent", color: on ? c.bg : c.textSub, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", boxShadow: on ? selRing(accent, c.bg) : "none" }}>
                 {l} <span style={{ fontSize: 11, fontWeight: 600, opacity: on ? 0.85 : 0.7, fontVariantNumeric: "tabular-nums" }}>{n}</span>
               </button>
             );
@@ -7497,7 +7498,7 @@ function ScopeChips({ options, value, onChange, accent, c, ...rest }) {
               padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
               letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
               background: on ? accent : "transparent",
-              color: on ? c.btnOnDark : c.textSub,
+              color: on ? c.btnOnDark : c.textSub, boxShadow: on ? selRing(accent, c.bg) : "none",
               border: `1px solid ${on ? accent : c.inputBorder}`,
             }}>{label}</button>
         );
@@ -16602,7 +16603,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                     background: !dashStaff ? accent : "transparent",
                     color: !dashStaff ? c.btnOnDark : c.textSub,
-                    border: `1px solid ${!dashStaff ? accent : c.inputBorder}`
+                    border: `1px solid ${!dashStaff ? accent : c.inputBorder}`, boxShadow: !dashStaff ? selRing(accent, c.bg) : "none"
                   }}>{t.everyone}</button>
                   {(salonData.staff || []).map(m => (
                     <button type="button" key={m.id} aria-pressed={dashStaff === m.id} onClick={() => setDashStaff(dashStaff === m.id ? null : m.id)} style={{
@@ -16610,7 +16611,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                       background: dashStaff === m.id ? accent : "transparent",
                       color: dashStaff === m.id ? c.btnOnDark : c.textSub,
-                      border: `1px solid ${dashStaff === m.id ? accent : c.inputBorder}`
+                      border: `1px solid ${dashStaff === m.id ? accent : c.inputBorder}`, boxShadow: dashStaff === m.id ? selRing(accent, c.bg) : "none"
                     }}>{m.name}</button>
                   ))}
                 </div>
@@ -16718,7 +16719,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             const chip = (on) => ({
               padding: "6px 12px", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
               letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", transition: "all 0.2s",
-              background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub, border: `1px solid ${on ? accent : c.inputBorder}`,
+              background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub, border: `1px solid ${on ? accent : c.inputBorder}`, boxShadow: on ? selRing(accent, c.bg) : "none",
             });
             const linkBtn = { background: "none", border: "none", padding: 0, cursor: "pointer", color: accent, fontSize: 11, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 5 };
             const plusIco = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>;
@@ -17266,7 +17267,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       <div data-kassa-report-format role="group" aria-label={L("Bestandsformaat", "File format", "Formato de archivo")} style={{ display: "inline-flex", border: `1px solid ${c.inputBorder}`, borderRadius: 8, padding: 2, gap: 2 }}>
                         {[["pdf", "PDF"], ["xlsx", "Excel"]].map(([k, l]) => (
                           <button key={k} type="button" onClick={() => setProductReportFormat(k)} aria-pressed={productReportFormat === k}
-                            style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: productReportFormat === k ? accent : "transparent", color: productReportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, transition: "all 0.15s" }}>{l}</button>
+                            style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: productReportFormat === k ? accent : "transparent", color: productReportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, boxShadow: productReportFormat === k ? selRing(accent, c.bg, false) : "none", transition: "all 0.15s" }}>{l}</button>
                         ))}
                       </div>
                       <span style={{ flex: 1 }} />
@@ -17495,7 +17496,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         padding: isMobile ? "7px 6px" : "6px 14px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 600, ...(isMobile ? { flex: 1, textAlign: "center" } : {}),
                         letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                         background: calViewMode === mode ? accent : "transparent",
-                        color: calViewMode === mode ? c.btnOnDark : c.textSub,
+                        color: calViewMode === mode ? c.btnOnDark : c.textSub, boxShadow: calViewMode === mode ? selRing(accent, c.bg, false) : "none",
                       }}>{mode === "day" ? (lang === "nl" ? "Dag" : lang === "es" ? "Día" : "Day") : mode === "week" ? t.weekView : mode === "month" ? t.monthView : t.yearView}</div>
                     ))}
                   </div>
@@ -17665,7 +17666,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         return (
                           <div key={ds} data-day-chip={ds} role="button" tabIndex={0} aria-pressed={sel} onClick={() => setCalDate(ds)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCalDate(ds); } }}
                             title={`${DAY_HEADERS[i]} ${d.getDate()} · ${n} ${n === 1 ? L("afspraak", "appointment", "cita") : L("afspraken", "appointments", "citas")}`}
-                            style={{ borderRadius: 10, border: `1px solid ${sel ? accent : c.border}`, background: sel ? accent : c.bgCard, color: sel ? ink : c.text, boxShadow: "0 10px 22px -18px rgba(0,0,0,0.35)", padding: "7px 0 6px", textAlign: "center", cursor: "pointer", opacity: dicht && !sel ? 0.45 : 1, transition: "background 0.15s" }}>
+                            style={{ borderRadius: 10, border: `1px solid ${sel ? accent : c.border}`, background: sel ? accent : c.bgCard, color: sel ? ink : c.text, boxShadow: sel ? `${selRing(accent, c.bg)}, 0 10px 22px -18px rgba(0,0,0,0.35)` : "0 10px 22px -18px rgba(0,0,0,0.35)", padding: "7px 0 6px", textAlign: "center", cursor: "pointer", opacity: dicht && !sel ? 0.45 : 1, transition: "background 0.15s" }}>
                             <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: sel ? ink : c.textLabel }}>{DAY_HEADERS[i]}</div>
                             <div style={{ fontSize: 15, fontWeight: 600, marginTop: 2, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{d.getDate()}</div>
                             <div aria-hidden="true" style={{ width: 4, height: 4, borderRadius: "50%", margin: "5px auto 0", background: n > 0 ? (sel ? ink : accent) : "transparent" }} />
@@ -17698,7 +17699,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                     background: !agendaStaff ? accent : "transparent",
                     color: !agendaStaff ? c.btnOnDark : c.textSub,
-                    border: `1px solid ${!agendaStaff ? accent : c.inputBorder}`
+                    border: `1px solid ${!agendaStaff ? accent : c.inputBorder}`, boxShadow: !agendaStaff ? selRing(accent, c.bg) : "none"
                   }}>{t.everyone}</div>
                   {(salonData.staff || []).map(m => (
                     <div key={m.id} onClick={() => setAgendaStaff(agendaStaff === m.id ? null : m.id)} style={{
@@ -17706,7 +17707,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                       background: agendaStaff === m.id ? accent : "transparent",
                       color: agendaStaff === m.id ? c.btnOnDark : c.textSub,
-                      border: `1px solid ${agendaStaff === m.id ? accent : c.inputBorder}`
+                      border: `1px solid ${agendaStaff === m.id ? accent : c.inputBorder}`, boxShadow: agendaStaff === m.id ? selRing(accent, c.bg) : "none"
                     }}>{m.name}</div>
                   ))}
                 </div>
@@ -18895,7 +18896,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         background: invoiceFilter === key ? accent : (isMobile ? c.bgCard : "transparent"),
                         // Mobiel: elk vak z'n eigen omlijning zodat het raster als
                         // vier gelijke knoppen leest i.p.v. losse tekst in een bak.
-                        border: isMobile ? `1px solid ${invoiceFilter === key ? accent : c.inputBorder}` : "1px solid transparent",
+                        border: isMobile ? `1px solid ${invoiceFilter === key ? accent : c.inputBorder}` : `1px solid ${invoiceFilter === key ? accent : "transparent"}`, boxShadow: invoiceFilter === key ? selRing(accent, c.bg) : "none",
                         color: invoiceFilter === key ? c.btnOnDark : c.textSub,
                         display: "inline-flex", alignItems: "center", gap: 6,
                         justifyContent: isMobile ? "space-between" : "flex-start", minWidth: 0,
@@ -19714,7 +19715,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                       background: !selStaff ? accent : "transparent",
                       color: !selStaff ? c.btnOnDark : c.textSub,
-                      border: `1px solid ${!selStaff ? accent : c.inputBorder}`
+                      border: `1px solid ${!selStaff ? accent : c.inputBorder}`, boxShadow: !selStaff ? selRing(accent, c.bg) : "none"
                     }}>{t.everyone}</div>
                     {teamWithReviews.map(m => (
                       <div key={m.id} onClick={() => pickStaff(selStaff?.id === m.id ? null : m.id)} style={{
@@ -19722,7 +19723,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                         background: selStaff?.id === m.id ? accent : "transparent",
                         color: selStaff?.id === m.id ? c.btnOnDark : c.textSub,
-                        border: `1px solid ${selStaff?.id === m.id ? accent : c.inputBorder}`
+                        border: `1px solid ${selStaff?.id === m.id ? accent : c.inputBorder}`, boxShadow: selStaff?.id === m.id ? selRing(accent, c.bg) : "none"
                       }}>{m.name}</div>
                     ))}
                   </div>
@@ -21583,7 +21584,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     {segs.map(sg => (
                                       <button key={sg.k} type="button" onClick={() => setSvcSeg(sg.k)}
                                         style={{ flex: 1, border: "none", borderRadius: 6, padding: "7px 0", fontSize: 11, fontWeight: 600, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)",
-                                          background: svcSeg === sg.k ? accent : "transparent", color: svcSeg === sg.k ? c.btnOnDark : c.textSub, transition: "all 0.15s" }}>
+                                          background: svcSeg === sg.k ? accent : "transparent", color: svcSeg === sg.k ? c.btnOnDark : c.textSub, boxShadow: svcSeg === sg.k ? selRing(accent, c.bg, false) : "none", transition: "all 0.15s" }}>
                                         {lang === "nl" ? sg.nl : lang === "es" ? sg.es : sg.en}
                                       </button>
                                     ))}

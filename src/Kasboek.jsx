@@ -22,6 +22,7 @@
 import { useState, useEffect } from "react";
 import { NavIcon, onAccentInk, fmtAmt,
   dateLocale, formatRegion,
+  selRing,
 } from "./shared.jsx";
 import { cashFlowOf, hasCashFlow } from "./reportData.js";
 
@@ -267,7 +268,7 @@ export default function Kasboek({ supabase, ownerId, day, isToday, dayLabel, cas
             <div data-kasboek-export-format role="group" style={{ display: "inline-flex", border: `1px solid ${c.inputBorder}`, borderRadius: 8, padding: 2, gap: 2 }}>
               {[["pdf", "PDF"], ["xlsx", "Excel"]].map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setExportFormat(k)} aria-pressed={exportFormat === k}
-                  style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: exportFormat === k ? accent : "transparent", color: exportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub }}>{l}</button>
+                  style={{ padding: "3px 9px", fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: exportFormat === k ? accent : "transparent", color: exportFormat === k ? onAccentInk(accent, c.btnOnDark) : c.textSub, boxShadow: exportFormat === k ? selRing(accent, c.bg, false) : "none" }}>{l}</button>
               ))}
             </div>
           </div>

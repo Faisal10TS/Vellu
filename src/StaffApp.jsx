@@ -15,6 +15,7 @@ import {
   EmailTypoHint,
   setFormatRegion, fmtTime, fmtTimesIn, dateLocale, fmtNumDate, fmtPrice,
   formatRegion, ServiceIcon, serviceIconKeyOf,
+  selRing,
 } from "./shared.jsx";
 import { useAppFonts } from "./appFonts.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
@@ -693,7 +694,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
         background: !staffFilter ? accent : "transparent",
         color: !staffFilter ? c.btnOnDark : c.textSub,
-        border: `1px solid ${!staffFilter ? accent : c.inputBorder}`,
+        border: `1px solid ${!staffFilter ? accent : c.inputBorder}`, boxShadow: !staffFilter ? selRing(accent, c.bg) : "none",
       }}>{lang === "nl" ? "Iedereen" : lang === "es" ? "Todos" : "Everyone"}</div>
       {salonStaff.map(m => (
         <div key={m.id} onClick={() => setStaffFilter(staffFilter === m.id ? null : m.id)} style={{
@@ -701,7 +702,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
           background: staffFilter === m.id ? accent : "transparent",
           color: staffFilter === m.id ? c.btnOnDark : c.textSub,
-          border: `1px solid ${staffFilter === m.id ? accent : c.inputBorder}`,
+          border: `1px solid ${staffFilter === m.id ? accent : c.inputBorder}`, boxShadow: staffFilter === m.id ? selRing(accent, c.bg) : "none",
         }}>{m.id === staffMember.id ? (lang === "nl" ? "Ik" : lang === "es" ? "Yo" : "Me") : m.name}</div>
       ))}
     </div>
@@ -2737,7 +2738,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         padding: "6px 14px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 600,
                         letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                         background: calViewMode === mode ? accent : "transparent",
-                        color: calViewMode === mode ? c.btnOnDark : c.textSub,
+                        color: calViewMode === mode ? c.btnOnDark : c.textSub, boxShadow: calViewMode === mode ? selRing(accent, c.bg, false) : "none",
                       }}>{mode === "week" ? (lang === "nl" ? "Week" : lang === "es" ? "Semana" : "Week") : mode === "month" ? (lang === "nl" ? "Maand" : lang === "es" ? "Mes" : "Month") : (lang === "nl" ? "Jaar" : lang === "es" ? "Año" : "Year")}</div>
                     ))}
                   </div>
@@ -3457,7 +3458,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         padding: "6px 14px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 600,
                         letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                         background: invoiceFilter === key ? accent : "transparent",
-                        color: invoiceFilter === key ? c.btnOnDark : c.textSub,
+                        color: invoiceFilter === key ? c.btnOnDark : c.textSub, boxShadow: invoiceFilter === key ? selRing(accent, c.bg, false) : "none",
                         display: "inline-flex", alignItems: "center", gap: 6
                       }}>
                         {label}
@@ -3611,7 +3612,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       padding: isMobile ? "8px 12px" : "8px 18px", borderRadius: 6, cursor: "pointer", fontSize: isMobile ? 10 : 11, fontWeight: 600,
                       letterSpacing: "0.06em", textTransform: "uppercase", transition: "all 0.2s",
                       background: staffSettingsTab === key ? accent : "transparent",
-                      color: staffSettingsTab === key ? c.btnOnDark : c.textSub,
+                      color: staffSettingsTab === key ? c.btnOnDark : c.textSub, boxShadow: staffSettingsTab === key ? selRing(accent, c.bg, false) : "none",
                       display: "flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", flexShrink: 0
                     }}>
                       <NavIcon name={icon} size={13} color={staffSettingsTab === key ? c.btnOnDark : c.textSub} /> {label}
@@ -4325,7 +4326,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                           const on = (addApptForm.lang || salonLangOf(salonProfile)) === code;
                           return (
                             <button key={code} type="button" role="radio" aria-checked={on} onClick={() => setAddApptForm(f => ({ ...f, lang: code }))}
-                              style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub }}>{label}</button>
+                              style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub, boxShadow: on ? selRing(accent, c.bg, false) : "none" }}>{label}</button>
                           );
                         })}
                       </div>

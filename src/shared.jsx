@@ -2538,6 +2538,19 @@ export const accentTextOn = (accentHex, bgHex, min = 5.2) => {
   return darken ? "#262626" : "#e9e9e9";
 };
 
+// Gekozen knop (tab, chip, segment) = ring zoals de Opslaan-knop: een lijn in
+// de knopkleur, een smalle spleet in de paginakleur, dan de vulling (11-12-2026,
+// optie B: gekozen knoppen hadden geen zichtbare rand, niet-gekozen wel).
+// Binnen de knop getekend (inset), zodat scrollbalken en kaarten met overflow
+// hem niet afsnijden en gekozen en niet-gekozen knoppen even groot blijven.
+//   bordered: de knop heeft al "1px solid <vulkleur>" als rand; die rand is
+//   dan de lijn en de schaduw alleen de spleet.
+//   gap: de paginakleur (c.bg).
+// Gebruik: boxShadow: on ? selRing(accent, c.bg) : <wat er stond>.
+export const selRing = (fill, gap, bordered = true) => bordered
+  ? `inset 0 0 0 2px ${gap}`
+  : `inset 0 0 0 1px ${fill}, inset 0 0 0 3px ${gap}`;
+
 // Inktkleur voor tekst BOVENOP een accentvlak (knoppen, actieve chips).
 // Het thematoken btnOnDark is donkere inkt — prima op goud, onleesbaar op een
 // donker accent (espresso, of het genormaliseerde inkt-accent hierboven).
@@ -3330,7 +3343,7 @@ const makeCSS = (rawAccent, c = THEMES.dark, surfaceRaw = rawAccent, themeName =
 
   .lang-toggle { background: ${c.bgCardHover}; border: 1px solid ${c.inputBorder}; border-radius: 8px; padding: 4px; display: flex; gap: 2px; }
   .lang-btn { padding: 7px 12px; border-radius: 6px; font-family: var(--body-font, 'Jost', sans-serif); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; cursor: pointer; border: none; transition: all 0.2s; text-transform: uppercase; }
-  .lang-btn.active { background: ${surface}; color: ${surfaceInk}; box-shadow: inset 0 0 0 1px ${edge}; }
+  .lang-btn.active { background: ${surface}; color: ${surfaceInk}; box-shadow: inset 0 0 0 1px ${surfaceBorder}, inset 0 0 0 3px ${c.bg}; }
   .lang-btn.inactive { background: transparent; color: ${c.textLabel}; }
 
   .photo-grid { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-top: 12px; }
@@ -4569,7 +4582,7 @@ function AtelierSkin() {
       .atelier ::selection { background: ${AT.PUTTY}; }
       .atelier .lang-toggle { background: ${AT_COLORS.bgCard}; border: 1px solid ${AT.PUTTY}; border-radius: ${AT_RADIUS}px; }
       .atelier .lang-btn { border-radius: ${AT_RADIUS - 2}px; }
-      .atelier .lang-btn.active { background: ${AT.ESPRESSO}; color: ${AT.BONE}; }
+      .atelier .lang-btn.active { background: ${AT.ESPRESSO}; color: ${AT.BONE}; box-shadow: inset 0 0 0 1px ${AT.ESPRESSO}, inset 0 0 0 3px ${AT_COLORS.bg}; }
       .atelier .lang-btn.inactive { background: transparent; color: ${AT.EARTH}; }
       /* Eigen vinkje (22-09-2026, Faisal: "the remember me icon before clicking
          it is black"). Het native vinkje volgde het app-thema: de ThemeProvider

@@ -12,6 +12,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   supabase, salonNow, fmt, fmtAmt, fmtTime, dateLocale, formatRegion,
   ServiceIcon, serviceIconKeyOf, getWhatsAppUrl, salonLangOf, isSaleRow, tzFor,
+  selRing,
 } from "./shared.jsx";
 import {
   periodWindows, summarize, runningTotals, changePct, teamStats, buildClients, dueClients,
@@ -279,7 +280,7 @@ function Chip({ active, onClick, children, c, accent, compact }) {
       padding: compact ? "7px 6px" : "7px 13px", flexGrow: compact ? 1 : 0, borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
       letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", flexShrink: 0,
       background: active ? accent : "transparent", color: active ? c.btnOnDark : c.textSub,
-      border: `1px solid ${active ? accent : c.inputBorder}`,
+      border: `1px solid ${active ? accent : c.inputBorder}`, boxShadow: active ? selRing(accent, c.bg) : "none",
     }}>{children}</button>
   );
 }

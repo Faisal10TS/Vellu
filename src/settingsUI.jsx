@@ -7,7 +7,7 @@
 //
 // Kleuren via useTheme(); accent/isMobile/lang via <SetProvider>.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useId } from "react";
-import { useTheme, NavIcon } from "./shared.jsx";
+import { useTheme, NavIcon, selRing } from "./shared.jsx";
 
 const SetCtx = createContext({ accent: "#8A7356", isMobile: false, lang: "nl" });
 export const SetProvider = SetCtx.Provider;
@@ -364,7 +364,7 @@ function SettingsSubnav({ active, mainRef }) {
         return (
           <button key={s.id} type="button" data-settings-jump={s.id} aria-current={cur ? "location" : undefined} onClick={() => jumpToSection(s.id)}
             style={{ flexShrink: 0, whiteSpace: "nowrap", fontFamily: "inherit", fontSize: 12.5, lineHeight: 1.2, fontWeight: cur ? 600 : 500, padding: "7px 11px", borderRadius: 8, cursor: "pointer",
-              border: `1px solid ${cur ? `${accent}66` : "transparent"}`, background: cur ? `${accent}1a` : "transparent", color: cur ? accent : c.textSub, transition: "background .15s, color .15s, border-color .15s" }}>
+              border: `1px solid ${cur ? `${accent}66` : c.border}`, background: cur ? `${accent}1a` : "transparent", color: cur ? accent : c.textSub, transition: "background .15s, color .15s, border-color .15s" }}>
             {s.title}
           </button>
         );
@@ -432,7 +432,7 @@ export function SettingsTabChips({ tabs, active, onTab, dirtyTabs = [] }) {
           <button key={key} type="button" role="tab" aria-selected={on} data-settings-tab={key} onClick={() => onTab(key)}
             style={{ flexShrink: 0, height: 34, padding: "0 13px", borderRadius: 8, fontFamily: "inherit", fontSize: 12, fontWeight: 600, whiteSpace: "nowrap", cursor: "pointer",
               display: "inline-flex", alignItems: "center", gap: 6, position: "relative",
-              background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub, border: `1px solid ${on ? accent : c.border}` }}>
+              background: on ? accent : "transparent", color: on ? c.btnOnDark : c.textSub, border: `1px solid ${on ? accent : c.border}`, boxShadow: on ? selRing(accent, c.bg) : "none" }}>
             <NavIcon name={icon} size={13} color="currentColor" />{short || label}
             {dirtyTabs.includes(key) && !on && <span style={{ position: "absolute", top: 4, right: 4, width: 6, height: 6, borderRadius: "50%", background: accent }} />}
           </button>

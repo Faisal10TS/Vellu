@@ -133,7 +133,7 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
             position: "fixed", bottom: bottomOffset, zIndex: 480, ...anchorX,
             width: 52, height: 52, borderRadius: "50%", border: "none", cursor: "pointer",
             background: accent, color: c.btnOnDark || "#fff",
-            boxShadow: "0 8px 24px rgba(0,0,0,0.28)", display: "flex", alignItems: "center", justifyContent: "center",
+            boxShadow: `0 0 0 3px ${c.bg}, 0 0 0 4.5px ${accent}, 0 8px 24px rgba(0,0,0,0.28)`, display: "flex", alignItems: "center", justifyContent: "center",
             fontFamily: "var(--body-font, 'Jost', sans-serif)",
           }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

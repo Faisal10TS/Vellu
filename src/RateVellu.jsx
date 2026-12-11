@@ -13,7 +13,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { supabase } from "./supabase.js";
-import { useSEO, AT, AT_COLORS, AT_RADIUS, AtelierSkin } from "./shared.jsx";
+import { useSEO, AT, AT_COLORS, AT_RADIUS, AtelierSkin, selRing } from "./shared.jsx";
 
 const DUTCH = new Set(["NL", "BE", "AW", "CW", "BQ", "SX"]);
 const TXT = {
@@ -144,7 +144,7 @@ export default function RateVelluPage() {
           <a href="/" style={{ fontFamily: "'Jost', sans-serif", fontSize: 22, fontWeight: 400, letterSpacing: "0.22em", color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
           <div data-rate-lang style={{ display: "flex", gap: 2, border: `1px solid ${AT.PUTTY}`, borderRadius: R, padding: 3, background: c.bgCard }}>
             {["en", "nl"].map((l) => (
-              <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "'Jost', sans-serif", background: (lang || "en") === l ? AT.ESPRESSO : "transparent", color: (lang || "en") === l ? AT.BONE : AT.EARTH }}>
+              <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: R - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "'Jost', sans-serif", background: (lang || "en") === l ? AT.ESPRESSO : "transparent", color: (lang || "en") === l ? AT.BONE : AT.EARTH, boxShadow: (lang || "en") === l ? selRing(AT.ESPRESSO, c.bg, false) : "none" }}>
                 {l}
               </button>
             ))}
