@@ -1648,7 +1648,8 @@ function RevenueReportBlock({ salonData, completedAppts, lang, c, accent, toast,
           style={{ flex: 1, padding: "12px 14px", fontSize: 12, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, opacity: generating ? 0.6 : 1 }}>
           {generating === "xlsx" ? (lang === "nl" ? "Excel maken..." : lang === "es" ? "Generando Excel..." : "Building Excel...") : (
             <>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+              {/* Excel-bestand: voorblad met X, blad met regels erachter (11-12-2026, eigen tekening) */}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.4 5.2l7-1.8A1.3 1.3 0 0 1 13 4.7v14.6a1.3 1.3 0 0 1-1.6 1.3l-7-1.8A1.9 1.9 0 0 1 3 16.9V7.1a1.9 1.9 0 0 1 1.4-1.9z"/><path d="M6.3 9.4l3.4 5.2M9.7 9.4l-3.4 5.2"/><path d="M13 5h6.1A1.9 1.9 0 0 1 21 6.9v10.2a1.9 1.9 0 0 1-1.9 1.9H13"/><path d="M16.2 8.6h1.9M16.2 12h1.9M16.2 15.4h1.9"/></svg>
               {lang === "nl" ? "Download Excel" : lang === "es" ? "Descargar Excel" : "Download Excel"}
             </>
           )}

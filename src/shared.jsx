@@ -3952,7 +3952,9 @@ function NavIcon({ name, size = 18, color = "currentColor" }) {
   const props = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: color, strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", focusable: "false" };
   const icons = {
     dashboard: <svg {...props}><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>,
-    agenda: <svg {...props}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>,
+    // agenda/calendar = zelfde icoon als planning (met puntjes), 11-12-2026:
+    // het kale kalendertje kwam nog op losse plekken voor (Facturen "Deze maand").
+    agenda: <svg {...props}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg>,
     // Analytics (11-12-2026, op verzoek): vier dichte balken met een stijgende lijn
     // met puntjes erboven. Eigen tekening; balken = dikke lijnen, puntjes gevuld.
     analytics: <svg {...props}><g strokeWidth="3" strokeLinecap="butt"><line x1="4" y1="21.5" x2="4" y2="16"/><line x1="9.3" y1="21.5" x2="9.3" y2="12"/><line x1="14.7" y1="21.5" x2="14.7" y2="16"/><line x1="20" y1="21.5" x2="20" y2="9.5"/></g><polyline strokeWidth="1.6" points="4 11.5 9.3 7.5 14.7 11.5 20 3.5"/><circle cx="4" cy="11.5" r="1.8" fill={color} stroke="none"/><circle cx="9.3" cy="7.5" r="1.8" fill={color} stroke="none"/><circle cx="14.7" cy="11.5" r="1.8" fill={color} stroke="none"/><circle cx="20" cy="3.5" r="1.8" fill={color} stroke="none"/></svg>,
@@ -4000,7 +4002,7 @@ function NavIcon({ name, size = 18, color = "currentColor" }) {
     beauty: <svg {...props}><path d="M12 22c-4 0-8-2-8-8 0-3 1.5-5.5 4-7l1 2c-1.5 1-2.5 2.7-2.5 5 0 4 2.5 6 5.5 6s5.5-2 5.5-6c0-2.3-1-4-2.5-5l1-2c2.5 1.5 4 4 4 7 0 6-4 8-8 8z"/><circle cx="12" cy="7" r="3"/></svg>,
     send: <svg {...props}><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>,
     clock: <svg {...props}><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>,
-    calendar: <svg {...props}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>,
+    calendar: <svg {...props}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg>,
     home: <svg {...props}><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
     chat: <svg {...props}><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>,
     // Het WhatsApp-logo (gevuld, geen lijn), in de kleur van de andere iconen
