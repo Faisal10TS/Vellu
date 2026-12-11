@@ -277,7 +277,7 @@ export default function Kasboek({ supabase, ownerId, day, isToday, dayLabel, cas
                 title={`${T("Kasboek", "Cash book", "Libro de caja")} ${label.toLowerCase()} (${exportFormat === "xlsx" ? "Excel" : "PDF"})`}
                 onClick={async () => { if (exporting) return; setExporting(scope); try { await onExport(scope, exportFormat); } finally { setExporting(null); } }}
                 style={{ padding: "8px 6px", fontSize: 10, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, opacity: exporting ? 0.5 : 1 }}>
-                <NavIcon name="download" size={11} color="currentColor" />{exporting === scope ? "…" : label}
+                <NavIcon name="upload" size={11} color="currentColor" />{exporting === scope ? "…" : label}
               </button>
             ))}
           </div>

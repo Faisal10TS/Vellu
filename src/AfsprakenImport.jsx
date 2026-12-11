@@ -541,7 +541,7 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
         <div className="vl-imp-actions" style={{ padding: "12px 22px 18px", borderTop: `1px solid ${c.border}` }}>
           {phase === "pick" && (
             <label className="btn-primary" data-appt-import-pick-btn style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: busy ? "wait" : "pointer", opacity: busy ? 0.7 : 1 }}>
-              <NavIcon name="upload" size={14} color="currentColor" />
+              <NavIcon name="download" size={14} color="currentColor" />
               {busy ? L("Bestand lezen…", "Reading file…", "Leyendo archivo…") : L("Kies bestand", "Choose file", "Elegir archivo")}
               <input type="file" accept=".csv,.xlsx,.xls,.txt,.tsv,.xml,.htm,.html,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={onPick} disabled={busy} style={{ display: "none" }} />
             </label>

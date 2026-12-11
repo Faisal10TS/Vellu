@@ -16469,7 +16469,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     <button className="btn-ghost" data-header-import style={{ width: "auto", fontSize: 11, padding: "11px 16px", display: "inline-flex", alignItems: "center", gap: 8, color: accent, borderColor: `${accent}55` }}
                       title={lang === "nl" ? "Komende afspraken uit je oude boekingssysteem importeren" : lang === "es" ? "Importar las próximas citas de tu sistema de reservas anterior" : "Import upcoming appointments from your old booking system"}
                       onClick={() => setShowApptImport(true)}>
-                      <NavIcon name="upload" size={14} color="currentColor" /> {lang === "nl" ? "Importeren" : lang === "es" ? "Importar" : "Import"}
+                      <NavIcon name="download" size={14} color="currentColor" /> {lang === "nl" ? "Importeren" : lang === "es" ? "Importar" : "Import"}
                     </button>
                   )}
                   {(view === "dashboard" || view === "agenda") && (
@@ -16649,7 +16649,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       title: L("Abonneer je telefoon-agenda — nieuwe afspraken verschijnen er vanzelf", "Subscribe your phone's calendar — new appointments appear automatically", "Suscribe el calendario de tu teléfono — las citas nuevas aparecen solas"),
                       onClick: () => { setView("instellingen"); setSettingsTab("planning"); setTimeout(() => { try { document.getElementById("cal-feed-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* older browsers */ } }, 400); } },
                     // Overstappen: komende afspraken uit het oude systeem.
-                    { key: "import", icon: "upload", label: isMobile ? L("Importeer", "Import", "Importar") : L("Afspraken importeren", "Import appointments", "Importar citas"),
+                    { key: "import", icon: "download", label: isMobile ? L("Importeer", "Import", "Importar") : L("Afspraken importeren", "Import appointments", "Importar citas"),
                       title: L("Komende afspraken uit je oude boekingssysteem importeren", "Import upcoming appointments from your old booking system", "Importar las próximas citas de tu sistema de reservas anterior"),
                       onClick: () => setShowApptImport(true) },
                   ];
@@ -17277,7 +17277,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           ["year", L("Jaar", "Year", "Año"), L(`Jaarrapport (${productReportFmtName})`, `Yearly report (${productReportFmtName})`, `Informe anual (${productReportFmtName})`)],
                         ].map(([scope, label, full]) => (
                           <button key={scope} type="button" className="btn-ghost" title={full} aria-label={full} style={{ padding: "8px 10px", fontSize: 10, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, overflow: "hidden", opacity: productReportBusy ? 0.5 : 1 }} disabled={productReportBusy} onClick={() => downloadProductReport(scope, productReportFormat, day)}>
-                            <NavIcon name="download" size={11} color="currentColor" />{label}
+                            <NavIcon name="upload" size={11} color="currentColor" />{label}
                           </button>
                         ))}
                       </div>
@@ -18708,7 +18708,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     agenda-app), maar de knop telt afspraken, niet delen. */}
                 {calAppts.length > 0 && (
                   <button className="btn-ghost" style={{ width: "100%", marginTop: 14, display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center" }} onClick={() => exportCalendar(filteredAgendaAppts.filter(a => a.date === calDate))}>
-                    <NavIcon name="download" size={13} color="currentColor" /> {lang === "nl" ? `Exporteer ${calAppts.length} afspraak(en)` : lang === "es" ? `Exportar ${calAppts.length} cita(s)` : `Export ${calAppts.length} appointment(s)`}
+                    <NavIcon name="upload" size={13} color="currentColor" /> {lang === "nl" ? `Exporteer ${calAppts.length} afspraak(en)` : lang === "es" ? `Exportar ${calAppts.length} cita(s)` : `Export ${calAppts.length} appointment(s)`}
                   </button>
                 )}
                 </>)}
