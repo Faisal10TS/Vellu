@@ -699,7 +699,7 @@ function PhoneContact({ salon, lang, c, compact = false }) {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingLeft: compact ? 21 : 24 }}>
           <a href={`tel:${shown}`} style={pill}><NavIcon name="phone" size={12} color="currentColor" /> {L("Bellen", "Call", "Llamar")}</a>
           <a href={getWhatsAppUrl(wa, "", salon.country_code)} target="_blank" rel="noopener noreferrer" style={{ ...pill, color: "#25d366", borderColor: "rgba(37,211,102,0.45)" }}>
-            <NavIcon name="chat" size={12} color="currentColor" /> WhatsApp{wa !== shown ? ` · ${wa}` : ""}
+            <WhatsAppLogo size={12} /> WhatsApp{wa !== shown ? ` · ${wa}` : ""}
           </a>
         </div>
       )}

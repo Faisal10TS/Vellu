@@ -20448,7 +20448,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <SetGrid>
                     {[
                       { icon: "phone", label: T3("Telefoon", "Phone", "Teléfono"), placeholder: "", value: salonData.salon_phone, key: "salon_phone" },
-                      { icon: "chat", label: "WhatsApp", placeholder: "", value: salonData.whatsapp_number, key: "whatsapp_number" },
+                      { icon: "whatsapp", label: "WhatsApp", placeholder: "", value: salonData.whatsapp_number, key: "whatsapp_number" },
                       { icon: "camera", label: "Instagram", placeholder: T3("@jouwnaam", "@yourname", "@tunombre"), value: salonData.salon_instagram, key: "salon_instagram" },
                       { icon: "mail", label: T3("E-mail", "Email", "Correo"), placeholder: "", value: salonData.salon_email, key: "salon_email" },
                     ].map(field => (
@@ -20464,7 +20464,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         {/* Eén tik: het telefoonnummer ook als WhatsApp-nummer,
                             direct onder het veld dat het vult. */}
                         {field.key === "whatsapp_number" && (salonData.salon_phone || "").trim() && !(salonData.whatsapp_number || "").trim() && (
-                          <SetButton icon="chat" tone="primary" style={{ marginTop: 8, whiteSpace: "normal", maxWidth: "100%", textAlign: "left" }} onClick={() => update(d => { d.whatsapp_number = d.salon_phone; return d; })}>
+                          <SetButton icon="whatsapp" tone="primary" style={{ marginTop: 8, whiteSpace: "normal", maxWidth: "100%", textAlign: "left" }} onClick={() => update(d => { d.whatsapp_number = d.salon_phone; return d; })}>
                             {lang === "nl" ? "Zelfde als telefoon" : lang === "es" ? "Igual que el teléfono" : "Same as phone"}
                           </SetButton>
                         )}
