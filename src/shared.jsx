@@ -2690,16 +2690,37 @@ export function useVisualBottomLock() {
   }, []);
 }
 
-export function PullToRefresh() {
+// Omlaag trekken om te vernieuwen (mobiele app-schil). Een dekkend label in de
+// stijl van de meldingen: een ring die in de salonkleur volloopt terwijl je
+// trekt, met tekst die zegt wat er gebeurt (trekken, loslaten, vernieuwen).
+// Vroeger een doorzichtig rondje met een pijl: de achtergrond was de 3%-
+// kaartkleur en het ding vervaagde mee met de trekafstand (Faisal 11-12-2026).
+// Alles gaat via refs, zodat een veeg geen React-render per beweging kost.
+const PTR_CIRC = 2 * Math.PI * 8;
+export function PullToRefresh({ lang = "nl", accent }) {
   const { colors: c } = useTheme();
   const boxRef = useRef(null);
-  const arrowRef = useRef(null);
+  const ringRef = useRef(null);
+  const arcRef = useRef(null);
+  const labelRef = useRef(null);
+  const L = (nl, en, es) => (lang === "es" ? es : lang === "en" ? en : nl);
+  const labels = {
+    pull: L("Trek om te vernieuwen", "Pull to refresh", "Desliza para actualizar"),
+    ready: L("Loslaten om te vernieuwen", "Release to refresh", "Suelta para actualizar"),
+    busy: L("Vernieuwen…", "Refreshing…", "Actualizando…"),
+  };
+  const tone = accent || c.text;
+  const labelsRef = useRef(labels);
+  const toneRef = useRef(tone);
+  useEffect(() => { labelsRef.current = labels; toneRef.current = tone; });
   useEffect(() => {
     if (typeof window === "undefined" || !("ontouchstart" in window)) return;
     const box = boxRef.current;
-    const arrow = arrowRef.current;
-    if (!box || !arrow) return;
-    const st = { startY: 0, startX: 0, armed: false, pull: 0, busy: false };
+    const ring = ringRef.current;
+    const arc = arcRef.current;
+    const label = labelRef.current;
+    if (!box || !ring || !arc || !label) return;
+    const st = { startY: 0, startX: 0, armed: false, pull: 0, busy: false, mode: "" };
     const TRIGGER = 46; // gedempte trekafstand (≈110px vinger)
     const scrolledAncestor = (el) => {
       let n = el;
@@ -2725,17 +2746,41 @@ export function PullToRefresh() {
       }
       return false;
     };
-    const draw = (p) => {
-      box.style.opacity = p <= 0 ? "0" : String(Math.min(1, p / 26));
-      box.style.transform = `translate(-50%, ${Math.min(p, 64) - 8}px)`;
-      arrow.style.transform = `rotate(${Math.min(1, p / TRIGGER) * 180}deg)`;
+    // Het label komt net onder de kopbalk van de eigenaar-app tevoorschijn;
+    // zonder kopbalk (medewerker-app) net onder de statusbalk.
+    const placeUnderHeader = () => {
+      const h = document.querySelector("[data-app-header]");
+      const b = h ? h.getBoundingClientRect().bottom : 0;
+      box.style.top = b > 0 ? `${Math.round(b)}px` : "env(safe-area-inset-top, 0px)";
     };
-    const reset = () => { st.armed = false; st.pull = 0; draw(0); };
+    const setMode = (m) => {
+      if (st.mode === m) return;
+      st.mode = m;
+      label.textContent = labelsRef.current[m] || "";
+      // Ver genoeg getrokken: de tekst licht op in de salonkleur.
+      label.style.color = m === "pull" ? "" : toneRef.current;
+      box.dataset.state = m;
+      if (m === "ready") { try { navigator.vibrate?.(8); } catch { /* geen trilfunctie */ } }
+    };
+    const draw = (p) => {
+      const prog = Math.max(0, Math.min(1, p / TRIGGER));
+      box.style.opacity = p <= 0 ? "0" : String(Math.min(1, p / 12));
+      const scale = st.mode === "ready" || st.mode === "busy" ? 1.03 : 0.94 + 0.06 * prog;
+      box.style.transform = `translate(-50%, ${Math.round(12 - (1 - prog) * 22)}px) scale(${scale})`;
+      arc.style.strokeDashoffset = String(PTR_CIRC * (1 - prog));
+    };
+    const reset = () => {
+      st.armed = false; st.pull = 0;
+      draw(0);
+      setMode("pull");
+    };
     const onStart = (e) => {
       if (st.busy) return;
       if (window.scrollY > 0 || insideOverlay(e.target) || scrolledAncestor(e.target)) { st.armed = false; return; }
       const t = e.touches[0];
       st.startY = t.clientY; st.startX = t.clientX; st.armed = true; st.pull = 0;
+      placeUnderHeader();
+      setMode("pull");
     };
     const onMove = (e) => {
       if (!st.armed || st.busy) return;
@@ -2744,14 +2789,19 @@ export function PullToRefresh() {
       const dx = Math.abs(t.clientX - st.startX);
       if (dy <= 0 || window.scrollY > 0 || dx > Math.abs(dy)) { reset(); return; }
       st.pull = dy * 0.42;
+      setMode(st.pull >= TRIGGER ? "ready" : "pull");
       draw(st.pull);
     };
     const onEnd = () => {
       if (!st.armed || st.busy) return;
       if (st.pull >= TRIGGER) {
         st.busy = true;
-        draw(TRIGGER + 10);
-        arrow.style.animation = "vlPtrSpin 0.7s linear infinite";
+        setMode("busy");
+        draw(TRIGGER);
+        // Draaiende boog: een kwart van de ring, rond en rond.
+        arc.style.strokeDasharray = `${PTR_CIRC * 0.28} ${PTR_CIRC}`;
+        arc.style.strokeDashoffset = "0";
+        ring.style.animation = "vlPtrSpin 0.8s linear infinite";
         window.location.reload();
       } else {
         reset();
@@ -2769,19 +2819,24 @@ export function PullToRefresh() {
     };
   }, []);
   return (
-    <div ref={boxRef} aria-hidden="true" style={{
+    <div ref={boxRef} aria-hidden="true" data-ptr data-state="pull" style={{
       position: "fixed", top: "env(safe-area-inset-top, 0px)", left: "50%",
-      transform: "translate(-50%, -8px)", opacity: 0, zIndex: 420,
-      width: 40, height: 40, borderRadius: "50%",
-      background: c.bgCard, border: `1px solid ${c.border}`,
-      boxShadow: "0 6px 20px rgba(0,0,0,0.14)",
-      display: "flex", alignItems: "center", justifyContent: "center",
-      pointerEvents: "none", transition: "opacity 0.15s",
+      transform: "translate(-50%, -10px) scale(0.94)", opacity: 0, zIndex: 420,
+      display: "flex", alignItems: "center", gap: 9,
+      padding: "9px 16px 9px 12px", borderRadius: 14,
+      background: c.bg, border: `1px solid ${c.border}`,
+      boxShadow: "0 6px 22px rgba(0,0,0,0.16)",
+      color: c.text, fontSize: 13, fontWeight: 500, whiteSpace: "nowrap",
+      fontFamily: "var(--body-font, 'Jost', sans-serif)",
+      pointerEvents: "none", transition: "opacity 0.12s, transform 0.08s ease-out",
     }}>
       <style>{`@keyframes vlPtrSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-      <svg ref={arrowRef} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={c.text} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ transition: "transform 0.05s linear" }}>
-        <line x1="12" y1="4" x2="12" y2="20" /><polyline points="5 13 12 20 19 13" />
+      <svg ref={ringRef} width="18" height="18" viewBox="0 0 20 20" style={{ flexShrink: 0, display: "block" }}>
+        <circle cx="10" cy="10" r="8" fill="none" stroke={c.border} strokeWidth="2.4" />
+        <circle ref={arcRef} cx="10" cy="10" r="8" fill="none" stroke={tone} strokeWidth="2.4" strokeLinecap="round"
+          strokeDasharray={PTR_CIRC} strokeDashoffset={PTR_CIRC} transform="rotate(-90 10 10)" />
       </svg>
+      <span ref={labelRef}>{labels.pull}</span>
     </div>
   );
 }

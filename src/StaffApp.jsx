@@ -2151,7 +2151,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
   return (
     <Layout accent={accent} rawAccent={salonProfile.accent_color}>
-      <PullToRefresh />
+      <PullToRefresh lang={lang} accent={accent} />
 
       <ToastContainer toasts={toast.toasts} />
       <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} />

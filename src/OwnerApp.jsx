@@ -15104,7 +15104,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
   return (
     <Layout accent={accent} rawAccent={salonData.accent}>
-      <PullToRefresh />
+      <PullToRefresh lang={lang} accent={accent} />
       <ToastContainer toasts={toast.toasts} />
       <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} />
 
