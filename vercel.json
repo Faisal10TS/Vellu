@@ -80,6 +80,9 @@
   "functions": {
     "api/rc.js": {
       "regions": ["dub1"]
+    },
+    "api/boot-theme.js": {
+      "regions": ["dub1"]
     }
   },
   "crons": [

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, Component, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, Component, lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate, useLocation, useNavigationType } from "react-router-dom";
 import { supabase, rememberStaffInviteFromUrl, readStaffInvite, claimStaffInvite, requestPasswordReset } from "./supabase.js";
 import {
@@ -780,6 +780,19 @@ function SalonRouteWrapper({ lang, setLang }) {
   return <SalonRoute lang={lang} setLang={setLang} />;
 }
 
+// Vellu's eigen schermen op een salonadres (niet gevonden, gesloten): het
+// eigen thema van de bezoeker terug. ThemeProvider begint op /<slug> in het
+// thema van die salon (opstartscherm, 11-12-2026) en alleen ClientApp zet dat
+// bij weggaan terug; zonder dit bleef het salonthema hangen tot in /owner.
+function useVisitorThemeBack() {
+  const { set: setThemeMode } = useTheme();
+  useLayoutEffect(() => {
+    let stored = null; try { stored = localStorage.getItem("vellu-theme"); } catch { stored = null; }
+    setThemeMode(stored === "light" || stored === "dark" ? stored : "dark");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 // ─── NIET GEVONDEN ───────────────────────────────────────────
 // Onbekende salon (/bestaat-niet) én elke URL die geen route heeft
 // (/bloomstudio/extra/pad gaf een helemaal leeg scherm, L3-11). Binnen
@@ -787,6 +800,7 @@ function SalonRouteWrapper({ lang, setLang }) {
 // hier status 200, dus zonder deze regel zag Google een "soft 404" als
 // gewone pagina met de canonical van de homepage.
 function NotFoundView({ lang, path }) {
+  useVisitorThemeBack();
   const { colors: c } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -818,6 +832,7 @@ function NotFoundView({ lang, path }) {
 // boekingspagina meer, wel een nette uitleg i.p.v. "niet gevonden" (de link
 // kan nog in een bio of oude mail staan). noindex, net als NotFoundView.
 function SalonClosedView({ lang, name }) {
+  useVisitorThemeBack();
   const { colors: c } = useTheme();
   const navigate = useNavigate();
   useSEO({ title: name ? `${name} | Vellu` : "Vellu" });

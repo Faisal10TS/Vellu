@@ -50,8 +50,40 @@ const THEMES = {
 
 const ThemeContext = createContext({ theme: "dark", colors: THEMES.dark, toggle: () => {}, set: () => {} });
 
+// ─── OPSTARTSCHERM: welke pagina, welk salonthema ────────────
+// Zelfde regel als het inline script in index.html; wijzig ze samen.
+const BOOT_ATELIER_SEG = /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/;
+const BOOT_APP_SEG = /^(owner|staff|admin)$/;
+const bootSegOf = (pathname) => String(pathname || "/").split("/")[1] || "";
+// Thema van de boekingspagina van de salon op dit adres: bewaard van een
+// vorig bezoek (ClientApp zet vellu-boot:<slug>), of bij een eerste bezoek
+// wat index.html net van /api/boot-theme kreeg (data-boot-salon). null op
+// Vellu's eigen pagina's, op diepere adressen (/<slug>/x = niet gevonden,
+// /cancel/<token>) en als het onbekend is.
+function salonBootTheme(pathname) {
+  const parts = String(pathname || "/").split("/");
+  if (parts.length > 3 || (parts.length === 3 && parts[2] !== "")) return null;
+  const seg = parts[1] || "";
+  if (seg === "" || BOOT_ATELIER_SEG.test(seg) || BOOT_APP_SEG.test(seg)) return null;
+  const slug = seg.toLowerCase();
+  let t = null;
+  try { t = localStorage.getItem(`vellu-boot:${slug}`); } catch { t = null; }
+  if (t !== "light" && t !== "dark" && typeof document !== "undefined") {
+    const [s, v] = String(document.documentElement.getAttribute("data-boot-salon") || "").split(":");
+    if (s === slug) t = v;
+  }
+  return t === "light" || t === "dark" ? t : null;
+}
+
 function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
+    // Salonpagina (11-12-2026): meteen in het thema van de salon, net als het
+    // opstartscherm. Anders kleurden achtergrond en Safari-balk achter het
+    // laadscherm eerst naar het eigen thema van de bezoeker (nieuwe klant:
+    // donker) en bij het tonen van een lichte boekingspagina weer terug.
+    // Niet bewaren: ClientApp zet bij weggaan de eigen voorkeur terug.
+    const salon = typeof window !== "undefined" ? salonBootTheme(window.location.pathname) : null;
+    if (salon) return salon;
     try { return localStorage.getItem("vellu-theme") || "dark"; } catch { return "dark"; }
   });
   const toggle = () => {
@@ -132,25 +164,19 @@ function useTheme() { return useContext(ThemeContext); }
 // Zelfde regel als het inline script in index.html; wijzig ze samen. Hier
 // volgt light/dark het actuele thema (een salonpagina kan dat net hebben gezet).
 function bootModeFor(pathname, theme) {
-  const seg = String(pathname || "/").split("/")[1] || "";
+  const seg = bootSegOf(pathname);
   let session = false;
   try {
     for (let i = 0; i < localStorage.length; i++) {
       if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { session = true; break; }
     }
   } catch { session = false; }
-  const atelierPage = seg === "" || /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/.test(seg);
-  const appPage = /^(owner|staff|admin)$/.test(seg);
-  const plain = !atelierPage && !appPage;
-  let wanted = theme;
-  if (plain) {
-    // Salonpagina: het thema dat deze salon de vorige keer koos (ClientApp).
-    let salonTheme = null;
-    try { salonTheme = localStorage.getItem(`vellu-boot:${seg.toLowerCase()}`); } catch { salonTheme = null; }
-    if (salonTheme === "light" || salonTheme === "dark") wanted = salonTheme;
-  }
+  const atelierPage = seg === "" || BOOT_ATELIER_SEG.test(seg);
+  const appPage = BOOT_APP_SEG.test(seg);
+  // Salonpagina: het thema van de salon gaat voor (salonBootTheme).
+  const wanted = salonBootTheme(pathname) || theme;
   const mode = atelierPage || (appPage && !session) ? "atelier" : wanted === "light" ? "light" : "dark";
-  return { mode, plain };
+  return { mode };
 }
 
 // Vervangt het statische opstartscherm uit index.html (stijl staat daar) en
@@ -160,9 +186,9 @@ function bootModeFor(pathname, theme) {
 function AppSplash() {
   const { theme } = useTheme();
   const [now] = useState(() => (typeof performance !== "undefined" ? performance.now() : 0));
-  const { mode, plain } = bootModeFor(typeof window !== "undefined" ? window.location.pathname : "/", theme);
+  const { mode } = bootModeFor(typeof window !== "undefined" ? window.location.pathname : "/", theme);
   return (
-    <div className="vl-boot" data-mode={mode} data-plain={plain ? "" : undefined} aria-busy="true" aria-label="Vellu">
+    <div className="vl-boot" data-mode={mode} aria-busy="true" aria-label="Vellu">
       <div className="vl-boot-mark" style={{ animationDelay: `${Math.round(150 - now)}ms` }}>vellu</div>
       <div className="vl-boot-bar"><span style={{ animationDelay: `${-Math.round(now % 1400)}ms` }} /></div>
     </div>

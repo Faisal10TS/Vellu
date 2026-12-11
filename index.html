@@ -91,24 +91,31 @@
          - "atelier": pagina's met de vaste lichte Atelier-huid (home, juridisch,
            betaal-/beoordeellinks, en inloggen = /owner, /staff, /admin zonder sessie);
          - anders het app-thema uit localStorage (standaard donker, zoals ThemeProvider);
-         - "plain": salonpagina's tonen geen Vellu-woordmerk. -->
+         - salonpagina: het thema van haar boekingspagina. Bekend van een vorig
+           bezoek (localStorage), anders vóór de eerste verf opgehaald bij
+           /api/boot-theme (11-12-2026: een nieuwe klant zag eerst donker en dan
+           de lichte boekingspagina). Overal het Vellu-woordmerk erboven. -->
     <script>
       (function () {
-        var mode = "dark", plain = false, appFonts = false;
+        var mode = "dark", salon = "", appFonts = false;
         try {
-          var seg = location.pathname.split("/")[1] || "";
+          var parts = location.pathname.split("/");
+          var seg = parts[1] || "";
+          // Alleen vellu.cc/<slug>(/): dieper (/<slug>/x, /cancel/<token>) is
+          // geen boekingspagina, dus geen salonthema.
+          var single = parts.length === 2 || (parts.length === 3 && parts[2] === "");
           var session = false;
           for (var i = 0; i < localStorage.length; i++) {
             if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { session = true; break; }
           }
           var atelierPage = seg === "" || /^(privacy|terms|voorwaarden|contact|dpa|integrations|beoordeel|rate|pay)$/.test(seg);
           var appPage = /^(owner|staff|admin)$/.test(seg);
-          plain = !atelierPage && !appPage;
           var stored = localStorage.getItem("vellu-theme");
-          if (plain) {
+          if (single && !atelierPage && !appPage) {
             // Salonpagina: het thema dat deze salon de vorige keer koos (ClientApp).
             var salonTheme = localStorage.getItem("vellu-boot:" + seg.toLowerCase());
             if (salonTheme === "light" || salonTheme === "dark") stored = salonTheme;
+            else if (/^[a-z0-9-]{1,80}$/i.test(seg)) salon = seg.toLowerCase();
           }
           mode = atelierPage || (appPage && !session) ? "atelier" : stored === "light" ? "light" : "dark";
           // Ingelogd in de salon- of medewerkers-app: die gebruikt DM Sans en
@@ -117,8 +124,30 @@
           appFonts = session && /^(owner|staff)$/.test(seg);
         } catch (e) { /* standaard: donker met woordmerk */ }
         var d = document.documentElement;
-        d.setAttribute("data-boot", mode);
-        if (plain) d.setAttribute("data-boot-plain", "");
+        function paint(m) {
+          d.setAttribute("data-boot", m);
+          var bg = m === "atelier" ? "#F4EFE6" : m === "light" ? "#faf9f7" : "#0d0b0a";
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", bg);
+        }
+        paint(mode);
+        if (salon) {
+          // Eerste bezoek aan deze salon: het thema van haar boekingspagina
+          // ophalen. Een via document.write geplaatst script houdt de eerste
+          // verf vast tot het er is (CDN-cache, meestal enkele tientallen ms).
+          // Faalt het, dan blijft het thema hierboven staan, zoals vroeger.
+          // bootModeFor (shared.jsx) leest data-boot-salon, zodat AppSplash
+          // daarna niet terugspringt.
+          window.__vlBoot = function (t) {
+            if (t === "auto") {
+              try { t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch (e) { t = ""; }
+            }
+            if (t !== "light" && t !== "dark") return;
+            d.setAttribute("data-boot-salon", salon + ":" + t);
+            paint(t);
+          };
+          document.write('<script src="/api/boot-theme?s=' + encodeURIComponent(salon) + '"><\/script>');
+        }
         if (appFonts) {
           d.setAttribute("data-boot-app", "");
           ["/fonts/DMSans-latin.woff2", "/fonts/Oswald-latin.woff2"].forEach(function (h) {
@@ -127,9 +156,6 @@
             document.head.appendChild(l);
           });
         }
-        var bg = mode === "atelier" ? "#F4EFE6" : mode === "light" ? "#faf9f7" : "#0d0b0a";
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute("content", bg);
       })();
     </script>
     <style>
@@ -157,7 +183,6 @@
         font-family: 'Oswald', system-ui, sans-serif; font-weight: 400; font-size: 34px;
         letter-spacing: 0.02em; padding-left: 0.02em;
       }
-      .vl-boot[data-plain] .vl-boot-mark, html[data-boot-plain] .vl-boot:not([data-mode]) .vl-boot-mark { display: none; }
       .vl-boot-bar { width: 56px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
       .vl-boot-bar > span { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--bar); animation: vl-boot-slide 1.4s ease-in-out infinite; }
       @keyframes vl-boot-in { from { opacity: 0; } to { opacity: 1; } }
