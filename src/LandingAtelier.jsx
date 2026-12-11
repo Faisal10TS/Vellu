@@ -656,7 +656,7 @@ function AtHeroPhone({ lang, ready }) {
             </div>
             {/* Omslag */}
             <div style={{ position: "relative", height: 330, background: `radial-gradient(70% 60% at 78% 18%, ${MUSHROOM}88 0%, transparent 60%), radial-gradient(60% 70% at 10% 90%, #3E3226 0%, transparent 70%), linear-gradient(165deg, #B39C7C 0%, ${EARTH} 46%, ${ESPRESSO} 100%)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 34, textAlign: "center", color: BONE }}>
-              <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 40, fontWeight: 400, letterSpacing: "0.01em" }}>Bloom Studio</div>
+              <div style={{ fontFamily: OSW, fontSize: 46, fontWeight: 400, letterSpacing: "0.01em", lineHeight: 1.1 }}>Bloom Studio</div>
               <div style={{ fontSize: 13, letterSpacing: "0.26em", textTransform: "uppercase", opacity: 0.82, marginTop: 4 }}>Amsterdam</div>
               <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14, marginTop: 16, opacity: 0.95 }}>
                 <NavIcon name="clock" size={14} color={BONE} />
@@ -1334,7 +1334,8 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-hero-note.n3 .at-hero-note-card { animation-delay: -3.2s; }
           .at-hero-note-ico { width: 32px; height: 32px; border-radius: 9px; background: ${EARTH}1a; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
           .at-hero-note-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-          .at-hero-note-title { font-size: 12px; font-weight: 600; color: ${INK}; line-height: 1.25; white-space: nowrap; }
+          /* Titels in Oswald (12-12-2026, Faisal); 15px regel = even hoog als eerst. */
+          .at-hero-note-title { font-family: ${OSW}; font-size: 16px; font-weight: 500; color: ${INK}; line-height: 15px; white-space: nowrap; }
           .at-hero-note-sub { display: block; font-size: 11px; color: ${P.textSub}; line-height: 1.3; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
           .at-hero-note-meta { font-size: 9.5px; color: ${EARTH}; letter-spacing: 0.04em; white-space: nowrap; }
           /* Zweven (Faisal 17-11): was 6px in 6 s, nauwelijks te zien ("bounce
