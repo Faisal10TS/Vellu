@@ -1097,6 +1097,7 @@ function HeroEnter({ children, delay = 0, ready }) {
 // vullen (Faisal 15-09: op een breed scherm was één lijst smaller dan het
 // venster, dus na "Makeup artists" viel er een gat tot de lus opnieuw begon).
 // De omloopduur schaalt mee (--vl-marquee-copies), zodat het tempo gelijk blijft.
+// Woorden in Oswald (12-12-2026, Faisal), x1,2 zodat ze even hoog blijven.
 function Marquee({ items, c, accent = ACCENT }) {
   const wrapRef = useRef(null);
   const firstRef = useRef(null);
@@ -1118,7 +1119,7 @@ function Marquee({ items, c, accent = ACCENT }) {
   const list = (key, ref) => (
     <div key={key} ref={ref} style={{ display: "flex", flexShrink: 0 }}>
       {items.map((w, i) => (
-        <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 26, padding: "0 13px", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(20px, 3vw, 28px)", fontWeight: 300, letterSpacing: "0.06em", color: c.textSub, whiteSpace: "nowrap" }}>
+        <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 26, padding: "0 13px", fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(24px, 3.6vw, 34px)", lineHeight: 0.91, fontWeight: 400, letterSpacing: "0.04em", color: c.textSub, whiteSpace: "nowrap" }}>
           {w}
           <span aria-hidden="true" style={{ fontSize: 11, color: accent, opacity: 0.75 }}>✦</span>
         </span>
