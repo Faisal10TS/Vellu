@@ -26,6 +26,15 @@
       ]
     },
     {
+      "source": "/card/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -64,6 +73,17 @@
   ],
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    {
+      "source": "/card/:token",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Facebot|WhatsApp|Twitterbot|Slackbot|LinkedInBot|TelegramBot|Discordbot|Pinterestbot|SkypeUriPreview|Googlebot|Google-InspectionTool|bingbot|Applebot|DuckDuckBot).*"
+        }
+      ],
+      "destination": "/api/og?card=:token"
+    },
     {
       "source": "/:slug",
       "has": [

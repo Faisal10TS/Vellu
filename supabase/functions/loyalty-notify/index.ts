@@ -110,8 +110,12 @@ const fmtDate = (lang: string, iso: string, cc?: unknown) => {
   catch { return iso; }
 };
 
-function renderHtml(o: { salonName: string; logo: string | null; accent: string; firstName: string; code: string; pct: number; visits: number; expires: string; slug: string; lang: string; staffName?: string }) {
-  const { salonName, logo, accent, firstName, code, pct, visits, expires, slug, lang, staffName } = o;
+// manual: de code ontstond met stempels met de hand erbij (papieren kaart,
+// +1; 12-12-2026). Dan zegt de kop niet "je 10e bezoek" (zoveel bezoeken
+// waren het niet) maar dat de kaart vol is, en de stempels tonen één volle
+// kaart (need). cardUrl: de knop naar de eigen stempelkaart (null = geen knop).
+function renderHtml(o: { salonName: string; logo: string | null; accent: string; firstName: string; code: string; pct: number; visits: number; expires: string; slug: string; lang: string; staffName?: string; manual?: boolean; need?: number; cardUrl?: string | null }) {
+  const { salonName, logo, accent, firstName, code, pct, visits, expires, slug, lang, staffName, manual, need, cardUrl } = o;
   // Per teamlid: de kaart én de korting horen bij één stylist.
   const bij = staffName ? txt(lang, ` bij ${esc(staffName)}`, ` with ${esc(staffName)}`, ` con ${esc(staffName)}`) : "";
   // Opbouw (08-12-2026) via _shared/clientMail.ts, zoals de klantmails uit
@@ -120,10 +124,16 @@ function renderHtml(o: { salonName: string; logo: string | null; accent: string;
   const k = clientKit(accent);
   const eS = esc(salonName);
   const link = slug ? `https://vellu.cc/${slug}` : "";
-  const heading = txt(lang,
-    `Je ${ordinal(lang, visits)} bezoek${firstName ? `, ${esc(firstName)}` : ""}!`,
-    `Your ${ordinal(lang, visits)} visit${firstName ? `, ${esc(firstName)}` : ""}!`,
-    `¡Tu ${ordinal(lang, visits)} visita${firstName ? `, ${esc(firstName)}` : ""}!`);
+  const heading = manual
+    ? txt(lang,
+      `Je stempelkaart is vol${firstName ? `, ${esc(firstName)}` : ""}!`,
+      `Your loyalty card is full${firstName ? `, ${esc(firstName)}` : ""}!`,
+      `¡Tu tarjeta está completa${firstName ? `, ${esc(firstName)}` : ""}!`)
+    : txt(lang,
+      `Je ${ordinal(lang, visits)} bezoek${firstName ? `, ${esc(firstName)}` : ""}!`,
+      `Your ${ordinal(lang, visits)} visit${firstName ? `, ${esc(firstName)}` : ""}!`,
+      `¡Tu ${ordinal(lang, visits)} visita${firstName ? `, ${esc(firstName)}` : ""}!`);
+  const dots = manual ? (need || 0) : visits;
   const plainBij = staffName ? txt(lang, ` bij ${staffName}`, ` with ${staffName}`, ` con ${staffName}`) : "";
   const pre = txt(lang,
     `${pct}% korting op je volgende afspraak${plainBij}. Je code staat erin.`,
@@ -136,12 +146,13 @@ function renderHtml(o: { salonName: string; logo: string | null; accent: string;
       `Tu tarjeta de fidelidad${bij} en <strong>${eS}</strong> está completa. Como agradecimiento: ${pct}% de descuento en tu próxima cita${bij}.`))
     + k.codeBox(txt(lang, "Jouw code", "Your code", "Tu código"), code,
       txt(lang, `${pct}% korting · geldig tot ${expires}`, `${pct}% off · valid until ${expires}`, `${pct}% de descuento · válido hasta ${expires}`),
-      visits > 0 && visits <= 12 ? k.stamps(visits, visits) : "")
+      dots > 0 && dots <= 12 ? k.stamps(dots, dots) : "")
     + k.para(txt(lang,
       "Vul de code in bij het boeken (bij 'Heb je een kortingscode?') of noem hem in de salon.",
       "Enter the code when booking (under 'Have a discount code?') or mention it in the salon.",
       "Introduce el código al reservar (en '¿Tienes un código de descuento?') o dilo en el salón."))
     + (link ? k.btn(link, txt(lang, "Boek nu", "Book now", "Reservar ahora")) : "")
+    + (cardUrl ? (link ? k.space(4) : "") + k.btn2(cardUrl, txt(lang, "Bekijk je stempelkaart", "View your loyalty card", "Ver tu tarjeta de fidelidad")) : "")
     + k.foot(txt(lang, "Bedankt dat je steeds terugkomt. Tot snel!", "Thank you for coming back. See you soon!", "Gracias por volver siempre. ¡Hasta pronto!")));
 }
 
@@ -183,7 +194,7 @@ serve(async (req) => {
 
   let q = supabase
     .from("birthday_discount_codes")
-    .select("id, owner_id, code, client_email, discount_pct, expires_on, visits_at, reward_no, staff_id")
+    .select("id, owner_id, code, client_email, discount_pct, expires_on, visits_at, reward_no, staff_id, stamps_manual")
     .eq("kind", "loyalty")
     .is("notified_at", null)
     .order("created_at", { ascending: true })
@@ -237,6 +248,15 @@ serve(async (req) => {
       staffName = String(st?.name || "");
     }
     const bijKort = staffName ? txt(lang, ` bij ${staffName}`, ` with ${staffName}`, ` con ${staffName}`) : "";
+    const manual = row.stamps_manual !== null && row.stamps_manual !== undefined && Number(row.stamps_manual) !== 0;
+    // Knop naar de eigen stempelkaart (12-12-2026). Lukt de link niet, dan
+    // gaat de codemail zonder die knop.
+    let cardUrl: string | null = null;
+    try {
+      const { data: tok, error: tokErr } = await supabase.rpc("loyalty_card_token_for", { p_owner: row.owner_id, p_email: String(row.client_email || "") });
+      if (tokErr) console.error("loyalty card link:", tokErr.message);
+      else if (/^[0-9a-f]{64}$/.test(String(tok || ""))) cardUrl = `https://www.vellu.cc/card/${tok}?l=${lang}`;
+    } catch (e) { console.error("loyalty card link:", e); }
 
     let mailed = false;
     try {
@@ -248,7 +268,7 @@ serve(async (req) => {
           to: [row.client_email],
           ...(salon.salon_email || salon.email ? { reply_to: salon.salon_email || salon.email } : {}),
           subject: txt(lang, `Je stempelkaart${bijKort} bij ${salonName} is vol — ${pct}% korting`, `Your loyalty card${bijKort} at ${salonName} is full — ${pct}% off`, `Tu tarjeta${bijKort} en ${salonName} está completa — ${pct}% de descuento`),
-          html: renderHtml({ salonName, logo: safeImg(salon.logo_url), accent, firstName, code: row.code, pct, visits, expires, slug: String(salon.slug || ""), lang, staffName }),
+          html: renderHtml({ salonName, logo: safeImg(salon.logo_url), accent, firstName, code: row.code, pct, visits, expires, slug: String(salon.slug || ""), lang, staffName, manual, need: Number(salon.loyalty_visits) || 0, cardUrl }),
         }),
       });
       if (res.ok) mailed = true;

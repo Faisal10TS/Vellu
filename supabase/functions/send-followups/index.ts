@@ -318,10 +318,23 @@ async function loyaltyStampCards(sb: any, p: any, ownerId: string, email: string
   // vanaf de ingangsdatum (eerdere horen bij de vorige kaart; zelfde regel als
   // de trigger en issuedSince in OwnerApp). Een open code telt altijd, net als
   // op de klantkaart (loyaltyCodes).
+  // Dag van uitgifte op de klok van de salon (zoals loyalty_card_counts).
+  const issueFmt = new Intl.DateTimeFormat("en-CA", { timeZone: tzFor(p?.country_code, p?.timezone), year: "numeric", month: "2-digit", day: "2-digit" });
+  const issueDay = (ts: any) => (ts ? issueFmt.format(new Date(ts)) : "");
   const { data: codeRows, error: cErr } = await sb.from("birthday_discount_codes")
     .select("staff_id, created_at, used_at, expires_on, discount_pct")
     .eq("owner_id", ownerId).eq("client_email", mail).eq("kind", "loyalty");
   if (cErr) throw cErr;
+  // Stempels met de hand (papieren kaart, +1/-1; 12-12-2026): tellen mee vanaf
+  // de ingangsdatum (created_on is een salondatum), per kaart (null = salon).
+  // Zelfde regel als loyalty_card_counts in de database.
+  const { data: adjRows, error: aErr } = await sb.from("loyalty_stamp_adjustments")
+    .select("staff_id, delta, created_on")
+    .eq("owner_id", ownerId).eq("client_email", mail);
+  if (aErr) throw aErr;
+  const adjOf = (sid: string | null) => (adjRows || [])
+    .filter((d: any) => (d.staff_id || null) === sid && (!since || String(d.created_on || "") >= since))
+    .reduce((n: number, d: any) => n + (Number(d.delta) || 0), 0);
   const names: Record<string, string> = {};
   const realIds = staffIds.filter((x): x is string => !!x);
   if (realIds.length > 0) {
@@ -335,8 +348,10 @@ async function loyaltyStampCards(sb: any, p: any, ownerId: string, email: string
     // 0 bezoeken = de telling klopt niet (een afgeronde afspraak van deze dag
     // hoort er altijd bij); dan liever geen kaart dan een verkeerde.
     if (visits < 1) continue;
+    // Stempels op de kaart: bezoeken + met de hand, nooit onder nul.
+    const total = Math.max(0, visits + adjOf(sid));
     const codes = (codeRows || []).filter((b: any) => (b.staff_id || null) === sid);
-    const issued = codes.filter((b: any) => !since || String(b.created_at || "").slice(0, 10) >= since).length;
+    const issued = codes.filter((b: any) => !since || issueDay(b.created_at) >= since).length;
     // Open code met de laatste vervaldatum, zoals de klantkaart (loyaltyCodes).
     const openCode = codes.filter((b: any) => !b.used_at && b.expires_on && String(b.expires_on) >= todayStr)
       .sort((a: any, b: any) => String(b.expires_on).localeCompare(String(a.expires_on)))[0] || null;
@@ -344,9 +359,9 @@ async function loyaltyStampCards(sb: any, p: any, ownerId: string, email: string
     const name = sid ? (names[sid] || "") : "";
     // stampState uit OwnerApp: vol zonder code = de code komt bij het volgende
     // afgeronde bezoek; met een open code op een volle kaart = code in de mail.
-    if (Math.floor(visits / need) > issued) { cards.push({ name, filled: need, need, left: 0, state: "full", codePct: 0 }); continue; }
-    const left = Math.max(1, (issued + 1) * need - visits);
-    const justFull = open && visits % need === 0;
+    if (Math.floor(total / need) > issued) { cards.push({ name, filled: need, need, left: 0, state: "full", codePct: 0 }); continue; }
+    const left = Math.max(1, (issued + 1) * need - total);
+    const justFull = open && total > 0 && total % need === 0;
     // De code noemt zijn eigen percentage (de salon kan het intussen hebben gewijzigd).
     cards.push({ name, filled: justFull ? need : Math.max(0, need - left), need, left, state: justFull ? "code" : "progress", codePct: justFull ? (parseInt(openCode?.discount_pct) || 0) : 0 });
   }
@@ -457,7 +472,7 @@ serve(async (req) => {
       }
     }
 
-    const SELECT = "id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, completed_at, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, loyalty_scope, deactivated_at)";
+    const SELECT = "id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, completed_at, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, loyalty_scope, deactivated_at, timezone)";
     // IS NOT TRUE: de kolom mag NULL zijn (default false).
     let apptQuery: any = supabase.from("appointments").select(SELECT).not("followup_sent", "is", true);
     apptQuery = early
@@ -726,6 +741,15 @@ serve(async (req) => {
             : (lang === "nl" ? `Stempelkaart${bij}: ${filled} van ${need} bezoeken. Nog ${left} tot ${pct}% korting.` : lang === "es" ? `Tarjeta de fidelidad${bij}: ${filled} de ${need} visitas. ${left === 1 ? "Falta" : "Faltan"} ${left} para ${pct}% de descuento.` : `Loyalty card${bij}: ${filled} of ${need} visits. ${left} more to ${pct}% off.`);
           return k.stampCard(filled, need, line);
         }).join("");
+        // Knop naar de eigen stempelkaart (12-12-2026). Lukt de link niet,
+        // dan gaat de kaart zonder knop mee.
+        if (cards.length > 0) {
+          const { data: cardTok, error: tokErr } = await supabase.rpc("loyalty_card_token_for", { p_owner: appt.owner_id, p_email: mailKey(String(doneAppts[0]?.client_email || "")) });
+          if (tokErr) console.error("Stempelkaartlink overgeslagen:", claimedIds.join(","), tokErr);
+          else if (/^[0-9a-f]{64}$/.test(String(cardTok || ""))) {
+            loyaltyBlock += k.btn2(`https://www.vellu.cc/card/${cardTok}?l=${lang}`, lang === "nl" ? "Bekijk je stempelkaart" : lang === "es" ? "Ver tu tarjeta de fidelidad" : "View your loyalty card");
+          }
+        }
       } catch (loyaltyErr) {
         console.error("Stempelkaart in de mail overgeslagen:", claimedIds.join(","), loyaltyErr);
         loyaltyBlock = "";

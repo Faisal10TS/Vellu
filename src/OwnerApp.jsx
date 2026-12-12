@@ -4520,7 +4520,7 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
 // instellingen van de salon; null/uit = geen stempelkaart-blok op de kaarten.
 // hideMoney: saloncomputer op slot (06-12-2026), dan geen "Besteed" per klant.
-function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0 }) {
+function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0, requireUnlock = null }) {
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState([]);
   // Verborgen klanten ("Klant verwijderen" bij een klant met afspraken):
@@ -4529,6 +4529,23 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
   const [showHidden, setShowHidden] = useState(false);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
+  // Link naar de stempelkaart van de open klant, vooraf opgehaald: dan kopieert
+  // "Kopieer link" meteen binnen de tik (een klembord-schrijfactie na een
+  // netwerkverzoek wordt in Safari geweigerd). De database maakt de link één
+  // keer aan; daarna is het steeds dezelfde.
+  const linkEmail = loyalty?.enabled ? String(selected?.email || "").toLowerCase() : "";
+  const linkTakesPart = !!loyalty?.enabled && (!loyalty?.selectedOnly || !!selected?.loyaltyOptIn);
+  const linkOffKey = (selected?.loyaltyStaffOff || []).join(",");
+  useEffect(() => {
+    if (!linkEmail || !linkTakesPart) return undefined;
+    let gone = false;
+    supabase.rpc("loyalty_card_link", { p_email: linkEmail }).then(({ data, error }) => {
+      if (gone) return;
+      if (error && !/not_participating/.test(error.message || "")) console.error("kaartlink ophalen mislukt:", error);
+      setCardLinks((m) => ({ ...m, [linkEmail]: error ? "" : String(data || "") }));
+    });
+    return () => { gone = true; };
+  }, [linkEmail, linkTakesPart, linkOffKey]);
   const [refreshKey, setRefreshKey] = useState(0);
   // Eerste keer geladen? Daarna ververst de lijst stil (zie het laden).
   const loadedOnceRef = useRef(false);
@@ -4621,12 +4638,40 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
   // (gebruikt en verlopen tellen mee) — de trigger geeft pas een nieuwe code
   // als floor(bezoeken / nodig) daarboven komt.
   const [loyaltyIssued, setLoyaltyIssued] = useState({});
+  // Stempels met de hand (12-12-2026, verzoek Get Niq'd Up): per
+  // "email|staff_id" de rijen uit loyalty_stamp_adjustments (papieren kaart =
+  // kind "start", +1/-1 = "manual"). Ze tellen mee vanaf de ingangsdatum
+  // (created_on is een salondatum), net als in de database.
+  const [loyaltyAdj, setLoyaltyAdj] = useState({});
+  const [loyaltyAdjOk, setLoyaltyAdjOk] = useState(true);
+  const adjSince = (k, since) => (loyaltyAdj[k] || []).filter((d) => !since || String(d.created_on || "") >= since);
+  const adjSum = (k, since) => adjSince(k, since).reduce((n, d) => n + (Number(d.delta) || 0), 0);
+  // Stempels op een kaart: afgeronde bezoeken + met de hand, nooit onder nul.
+  const stampTotal = (visits, k, since) => Math.max(0, (visits || 0) + adjSum(k, since));
+  // Kaartlink per e-mailadres (loyalty_card_link): token, "" = doet niet mee.
+  const [cardLinks, setCardLinks] = useState({});
   // Uitgegeven codes die meetellen: alleen vanaf de ingangsdatum van de klant
   // (of de salondatum) — zelfde regel als de trigger sinds 06-10-2026.
   const issuedSince = (k, since) => (loyaltyIssued[k] || []).filter((d) => !since || d >= since).length;
   // Stempelkaart-schakelaars: één tik tegelijk, anders maakte een dubbele tik
   // twee schaduwrijen voor dezelfde klant.
   const [loyaltyBusy, setLoyaltyBusy] = useState(false);
+  // Na een stempel met de hand blijven de knoppen uit tot de lijst opnieuw is
+  // geladen: anders rekende een tweede snelle tik met de oude stand en sloeg
+  // hij de vraag "hiermee is de kaart vol" over. Alleen een gelukte lading die
+  // na de stempel begon (refreshKey >= adjTargetRef) zet ze weer aan; mislukt
+  // het laden, dan blijven ze uit tot Opnieuw proberen lukt.
+  const adjReloadRef = useRef(false);
+  const adjTargetRef = useRef(0);
+  const releaseAdj = (loadedKey) => {
+    if (!adjReloadRef.current || loadedKey < adjTargetRef.current) return;
+    adjReloadRef.current = false;
+    setLoyaltyBusy(false);
+  };
+  const reloadAfterAdj = () => {
+    adjReloadRef.current = true;
+    setRefreshKey((k) => { adjTargetRef.current = k + 1; return k + 1; });
+  };
   // Code in de salon ingewisseld (12-12-2026, Get Niq'd Up): de mail zegt
   // "noem hem in de salon", maar afboeken kon niet, dus de code bleef online
   // bruikbaar. Per "email|staff_id" (gevuld door het laden hierboven):
@@ -4667,6 +4712,68 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
     dropOpen(k, code.id);
     setLoyaltyRedeemed((prev) => ({ ...prev, [k]: { ...code, used_at: data || new Date().toISOString(), used_by_appointment: null } }));
     toast.show(L3("Code gemarkeerd als gebruikt", "Code marked as used", "Código marcado como usado"));
+  };
+  // Kaart vol na een stempel met de hand: de code is er al (de database gaf
+  // hem meteen); loyalty-notify mailt hem, net als na een afgerond bezoek.
+  const notifyLoyaltyCode = (email) => {
+    const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+    supabase.functions.invoke("loyalty-notify", { body: { client_email: email } }).then(({ data }) => {
+      const hit = (data?.sent || []).find((s) => String(s.client_email || "").toLowerCase() === email);
+      toast.show(hit
+        ? L3(`Stempelkaart${hit.staff_name ? ` bij ${hit.staff_name}` : ""} vol: code ${hit.code} is gemaild`, `Loyalty card${hit.staff_name ? ` with ${hit.staff_name}` : ""} full: code ${hit.code} emailed`, `Tarjeta${hit.staff_name ? ` con ${hit.staff_name}` : ""} completa: código ${hit.code} enviado`)
+        : L3("Stempelkaart vol: de code staat op de klantkaart", "Loyalty card full: the code is on the client card", "Tarjeta completa: el código está en la ficha del cliente"));
+    }).catch((e) => console.error("loyalty-notify:", e));
+  };
+  // Stempels met de hand (12-12-2026, verzoek Get Niq'd Up): +1 en -1, en een
+  // papieren kaart overnemen (kind "start", 0 = weghalen). loyalty_adjust
+  // controleert alles opnieuw in de database en geeft meteen de code als de
+  // kaart vol raakt. Erbij (ook een hogere papieren kaart) vraagt op de
+  // saloncomputer eerst de pincode: een stempel is korting.
+  //   info = { total, issued, need, start } van de kaart zoals hij nu staat.
+  const adjustStamps = (cl, card, kind, value, info) => {
+    if (!cl?.email || loyaltyBusy) return;
+    const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+    const up = kind === "manual" ? value === 1 : value > info.start;
+    const after = kind === "manual" ? info.total + value : Math.max(0, info.total - info.start + value);
+    const fills = up && Math.floor(after / info.need) > info.issued;
+    const naam = greetFirst(cl) || cl.name || "";
+    const fullLine = L3(`Hiermee is de kaart${card.name ? ` bij ${card.name}` : ""} vol. ${naam || "De klant"} krijgt meteen een code voor ${loyalty.pct}% korting per e-mail.`,
+      `This fills the card${card.name ? ` with ${card.name}` : ""}. ${naam || "The client"} gets a code for ${loyalty.pct}% off by email right away.`,
+      `Con esto la tarjeta${card.name ? ` con ${card.name}` : ""} queda completa. ${naam || "El cliente"} recibe enseguida un código de ${loyalty.pct}% de descuento por correo.`);
+    // Papieren kaart: altijd eerst bevestigen (een keuzelijst verandert ook met
+    // de pijltjestoetsen, en dat mocht niet meteen opslaan). Een stempel erbij:
+    // alleen vragen als hij de kaart vol maakt.
+    const ask = kind === "start"
+      ? (value > 0
+        ? { text: L3(`Papieren kaart${card.name ? ` bij ${card.name}` : ""} overnemen met ${value} ${value === 1 ? "stempel" : "stempels"}?`, `Carry over a paper card${card.name ? ` with ${card.name}` : ""} with ${value} ${value === 1 ? "stamp" : "stamps"}?`, `¿Pasar una tarjeta de papel${card.name ? ` con ${card.name}` : ""} con ${value} ${value === 1 ? "sello" : "sellos"}?`) + (fills ? " " + fullLine : ""),
+          confirmText: fills ? L3("Overnemen en code geven", "Carry over and give code", "Pasar y dar código") : L3("Overnemen", "Carry over", "Pasar") }
+        : { text: L3(`Papieren kaart weghalen? De ${info.start} ${info.start === 1 ? "stempel gaat" : "stempels gaan"} van de kaart af.`, `Remove the paper card? Its ${info.start} ${info.start === 1 ? "stamp comes" : "stamps come"} off the card.`, `¿Quitar la tarjeta de papel? ${info.start === 1 ? "Su sello sale" : `Sus ${info.start} sellos salen`} de la tarjeta.`),
+          confirmText: L3("Weghalen", "Remove", "Quitar") })
+      : fills ? { text: fullLine, confirmText: L3("Stempel geven", "Add stamp", "Dar sello") } : null;
+    const run = async () => {
+      if (ask && askConfirm && !(await askConfirm(ask.text, { tone: "primary", confirmText: ask.confirmText }))) return;
+      setLoyaltyBusy(true);
+      const { data, error } = await supabase.rpc("loyalty_adjust", { p_email: cl.email, p_staff_id: card.id || null, p_kind: kind, p_value: value });
+      // De knoppen blijven uit tot de nieuwe stand er is (zie reloadAfterAdj).
+      reloadAfterAdj();
+      if (error) {
+        console.error("stempel met de hand mislukt:", error);
+        const m = error.message || "";
+        toast.show(/nothing_to_remove/.test(m) ? L3("Er staat geen stempel op de huidige kaart", "There is no stamp on the current card", "No hay ningún sello en la tarjeta actual")
+          : /stamps_used/.test(m) ? L3("Deze stempels zijn al gebruikt voor een code", "These stamps were already used for a code", "Estos sellos ya se usaron para un código")
+          : /not_participating/.test(m) ? L3("Deze klant spaart niet mee", "This client does not collect stamps", "Este cliente no acumula sellos")
+          : /bad_staff/.test(m) ? L3("Dit teamlid spaart niet voor deze klant", "This team member does not collect for this client", "Este miembro no acumula para este cliente")
+          : L3("Opslaan mislukt, probeer het opnieuw", "Could not save, please try again", "No se pudo guardar, inténtalo de nuevo"), "error");
+        return;
+      }
+      toast.show(kind === "manual"
+        ? (value === 1 ? L3("Stempel erbij", "Stamp added", "Sello añadido") : L3("Stempel eraf", "Stamp removed", "Sello quitado"))
+        : (value > 0 ? L3(`Papieren kaart: ${value} ${value === 1 ? "stempel" : "stempels"}`, `Paper card: ${value} ${value === 1 ? "stamp" : "stamps"}`, `Tarjeta de papel: ${value} ${value === 1 ? "sello" : "sellos"}`)
+          : L3("Papieren kaart weggehaald", "Paper card removed", "Tarjeta de papel quitada")));
+      if (data?.code_id) notifyLoyaltyCode(String(cl.email).toLowerCase());
+    };
+    if (up && requireUnlock) requireUnlock(run);
+    else run();
   };
   const undoCodeUsed = async (k, code) => {
     if (loyaltyBusy || !code?.id) return;
@@ -4725,6 +4832,8 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
 
   useEffect(() => {
     let cancelled = false;
+    // Welke lading dit is (zie releaseAdj).
+    const loadKey = refreshKey;
     (async () => {
       // Alleen de eerste keer een laadcirkel. Daarna (na bewerken, een
       // stempelschakelaar, een nieuwe afspraak) ververst de lijst stil op de
@@ -4736,7 +4845,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
       // Bonairiaanse salon die vanaf een Nederlandse telefoon kijkt zag anders
       // de afspraak van vanmiddag al als voorbij.
       const salonToday = fmt(salonNow(countryCode, timezone));
-      const [{ data: appts, error: apptErr }, { data: manual, error: manualErr }, { data: wl }, { data: prof }, { data: lcodes }] = await Promise.all([
+      const [{ data: appts, error: apptErr }, { data: manual, error: manualErr }, { data: wl }, { data: prof }, { data: lcodes }, { data: ladj, error: ladjErr }] = await Promise.all([
         // Alle afspraken (fetchAllRows, vaste volgorde op id): PostgREST geeft
         // er per verzoek hooguit 1000, en daarboven vielen de oudste stilletjes
         // weg (bezoeken, stempels en open posten te laag). Op datum sorteren
@@ -4778,6 +4887,11 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         loyalty?.enabled
           ? fetchAllRows(() => supabase.from("birthday_discount_codes").select("id, code, client_email, discount_pct, expires_on, used_at, used_by_appointment, visits_at, staff_id, created_at").eq("owner_id", ownerId).eq("kind", "loyalty").order("id"))
           : Promise.resolve({ data: [] }),
+        // Stempels met de hand (papieren kaart, +1 en -1; 12-12-2026). Tellen
+        // mee zoals bezoeken, zelfde regel als loyalty_card_counts.
+        loyalty?.enabled
+          ? fetchAllRows(() => supabase.from("loyalty_stamp_adjustments").select("id, client_email, staff_id, kind, delta, created_on").eq("owner_id", ownerId).order("id"))
+          : Promise.resolve({ data: [] }),
       ]);
       if (cancelled) return;
       // Laden mislukt (of een latere pagina van fetchAllRows): geen halve
@@ -4799,6 +4913,15 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         // Per sleutel de uitgiftedata (YYYY-MM-DD): met een ingangsdatum per
         // klant tellen alleen codes vanaf die dag mee (zie issuedSince).
         const issued = {};
+        // Dag van uitgifte op de klok van de salon (zelfde regel als
+        // loyalty_card_counts): in UTC viel een code rond middernacht aan de
+        // andere kant van de ingangsdatum dan de stempels die hem gaven.
+        let issueDayFmt = null;
+        try { issueDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: tzFor(countryCode, timezone), year: "numeric", month: "2-digit", day: "2-digit" }); } catch { issueDayFmt = null; }
+        const issueDay = (ts) => {
+          if (!ts) return "";
+          try { return issueDayFmt ? issueDayFmt.format(new Date(ts)) : String(ts).slice(0, 10); } catch { return String(ts).slice(0, 10); }
+        };
         // Alle open codes per sleutel (nieuwste vervaldatum eerst; de kaart
         // toont de eerste) en de laatste die in de salon is afgeboekt (used_at
         // zonder afspraak, nog geldig): die krijgt de regel met Ongedaan maken.
@@ -4806,7 +4929,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         const redeemed = {};
         for (const r of lcodes || []) {
           const k = `${String(r.client_email || "").toLowerCase()}|${r.staff_id || ""}`;
-          (issued[k] = issued[k] || []).push(String(r.created_at || "").slice(0, 10));
+          (issued[k] = issued[k] || []).push(issueDay(r.created_at));
           if (!r.expires_on || r.expires_on < salonToday) continue;
           if (r.used_at) {
             if (!r.used_by_appointment && (!redeemed[k] || String(r.used_at) > String(redeemed[k].used_at))) redeemed[k] = r;
@@ -4818,6 +4941,17 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         setLoyaltyOpen(openAll);
         setLoyaltyRedeemed(redeemed);
         setLoyaltyIssued(issued);
+        // Stempels met de hand per "email|staff_id". Laden mislukt: geen halve
+        // stand tonen alsof die klopt, dan tellen alleen de bezoeken (en de
+        // knoppen staan uit, zie adjOk).
+        const adj = {};
+        for (const r of ladjErr ? [] : (ladj || [])) {
+          const k = `${String(r.client_email || "").toLowerCase()}|${r.staff_id || ""}`;
+          (adj[k] = adj[k] || []).push(r);
+        }
+        if (ladjErr) console.error("stempels met de hand laden mislukt:", ladjErr);
+        setLoyaltyAdj(adj);
+        setLoyaltyAdjOk(!ladjErr);
       }
       if (cancelled) return;
       const nowMs = salonNow(countryCode, timezone).getTime();
@@ -4995,6 +5129,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         return s;
       });
       setLoading(false);
+      releaseAdj(loadKey);
     })();
     return () => { cancelled = true; };
     // apptsStamp: het aantal afspraken in OwnerApp — verandert het (nieuwe
@@ -5143,14 +5278,6 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
     // de klantrij(en). Mislukt de tweede stap, dan blijft het venster open en
     // zet nog een keer Opslaan alles recht (de afspraken-stap is herhaalbaar).
     let error = apptPatch ? await updateApptsByIds(ids, apptPatch) : null;
-    // Stempelkaart- en verjaardagscodes hangen aan het e-mailadres: die gaan
-    // mee naar het nieuwe adres. Bleven ze achter, dan kon de klant haar code
-    // niet meer gebruiken en gaf de stempelkaart voor dezelfde bezoeken nog een
-    // beloning. De server verhuist alleen als er op het oude adres geen
-    // afspraak meer staat; nog een keer Opslaan is dus veilig.
-    if (!error && apptPatch?.client_email && mailKeyOf(editing.email)) {
-      ({ error } = await supabase.rpc("move_client_codes", { p_from: editing.email, p_to: apptPatch.client_email }));
-    }
     // Update every manual_clients row behind this client (old duplicates
     // included); otherwise create one so future loads pick the override up.
     // De verjaardag staat alleen hier: manual_clients is wat de salon zelf
@@ -5165,6 +5292,18 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
       } else {
         ({ error } = await supabase.from("manual_clients").insert({ owner_id: ownerId, ...payload }));
       }
+    }
+    // Stempelkaart- en verjaardagscodes en de stempels met de hand hangen aan
+    // het e-mailadres: die gaan mee naar het nieuwe adres, in één stap en
+    // onder één regel (loyalty_move_client, 12-12-2026; was move_client_codes
+    // voor alleen de codes). Bleven ze achter, dan kon de klant haar code niet
+    // meer gebruiken en gaf de stempelkaart voor dezelfde stempels nog een
+    // beloning. De server verhuist niets als er op het oude adres nog
+    // afspraken staan, of (zonder afspraken) nog iemand anders. Herhaalbaar:
+    // nog een keer Opslaan is veilig. Een leeggemaakt adres doet niets: de
+    // kaartlink toont dan "niet actief" en werkt weer als het adres terugkomt.
+    if (!error && emailChanged && mailKeyOf(editing.email) && mailKeyOf(newEmail)) {
+      ({ error } = await supabase.rpc("loyalty_move_client", { p_from: editing.email, p_to: newEmail.toLowerCase() }));
     }
     setEditSaving(false);
     if (error) {
@@ -5230,6 +5369,11 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
       return;
     }
     toast.show(lang === "nl" ? "Klant verwijderd" : lang === "es" ? "Cliente eliminado" : "Customer deleted");
+    // Definitief weg (geen afspraken, geen klantrij meer): dan ook de stempels
+    // met de hand en de kaartlink (de database controleert dat zelf).
+    if (!hasHistory && mailKeyOf(editing.email)) {
+      supabase.rpc("loyalty_forget_client", { p_email: editing.email }).then(({ error: fe }) => { if (fe) console.error("stempels opruimen mislukt:", fe); });
+    }
     setEditing(null);
     closeClient();
     setRefreshKey((k) => k + 1);
@@ -5383,11 +5527,6 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         if (target.clientId) patch.client_id = target.clientId;
         const apptErr = await updateApptsByIds(ids, patch);
         if (apptErr) throw apptErr;
-        // Stempelkaart- en verjaardagscodes van de bron gaan mee (zie saveEdit).
-        if (mailKeyOf(source.email)) {
-          const { error: codeErr } = await supabase.rpc("move_client_codes", { p_from: source.email, p_to: target.email });
-          if (codeErr) throw codeErr;
-        }
       } else if (ids.length > 0 && !target.email && (target.appts || []).length > 0) {
         // Beide kaarten zonder e-mailadres. Zo'n kaart hangt aan het nummer of
         // de naam op haar afspraken, dus de afspraken van de bron krijgen die
@@ -5405,6 +5544,17 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
           if (apptErr) throw apptErr;
           if (!telKeyOf(tPhone) && singleWordName(ta.client_name)) soloName = String(ta.client_name).trim();
         }
+      }
+
+      // Stempelkaart- en verjaardagscodes en stempels met de hand van de bron
+      // gaan mee, samen en onder één regel (zie saveEdit), ook als er (nog)
+      // geen afspraken zijn (12-12-2026). De klantrijen van de bron tellen
+      // niet als "adres nog in gebruik": die gaan hieronder weg. Heeft iemand
+      // anders het oude adres nog en gingen er geen afspraken mee (gezin),
+      // dan verhuist de server niets.
+      if (mailKeyOf(source.email) && mailKeyOf(target.email) && mailKeyOf(source.email) !== mailKeyOf(target.email)) {
+        const { error: moveErr } = await supabase.rpc("loyalty_move_client", { p_from: source.email, p_to: target.email, p_skip_manual: manualIdsOf(source) });
+        if (moveErr) throw moveErr;
       }
 
       // 2. Merge manual_clients rows. If source has notes/phone/birthday
@@ -5840,8 +5990,8 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
                   // geen stand bij een stylist bij wie deze klant uitgezet is.
                   const staffOff = Array.isArray(cl.loyaltyStaffOff) ? cl.loyaltyStaffOff : [];
                   const cards = loyalty.perStaff
-                    ? staffList.filter((s) => s.active !== false && !staffOff.includes(s.id)).map((s) => ({ name: s.name, visits: cl.loyaltyByStaff?.[s.id] || 0, code: loyaltyCodes[`${mail}|${s.id}`], issued: issuedSince(`${mail}|${s.id}`, cl.loyaltySince || loyalty.since) })).filter((x) => x.visits > 0 || x.code)
-                    : [{ name: "", visits: cl.loyaltyVisits || 0, code: loyaltyCodes[`${mail}|`], issued: issuedSince(`${mail}|`, cl.loyaltySince || loyalty.since) }].filter((x) => x.visits > 0 || x.code);
+                    ? staffList.filter((s) => s.active !== false && !staffOff.includes(s.id)).map((s) => ({ name: s.name, visits: stampTotal(cl.loyaltyByStaff?.[s.id], `${mail}|${s.id}`, cl.loyaltySince || loyalty.since), code: loyaltyCodes[`${mail}|${s.id}`], issued: issuedSince(`${mail}|${s.id}`, cl.loyaltySince || loyalty.since) })).filter((x) => x.visits > 0 || x.code)
+                    : [{ name: "", visits: stampTotal(cl.loyaltyVisits, `${mail}|`, cl.loyaltySince || loyalty.since), code: loyaltyCodes[`${mail}|`], issued: issuedSince(`${mail}|`, cl.loyaltySince || loyalty.since) }].filter((x) => x.visits > 0 || x.code);
                   if (cards.length === 0) return null;
                   const anyCode = cards.some((x) => x.code);
                   return (
@@ -5866,8 +6016,13 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
                 // te zetten); uitgezette stylisten staan onderaan.
                 const staffOff = Array.isArray(selected.loyaltyStaffOff) ? selected.loyaltyStaffOff : [];
                 const cards = loyalty.perStaff
-                  ? staffList.filter((s) => s.active !== false).map((s) => ({ id: s.id, name: s.name, visits: selected.loyaltyByStaff?.[s.id] || 0, code: loyaltyCodes[`${mail}|${s.id}`] || null, issued: issuedSince(`${mail}|${s.id}`, selected.loyaltySince || loyalty.since), off: staffOff.includes(s.id) })).sort((a, b) => (a.off ? 1 : 0) - (b.off ? 1 : 0))
-                  : [{ id: null, name: "", visits: selected.loyaltyVisits || 0, code: loyaltyCodes[`${mail}|`] || null, issued: issuedSince(`${mail}|`, selected.loyaltySince || loyalty.since), off: false }];
+                  ? staffList.filter((s) => s.active !== false).map((s) => ({ id: s.id, name: s.name, visits: stampTotal(selected.loyaltyByStaff?.[s.id], `${mail}|${s.id}`, selected.loyaltySince || loyalty.since), code: loyaltyCodes[`${mail}|${s.id}`] || null, issued: issuedSince(`${mail}|${s.id}`, selected.loyaltySince || loyalty.since), off: staffOff.includes(s.id) })).sort((a, b) => (a.off ? 1 : 0) - (b.off ? 1 : 0))
+                  : [{ id: null, name: "", visits: stampTotal(selected.loyaltyVisits, `${mail}|`, selected.loyaltySince || loyalty.since), code: loyaltyCodes[`${mail}|`] || null, issued: issuedSince(`${mail}|`, selected.loyaltySince || loyalty.since), off: false }];
+                // Plus- en minteken voor de stempelknoppen (eigen tekening, geen tekstteken).
+                const stampSign = (plus) => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true" focusable="false"><line x1="5" y1="12" x2="19" y2="12" />{plus && <line x1="12" y1="5" x2="12" y2="19" />}</svg>;
+                const sinceSel = selected.loyaltySince || loyalty.since || null;
+                // Link naar de kaart: op localhost naar de eigen testserver.
+                const cardBase = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : "https://www.vellu.cc";
                 const waMsg = (card) => card.code ? L(
                   `Hoi${hi}! 🎉 Je stempelkaart${card.name ? ` bij ${card.name}` : ""} bij ${loyalty.salonName} is vol: ${card.code.discount_pct}% korting op je volgende afspraak${card.name ? ` bij ${card.name}` : ""} met code ${card.code.code}, geldig tot ${fmtLong(card.code.expires_on)}. Boek: https://vellu.cc/${loyalty.slug}`,
                   `Hi${hi}! 🎉 Your loyalty card${card.name ? ` with ${card.name}` : ""} at ${loyalty.salonName} is full: ${card.code.discount_pct}% off your next appointment${card.name ? ` with ${card.name}` : ""} with code ${card.code.code}, valid until ${fmtLong(card.code.expires_on)}. Book: https://vellu.cc/${loyalty.slug}`,
@@ -5963,6 +6118,44 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
                               ? L(`Kaart vol: de code komt bij het volgende afgeronde bezoek${card.name ? ` bij ${card.name}` : ""}.`, `Card full: the code comes with the next completed visit${card.name ? ` with ${card.name}` : ""}.`, `Tarjeta completa: el código llega con la próxima visita completada${card.name ? ` con ${card.name}` : ""}.`)
                               : L(`Nog ${st.left} ${st.left === 1 ? "bezoek" : "bezoeken"} tot ${loyalty.pct}% korting`, `${st.left} more ${st.left === 1 ? "visit" : "visits"} to ${loyalty.pct}% off`, `${st.left} ${st.left === 1 ? "visita" : "visitas"} más para ${loyalty.pct}% de descuento`)}
                           </div>
+                          {/* Stempels met de hand (12-12-2026, verzoek Get Niq'd Up): een
+                              vergeten stempel erbij of eraf, en een papieren kaart één keer
+                              overnemen. Raakt de kaart zo vol, dan komt de code meteen. */}
+                          {(() => {
+                            const ak = `${mail}|${card.id || ""}`;
+                            const rows = adjSince(ak, sinceSel);
+                            const startRow = rows.find((d) => d.kind === "start");
+                            const start = startRow ? Number(startRow.delta) || 0 : 0;
+                            const plus = rows.filter((d) => d.kind === "manual" && d.delta > 0).length;
+                            const minus = rows.filter((d) => d.kind === "manual" && d.delta < 0).length;
+                            const info = { total: card.visits, issued: card.issued, need, start };
+                            const canMinus = card.visits - card.issued * need > 0;
+                            const off = loyaltyBusy || !loyaltyAdjOk;
+                            const maxStart = Math.max(need, start);
+                            const btn = { padding: "6px 10px", minHeight: 30, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 10 };
+                            return (<>
+                              <div data-loyalty-adjust style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                                <button type="button" className="btn-ghost" data-loyalty-minus disabled={off || !canMinus} onClick={() => adjustStamps(selected, card, "manual", -1, info)}
+                                  aria-label={L("Stempel eraf", "Remove a stamp", "Quitar un sello")} title={L("Stempel eraf", "Remove a stamp", "Quitar un sello")} style={{ ...btn, opacity: off || !canMinus ? 0.45 : 1 }}>{stampSign(false)}</button>
+                                <button type="button" className="btn-ghost" data-loyalty-plus disabled={off} onClick={() => adjustStamps(selected, card, "manual", 1, info)}
+                                  style={{ ...btn, opacity: off ? 0.45 : 1 }}>{stampSign(true)}{L("Stempel", "Stamp", "Sello")}</button>
+                                <label style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel }}>
+                                  {L("Papieren kaart", "Paper card", "Tarjeta de papel")}
+                                  <select className="input-field" data-loyalty-paper value={start} disabled={off}
+                                    onChange={(e) => adjustStamps(selected, card, "start", parseInt(e.target.value, 10) || 0, info)}
+                                    style={{ width: "auto", fontSize: 12, padding: "5px 8px", minHeight: 0, textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>
+                                    <option value={0}>{L("Geen", "None", "Ninguna")}</option>
+                                    {Array.from({ length: maxStart }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} {n === 1 ? L("stempel", "stamp", "sello") : L("stempels", "stamps", "sellos")}</option>)}
+                                  </select>
+                                </label>
+                              </div>
+                              {(plus > 0 || minus > 0) && (
+                                <div data-loyalty-manual-note style={{ fontSize: 10, color: c.textMuted, marginTop: 4, lineHeight: 1.4 }}>
+                                  {L("Met de hand", "By hand", "A mano")}: {[plus > 0 ? `+${plus}` : "", minus > 0 ? `\u2212${minus}` : ""].filter(Boolean).join(", ")}
+                                </div>
+                              )}
+                            </>);
+                          })()}
                           {card.code && (
                             <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                               <button className="btn-ghost" style={{ flex: 1, fontSize: 10, padding: "8px 10px" }} onClick={() => copyText(card.code.code, L("Code gekopieerd", "Code copied", "Código copiado"))}>{L("Kopieer code", "Copy code", "Copiar código")}</button>
@@ -5996,6 +6189,37 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
                         </div>
                       );
                     })}
+                    {/* De klant ziet de eigen kaart op vellu.cc/card/<token> (12-12-2026).
+                        Dezelfde link staat in de bevestigings-, herinnerings- en reviewmail. */}
+                    {selected.email && takesPart && (() => {
+                      const tok = cardLinks[mail];
+                      if (tok === "") return null;
+                      const url = tok ? `${cardBase}/card/${tok}` : "";
+                      const msg = url ? L(`Hoi${hi}! Hier is je stempelkaart bij ${loyalty.salonName}: ${url}`, `Hi${hi}! Here is your loyalty card at ${loyalty.salonName}: ${url}`, `¡Hola${hi}! Aquí tienes tu tarjeta de fidelidad de ${loyalty.salonName}: ${url}`) : "";
+                      const btn = { flex: 1, fontSize: 10, padding: "8px 10px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none" };
+                      return (
+                        <div data-loyalty-share style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${c.border}` }}>
+                          <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>
+                            {L("De klant ziet de stempels en de code op een eigen pagina. Die link staat ook in de bevestigings-, herinnerings- en reviewmail.", "The client sees the stamps and the code on a page of their own. The link is also in the confirmation, reminder and review emails.", "El cliente ve los sellos y el código en su propia página. El enlace también está en los correos de confirmación, recordatorio y reseña.")}
+                          </div>
+                          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                            <button type="button" className="btn-ghost" data-loyalty-copy-link disabled={!url} onClick={() => copyText(url, L("Link gekopieerd", "Link copied", "Enlace copiado"))} style={{ ...btn, opacity: url ? 1 : 0.45 }}>
+                              <NavIcon name="link" size={11} color="currentColor" />{L("Kopieer link", "Copy link", "Copiar enlace")}
+                            </button>
+                            {url && selected.phone && (
+                              <a className="btn-ghost" data-loyalty-wa-link href={getWhatsAppUrl(selected.phone, msg, loyalty.countryCode)} target="_blank" rel="noopener noreferrer" style={{ ...btn, color: "#25d366", borderColor: "rgba(37,211,102,0.45)" }}>
+                                <NavIcon name="whatsapp" size={11} color="currentColor" />WhatsApp
+                              </a>
+                            )}
+                            {url && (
+                              <a className="btn-ghost" data-loyalty-open-link href={url} target="_blank" rel="noopener noreferrer" style={{ ...btn, color: c.text }}>
+                                <NavIcon name="eye" size={11} color="currentColor" />{L("Bekijk", "View", "Ver")}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
   };
@@ -7198,6 +7422,7 @@ function settingsPayloadOf(sd) {
     loyalty_since: sd.loyalty_since || null,
     loyalty_per_staff: !!sd.loyalty_per_staff,
     loyalty_scope: sd.loyalty_scope === "selected" ? "selected" : "all",
+    loyalty_show_code: sd.loyalty_show_code !== false,
     break_minutes: sd.break_minutes || 0,
     slot_interval_minutes: sd.slot_interval_minutes || 30,
     logo_url: sd.logo_url || null,
@@ -7267,7 +7492,7 @@ const SETTINGS_RAW_KEYS = [
   "birthday_email_discount_pct", "birthday_email_code_prefix", "birthday_code_days",
   "birthday_feature_enabled", "ask_birthday_on_booking", "birthday_notify_owner",
   "loyalty_enabled", "loyalty_visits", "loyalty_discount_pct", "loyalty_code_days",
-  "loyalty_code_prefix", "loyalty_since", "loyalty_per_staff", "loyalty_scope",
+  "loyalty_code_prefix", "loyalty_since", "loyalty_per_staff", "loyalty_scope", "loyalty_show_code",
   "break_minutes", "slot_interval_minutes", "logo_url", "show_logo_on_invoice",
   "cover_image_url", "cover_focal_y", "cover_focal_x", "cover_zoom", "page_font",
   "booking_theme", "directory_visible", "min_advance_hours", "max_advance_days",
@@ -7346,6 +7571,7 @@ const SETTINGS_FIELD_TAB = {
   loyalty_since: "facturatie",
   loyalty_per_staff: "facturatie",
   loyalty_scope: "facturatie",
+  loyalty_show_code: "facturatie",
   google_place_id: "facturatie",
   review_request_delay: "facturatie",
 };
@@ -8882,6 +9108,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           // "all" = iedereen spaart; "selected" = alleen klanten met het vinkje
           // Stempelkaart op hun klantkaart (manual_clients.loyalty_opt_in).
           loyalty_scope: data.loyalty_scope === "selected" ? "selected" : "all",
+          // Open code zichtbaar op de stempelkaart van de klant (12-12-2026).
+          loyalty_show_code: data.loyalty_show_code !== false,
           // Voor de proefperiode-banner op het dashboard (zie renderDashboard).
           subscription_status: data.subscription_status || null,
           trial_ends_at: data.trial_ends_at || null,
@@ -17522,6 +17750,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 setView("facturen");
               }}
               hideMoney={pcLocked}
+              // Stempel met de hand op de saloncomputer: eerst de pincode.
+              requireUnlock={(fn) => { if (pcLockedRef.current) { setPcDialog({ mode: "unlock", onUnlock: fn }); return; } fn(); }}
               // Klantkaart (december 2026): "Opnieuw boeken" opent + Afspraak met
               // deze klant, dienst en stylist van vorige keer ingevuld; de
               // volgende afspraak opent die dag in de agenda; een nieuwe of
@@ -27389,9 +27619,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     <SetRow
                       label={T3("Stempelkaart gebruiken", "Use a loyalty card", "Usar tarjeta de fidelidad")}
                       hint={T3("Na een aantal bezoeken krijgt de klant vanzelf een kortingscode per mail.", "After a number of visits the client automatically gets a discount code by email.", "Tras varias visitas el cliente recibe automáticamente por correo un código de descuento.")}
-                      more={T3("Alleen afgeronde afspraken tellen; je krijgt een melding en ziet de stand op elke klantkaart. Klanten zonder e-mailadres sparen niet; aan de kassa vul je de code in bij korting.",
-                        "Only completed appointments count; you get a notification and see the progress on every client card. Clients without an email address can't collect; at the till, enter the code as a discount.",
-                        "Solo cuentan las citas completadas; recibes un aviso y ves el progreso en cada ficha. Los clientes sin correo no acumulan; en caja, introduce el código como descuento.")}
+                      more={T3("Afgeronde afspraken tellen vanzelf. Op de klantkaart zet je er met de hand een stempel bij of neem je een papieren kaart over. De klant ziet de eigen kaart via een link in de mails. Klanten zonder e-mailadres sparen niet; aan de kassa vul je de code in bij korting.",
+                        "Completed appointments count automatically. On the client card you can add a stamp by hand or carry over a paper card. Clients see their own card through a link in the emails. Clients without an email address can't collect; at the till, enter the code as a discount.",
+                        "Las citas completadas cuentan solas. En la ficha del cliente puedes añadir un sello a mano o pasar una tarjeta de papel. El cliente ve su propia tarjeta con un enlace en los correos. Los clientes sin correo no acumulan; en caja, introduce el código como descuento.")}
                       control={<SetSwitch on={on} label={T3("Stempelkaart", "Loyalty card", "Tarjeta de fidelidad")}
                         onChange={() => update(d => { d.loyalty_enabled = !d.loyalty_enabled; if (d.loyalty_enabled && !d.loyalty_since) d.loyalty_since = fmt(salonNow(salonData)); return d; })} />}
                     />
@@ -27402,7 +27632,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <SetRow
                           label={T3("Per teamlid", "Per team member", "Por miembro del equipo")}
                           hint={T3("Bezoeken tellen per teamlid en de code geldt alleen bij haar.", "Visits count per team member and the code only works with her.", "Las visitas cuentan por miembro y el código solo vale con ella.")}
-                          more={T3("Zo spaart een klant niet bij de een en boekt ze de korting bij de ander. Uit = één kaart voor de hele salon.", "So a client can't collect with one and use the discount with another. Off = one card for the whole salon.", "Así un cliente no acumula con una y usa el descuento con otra. Desactivado = una tarjeta para todo el salón.")}
+                          more={T3("Zo spaart een klant niet bij de een en boekt ze de korting bij de ander. Uit = één kaart voor de hele salon. Stempels met de hand blijven op de kaart waar je ze zette: zet je dit om, dan tellen ze op de nieuwe kaarten niet mee.", "So a client can't collect with one and use the discount with another. Off = one card for the whole salon. Stamps added by hand stay on the card you put them on: if you switch this, they don't count on the new cards.", "Así un cliente no acumula con una y usa el descuento con otra. Desactivado = una tarjeta para todo el salón. Los sellos puestos a mano se quedan en la tarjeta donde los pusiste: si cambias esto, no cuentan en las tarjetas nuevas.")}
                           control={<SetSwitch on={!!salonData.loyalty_per_staff} label={T3("Stempelkaart per teamlid", "Loyalty card per team member", "Tarjeta por miembro del equipo")}
                             onChange={() => update(d => { d.loyalty_per_staff = !d.loyalty_per_staff; return d; })} />}
                         />
@@ -27433,6 +27663,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       <SetRow label={T3("Code geldig", "Code valid for", "Código válido")}>
                         {keuzerij("loyalty_code_days", DAYS, monthsLabel, 7, 730, T3("dagen", "days", "días"), T3("Code geldig", "Code valid for", "Código válido"))}
                       </SetRow>
+                      {/* Stempelkaart van de klant (12-12-2026): toont die pagina de
+                          open code, of alleen dat er korting klaarstaat? */}
+                      <SetRow
+                        label={T3("Code op de kaart van de klant", "Code on the client's card", "Código en la tarjeta del cliente")}
+                        hint={salonData.loyalty_show_code !== false
+                          ? T3("De klant ziet de code meteen op de eigen stempelkaart.", "Clients see the code right away on their own loyalty card.", "El cliente ve el código enseguida en su propia tarjeta.")
+                          : T3("De kaart zegt alleen dat er korting klaarstaat; de code staat in de mail.", "The card only says a discount is waiting; the code is in the email.", "La tarjeta solo dice que hay un descuento; el código está en el correo.")}
+                        more={T3("De link naar de kaart staat in de bevestigings-, herinnerings- en reviewmail. Je deelt hem ook vanaf de klantkaart.", "The link to the card is in the confirmation, reminder and review emails. You can also share it from the client card.", "El enlace a la tarjeta está en los correos de confirmación, recordatorio y reseña. También lo compartes desde la ficha del cliente.")}
+                        control={<SetSwitch on={salonData.loyalty_show_code !== false} label={T3("Code op de kaart van de klant", "Code on the client's card", "Código en la tarjeta del cliente")}
+                          onChange={() => update(d => { d.loyalty_show_code = d.loyalty_show_code === false; return d; })} />}
+                      />
                       <SetRow
                         label={T3("Code en startdatum", "Code and start date", "Código y fecha de inicio")}
                         more={T3("Zet de datum eerder om eerdere bezoeken mee te tellen. Op een klantkaart kun je per klant een eigen startdatum kiezen, bijv. de dag dat haar papieren kaart vol was.",

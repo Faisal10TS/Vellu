@@ -23,6 +23,10 @@
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://pqvovkwqkapmpibktpwb.supabase.co';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_KEY || 'sb_publishable_9a56u0YAwjJFjeQ6AGpJeg_qrzPnl0k';
 const SLUG_RE = /^[a-z0-9-]{1,80}$/;
+// Stempelkaart van een klant (12-12-2026): /card/<token>. Het voorbeeld toont
+// alleen de salon (naam, foto), nooit stempels, code of iets van de klant:
+// zo'n link wordt ook in groepsgesprekken gedeeld. Altijd noindex.
+const CARD_RE = /^[0-9a-f]{64}$/;
 // Zelfde markten als de app (ownerLangFor): daar is de pagina Nederlands.
 const NL_MARKETS = new Set(['NL', 'BE', 'AW', 'CW', 'SX', 'BQ']);
 // Spaanstalige markten: vandaag alleen Spanje (COUNTRIES in shared.jsx);
@@ -67,6 +71,32 @@ async function loadSalon(slug) {
     const rows = await r.json();
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
   } catch { return null; }
+}
+
+async function loadCardSalon(token) {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/loyalty_card_info`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_token: token }),
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const slug = String(d?.salon?.slug || '');
+    return (d?.status === 'ok' || d?.status === 'off') && SLUG_RE.test(slug) ? slug : null;
+  } catch { return null; }
+}
+
+function cardMetaFor(salon, token, langParam) {
+  const name = String(salon.business_name || '').trim() || 'Salon';
+  const cc = salon.country_code || 'NL';
+  const lang = ['nl', 'en', 'es'].includes(langParam) ? langParam : NL_MARKETS.has(cc) ? 'nl' : ES_MARKETS.has(cc) ? 'es' : 'en';
+  const title = lang === 'nl' ? `Stempelkaart · ${name}` : lang === 'es' ? `Tarjeta de fidelidad · ${name}` : `Loyalty card · ${name}`;
+  const description = lang === 'nl' ? `Bekijk je stempels en je korting bij ${name}.`
+    : lang === 'es' ? `Mira tus sellos y tu descuento en ${name}.`
+    : `See your stamps and your discount at ${name}.`;
+  const img = [salon.cover_image_url, salon.logo_url].find((u) => typeof u === 'string' && /^https:\/\//.test(u)) || '';
+  return { title, description, url: `https://www.vellu.cc/card/${token}`, image: img, lang, demo: false, noindex: true };
 }
 
 function metaFor(salon, slug) {
@@ -115,7 +145,7 @@ function inject(html, m) {
   // Demosalon (Bloom Studio, 12-11-2026): verzonnen reviews, dus de
   // zoekmachines krijgen noindex al in de ruwe HTML (de app zet het daarna
   // ook). Linkvoorbeelden in WhatsApp e.d. blijven gewoon werken.
-  if (m.demo) out = setTag(out, /<meta\s+name="robots"[^>]*>/i, '<meta name="robots" content="noindex" />');
+  if (m.demo || m.noindex) out = setTag(out, /<meta\s+name="robots"[^>]*>/i, '<meta name="robots" content="noindex" />');
   if (m.image) {
     out = setTag(out, /<meta\s+property="og:image"\s[^>]*>/i, `<meta property="og:image" content="${esc(m.image)}" />`);
     out = setTag(out, /<meta\s+name="twitter:image"[^>]*>/i, `<meta name="twitter:image" content="${esc(m.image)}" />`);
@@ -145,7 +175,7 @@ function minimal(m) {
 <title>${esc(t)}</title>
 <meta name="description" content="${esc(d)}">
 <link rel="canonical" href="${esc(u)}">
-${m && m.demo ? '<meta name="robots" content="noindex">\n' : ''}<meta property="og:type" content="website">
+${m && (m.demo || m.noindex) ? '<meta name="robots" content="noindex">\n' : ''}<meta property="og:type" content="website">
 <meta property="og:site_name" content="Vellu">
 ${localeTags(lang).join('\n')}
 <meta property="og:url" content="${esc(u)}">
@@ -158,12 +188,19 @@ ${localeTags(lang).join('\n')}
 }
 
 export default async function handler(req, res) {
-  const slug = String((req.query && req.query.slug) || '');
+  const card = String((req.query && req.query.card) || '').toLowerCase();
+  const isCard = CARD_RE.test(card);
+  // Stempelkaart: eerst de salon achter het token, dan haar gewone gegevens.
+  const slug = isCard ? null : String((req.query && req.query.slug) || '');
+  const cardSlugP = isCard ? loadCardSalon(card) : Promise.resolve(null);
   const [shell, salon] = await Promise.all([
     loadShell(req),
-    SLUG_RE.test(slug) ? loadSalon(slug) : Promise.resolve(null),
+    isCard ? cardSlugP.then((cs) => (cs ? loadSalon(cs) : null)) : SLUG_RE.test(slug) ? loadSalon(slug) : Promise.resolve(null),
   ]);
-  const m = salon ? metaFor(salon, slug) : null;
+  const m = salon ? (isCard ? cardMetaFor(salon, card, String((req.query && req.query.l) || '')) : metaFor(salon, slug)) : null;
+  // Een stempelkaart hoort nooit in een zoekmachine, ook niet als de salon
+  // niet te vinden was.
+  if (isCard) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   const html = shell ? (m ? inject(shell, m) : shell) : minimal(m);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   // Kort in de CDN: een nieuwe salonfoto staat binnen tien minuten in het

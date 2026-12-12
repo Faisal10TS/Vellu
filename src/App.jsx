@@ -34,6 +34,9 @@ const RateVelluPage = lazy(() => import("./RateVellu.jsx"));
 // Betaallink zonder inloggen (08-12-2026): vellu.cc/pay/<token> uit de
 // betaalmails. Token = toegang, geen login. Zie src/PayLink.jsx.
 const PayLinkPage = lazy(() => import("./PayLink.jsx"));
+// Stempelkaart voor de klant (12-12-2026): vellu.cc/card/<token> uit de
+// klantmails en de deelknop in de salon-app. Zie src/LoyaltyCard.jsx.
+const LoyaltyCardPage = lazy(() => import("./LoyaltyCard.jsx"));
 
 // ─── PLAN-TOEGANG ─────────────────────────────────────────────
 // planIsActive (incl. verlengingscoulance en de speling voor automatisch
@@ -1650,6 +1653,7 @@ export default function VelluApp() {
               <Route path="/beoordeel/:token" element={<RateVelluPage />} />
               <Route path="/rate/:token" element={<RateVelluPage />} />
               <Route path="/pay/:token" element={<PayLinkPage />} />
+              <Route path="/card/:token" element={<LoyaltyCardPage lang={lang} />} />
               {/* Admin route — rendered for anyone, but the component itself
                   calls is_admin() via RPC and shows "Not authorised" for
                   non-admins. Real enforcement sits in the DB (app_admins). */}

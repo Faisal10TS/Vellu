@@ -14,6 +14,41 @@
 
 export const RELEASES = [
   {
+    // 12-12-2026 (verzoek Get Niq'd Up): stempelkaart voor de klant
+    // (vellu.cc/card/<token>, knop in de klantmails en deelknop op de
+    // klantkaart), stempels met de hand (+1/-1, papieren kaart) en de
+    // instelling "Code op de kaart van de klant".
+    id: "2026-12-12c",
+    date: "2026-12-12",
+    title: { nl: "Stempelkaart voor je klanten", en: "A loyalty card for your clients", es: "Tarjeta de fidelidad para tus clientes" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Je klanten zien hun eigen stempelkaart: de stempels, hoeveel bezoeken nog, en hun code. De link staat in de bevestiging, de herinnering en de reviewmail; op de klantkaart kopieer je hem of stuur je hem via WhatsApp.",
+          en: "Your clients can see their own loyalty card: their stamps, how many visits to go, and their code. The link is in the confirmation, reminder and review emails; on the client card you can copy it or send it via WhatsApp.",
+          es: "Tus clientes ven su propia tarjeta de fidelidad: sus sellos, cuántas visitas faltan y su código. El enlace está en los correos de confirmación, recordatorio y reseña; en la ficha del cliente lo copias o lo envías por WhatsApp.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Stempels met de hand: zet op de klantkaart een vergeten stempel erbij of eraf, of neem een papieren kaart over. Is de kaart daarmee vol, dan krijgt de klant meteen de code.",
+          en: "Stamps by hand: on the client card, add or remove a forgotten stamp, or carry over a paper card. If that fills the card, the client gets the code right away.",
+          es: "Sellos a mano: en la ficha del cliente añade o quita un sello olvidado, o pasa una tarjeta de papel. Si con eso se completa la tarjeta, el cliente recibe el código enseguida.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Kies of de code meteen op de stempelkaart van de klant staat, of alleen in de mail (Instellingen > Klanten & marketing > Stempelkaart).",
+          en: "Choose whether the code shows on the client's loyalty card right away, or only in the email (Settings > Clients & marketing > Loyalty card).",
+          es: "Elige si el código aparece enseguida en la tarjeta del cliente o solo en el correo (Ajustes > Clientes y marketing > Tarjeta de fidelidad).",
+        },
+      },
+    ],
+  },
+  {
     // 12-12-2026 (feedback Get Niq'd Up): moment van de reviewmail instelbaar
     // (profiles.review_request_delay, vroege run send-followups elk kwartier).
     id: "2026-12-12b",
