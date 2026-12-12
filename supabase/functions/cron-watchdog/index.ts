@@ -76,6 +76,12 @@ const MONITORED = [
   // uur een hartslag, ook als geen salon de schakelaar aan heeft; 'degraded'
   // als het bij een deel van de salons mislukte (salon-id's in error_message).
   { name: "past-blocks-cleanup", schedule: "hourly at :40 (pg_cron)", maxAgeHours: 3 },
+  // Vroege reviewmails (sinds 12-12-2026, pg_cron send-followups-early op
+  // :07/:22/:37/:52): elke run een hartslag, ook zonder salons met een eigen
+  // moment. Ligt hij stil, dan gaan die mails pas de dag erna (de dagrun).
+  // Fouten zoeken we 24 uur terug (badLookbackHours): de waakhond draait één
+  // keer per dag, en met 2 uur zag hij alleen de runs van 10:00-12:00 UTC.
+  { name: "send-followups-early", schedule: "every 15 min at :07/:22/:37/:52 (pg_cron)", maxAgeHours: 2, badLookbackHours: 24 },
 ];
 
 // Alleen de planner (pg_cron met x-cron-secret uit de vault, of Vercel's
@@ -148,7 +154,9 @@ serve(async (req) => {
     // 10:00 waarin elke herinnering mislukte verdween achter een latere run
     // zonder werk ('success', 0 verstuurd). Daarom ook een fout of gedeeltelijke
     // fout ('degraded') ergens in het bewaakte venster melden (E2-09).
-    const sinceIso = new Date(nowMs - job.maxAgeHours * 3_600_000).toISOString();
+    // Een job kan een eigen, ruimer venster voor fouten hebben (badLookbackHours).
+    const badHours = (job as { badLookbackHours?: number }).badLookbackHours ?? job.maxAgeHours;
+    const sinceIso = new Date(nowMs - badHours * 3_600_000).toISOString();
     const { data: bad } = await supabase
       .from("cron_health")
       .select("ran_at, status, error_message")

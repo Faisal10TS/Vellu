@@ -1,6 +1,9 @@
 // supabase/functions/send-followups/index.ts
 //
-// Vraagt de klant om een review NA het bezoek. Cron: dagelijks 10:30 UTC.
+// Vraagt de klant om een review NA het bezoek. Cron: dagelijks 10:30 UTC
+// (send-daily-followups) en sinds 12-12-2026 elk kwartier een vroege run
+// (send-followups-early, body {"mode":"early"}) voor salons die zelf een
+// moment kozen (profiles.review_request_delay). Zie "VROEGE RUN" hieronder.
 //
 // Deze functie heeft sinds haar bestaan nog nooit één mail verstuurd (0 van 309
 // afspraken): de cron-opdracht riep net.http_post aan met 'application/json' als
@@ -109,10 +112,10 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 // Elke run landt in cron_health; de cron-watchdog kijkt daarnaar en slaat alarm
 // als een job stilvalt. Nooit weghalen — dit is de enige manier waarop een
 // stilgevallen cron opvalt zonder dat iemand het toevallig merkt.
-async function recordHealth(status: string, ms: number, processed: number, err?: unknown) {
+async function recordHealth(status: string, ms: number, processed: number, err?: unknown, job = "send-followups") {
   try {
     await supabase.from("cron_health").insert({
-      job_name: "send-followups",
+      job_name: job,
       status, duration_ms: ms, items_processed: processed,
       error_message: err ? String(err).slice(0, 500) : null,
     });
@@ -350,32 +353,131 @@ async function loyaltyStampCards(sb: any, p: any, ownerId: string, email: string
   return cards;
 }
 
+// ── VROEGE RUN (12-12-2026, feedback van een salon) ──────────────────────
+// Een salon kan kiezen: de dag erna (NULL, zoals altijd), direct na het bezoek
+// (0), 2 uur later (120) of een eigen aantal hele uren (60-720, "Anders" in de
+// app), in profiles.review_request_delay (minuten; database 0-720). De
+// vroege run stuurt ALLEEN voor een bezoek waarvan elke afspraak op Voltooid
+// staat (appointments.completed_at, gezet door een trigger): zo krijgt een
+// no-show nooit "hoe was het?" en telt de stempel van vandaag al mee. Het
+// moment = het laatste van (einde afspraak, Voltooid gezet) + de gekozen
+// minuten, dus ook nooit tijdens de behandeling als de salon vooraf op
+// Voltooid tikt. Tussen 21:00 en 08:00 (salontijd) gaat er niets uit; dan
+// volgt de mail de ochtend erna. Wat de vroege run niet verstuurt (niet op
+// Voltooid gezet, of later afgerond dan gisteren), stuurt de dagrun de dag
+// erna, precies zoals voorheen; followup_sent voorkomt dubbel.
+// De dagrun (10:30 UTC) valt op de eilanden om 06:30 en in de VS 's nachts.
+// Een afgerond bezoek van een salon met een eigen moment laat hij dan liggen
+// voor de vroege run (vanaf 08:00), anders kwam het toch in de stille uren.
+// Ligt de vroege run stil, dan neemt de dagrun van de dag erna het mee.
+const QUIET_FROM_HOUR = 21;
+const QUIET_UNTIL_HOUR = 8;
+// Zelfde tijdzones als tzFor() in book-appointment en src/shared.jsx (samen
+// wijzigen).
+const TZ_BY_COUNTRY: Record<string, string> = {
+  NL: "Europe/Amsterdam", BE: "Europe/Brussels", GB: "Europe/London",
+  AW: "America/Curacao", CW: "America/Curacao", BQ: "America/Curacao", SX: "America/Curacao",
+  US: "America/New_York",
+};
+const SALON_TZS: Record<string, string[]> = {
+  US: ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"],
+};
+const tzFor = (code?: string | null, tz?: string | null) => {
+  const cc = String(code || "").toUpperCase();
+  if (tz && (SALON_TZS[cc] || []).includes(tz)) return tz;
+  return TZ_BY_COUNTRY[cc] || "Europe/Amsterdam";
+};
+// De wandklok van de salon als minuten (Date.UTC over de lokale onderdelen):
+// zo vergelijken en tellen we op zonder tijdzonerekenen.
+const wallParts = (d: Date, tz: string) => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  return { y: g("year"), m: g("month"), d: g("day"), h: g("hour") % 24, mi: g("minute") };
+};
+const wallMin = (d: Date, tz: string) => { const p = wallParts(d, tz); return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi) / 60000; };
+const wallYmd = (d: Date, tz: string) => { const p = wallParts(d, tz); return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`; };
+// Datum + "HH:MM" als wandklokminuten.
+const slotMin = (date: string, hm: string) => {
+  const [y, m, d] = String(date).split("-").map(Number);
+  const mm = /^(\d{2}):(\d{2})$/.exec(hm);
+  return Date.UTC(y, m - 1, d, mm ? Number(mm[1]) : 0, mm ? Number(mm[2]) : 0) / 60000;
+};
+// Duur zoals book-appointment rekent: 0 of leeg telt als 60 minuten.
+const durMin = (v: unknown) => { const n = parseInt(String(v ?? "")); return n > 0 ? n : 60; };
+
 serve(async (req) => {
   if (!(await cronAuthorized(req))) {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
   }
   const t0 = Date.now();
+  // Vroege run of de gewone dagrun: de cron stuurt {"mode":"early"} mee.
+  let early = false;
+  try { const b = await req.json(); early = b?.mode === "early"; } catch { /* lege body = dagrun */ }
+  const job = early ? "send-followups-early" : "send-followups";
   try {
     const todayStr = ymd(new Date());
     const fromStr = ymd(shiftDays(-GRACE_DAYS));
     const untilStr = ymd(shiftDays(-1));
 
-    const { data: appointments, error } = await supabase
-      .from("appointments")
-      .select("id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, loyalty_scope, deactivated_at)")
-      // IS NOT TRUE: de kolom mag NULL zijn (default false).
-      .not("followup_sent", "is", true)
-      .gte("date", fromStr)
-      .lte("date", untilStr)
-      .not("status", "in", '("cancelled","no_show")');
+    // Salons met een eigen moment, met hun tijdzone en de wandklok van nu
+    // (datum, uur en minuten van de salon). De vroege run werkt alleen voor
+    // hen; de dagrun gebruikt de lijst om stille uren te respecteren.
+    const earlyBy = new Map<string, { delay: number; tz: string; today: string; yesterday: string; now: number; hour: number }>();
+    {
+      const { data: es, error: esErr } = await supabase.from("profiles")
+        .select("id, review_request_delay, country_code, timezone")
+        .not("review_request_delay", "is", null)
+        .is("deactivated_at", null);
+      if (esErr) {
+        console.error("Error fetching early salons:", esErr);
+        if (early) {
+          await recordHealth("error", Date.now() - t0, 0, esErr.message, job);
+          return new Response(JSON.stringify({ error: esErr.message }), { status: 500 });
+        }
+        // Dagrun: zonder de lijst gewoon versturen zoals altijd.
+      }
+      const nowD = new Date();
+      for (const s of es || []) {
+        const delay = Number(s.review_request_delay);
+        if (!Number.isFinite(delay) || delay < 0) continue;
+        const tz = tzFor(s.country_code, s.timezone);
+        earlyBy.set(s.id, {
+          delay: Math.min(delay, 720), tz,
+          today: wallYmd(nowD, tz),
+          yesterday: wallYmd(new Date(nowD.getTime() - 24 * 60 * 60 * 1000), tz),
+          now: wallMin(nowD, tz),
+          hour: wallParts(nowD, tz).h,
+        });
+      }
+      if (early && earlyBy.size === 0) {
+        await recordHealth("success", Date.now() - t0, 0, undefined, job);
+        return new Response(JSON.stringify({ success: true, mode: "early", sent: 0, salons: 0 }), { headers: { "Content-Type": "application/json" } });
+      }
+    }
+
+    const SELECT = "id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, completed_at, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, loyalty_scope, deactivated_at)";
+    // IS NOT TRUE: de kolom mag NULL zijn (default false).
+    let apptQuery: any = supabase.from("appointments").select(SELECT).not("followup_sent", "is", true);
+    apptQuery = early
+      // Ruim venster in UTC-datums; de echte grens (gisteren of vandaag in
+      // salontijd) staat per rij hieronder.
+      ? apptQuery.in("owner_id", [...earlyBy.keys()]).eq("status", "completed").not("completed_at", "is", null)
+          .gte("date", ymd(shiftDays(-2))).lte("date", ymd(shiftDays(1)))
+      : apptQuery.gte("date", fromStr).lte("date", untilStr).not("status", "in", '("cancelled","no_show")');
+    const { data: appointments, error } = await apptQuery;
 
     if (error) {
       console.error("Error fetching appointments:", error);
-      await recordHealth("error", Date.now() - t0, 0, error.message);
+      await recordHealth("error", Date.now() - t0, 0, error.message, job);
       return new Response(JSON.stringify({ error: error.message }), { status: 500 });
     }
 
-    let sent = 0, skipped = 0, failed = 0;
+    let sent = 0, skipped = 0, failed = 0, waiting = 0;
+    // Noemt een reviewmail "je code staat in je mail"? Dan ook in de vroege
+    // run het vangnet van loyalty-notify draaien (zie onderaan).
+    let codeInMail = false;
     // Eerst per afspraak de deurchecks, dan groeperen per bezoekdag:
     // salon + datum + e-mailadres (zonder hoofdletters/spaties) + voornaam.
     const days = new Map<string, any[]>();
@@ -387,7 +489,15 @@ serve(async (req) => {
       // bestond al. Overslaan, net als een leeg adres.
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(appt.client_email).trim())) { skipped++; continue; }
       // Tweede slot op de deur: nooit op of na de dag van de afspraak zelf.
-      if (!appt.date || appt.date >= todayStr) { skipped++; continue; }
+      // De vroege run heeft een eigen slot: alleen gisteren of vandaag in
+      // salontijd, overdag, en pas als het hele bezoek voorbij en afgerond is
+      // (zie de controle na het groeperen).
+      if (!appt.date) { skipped++; continue; }
+      if (early) {
+        const e = earlyBy.get(appt.owner_id);
+        if (!e || (appt.date !== e.today && appt.date !== e.yesterday)) { skipped++; continue; }
+        if (e.hour >= QUIET_FROM_HOUR || e.hour < QUIET_UNTIL_HOUR) { waiting++; continue; }
+      } else if (appt.date >= todayStr) { skipped++; continue; }
       if (isSaleRow(appt)) { skipped++; continue; }
       // Gedeactiveerde salon (23-10-2026): geen reviewmail, en overslaan vóór
       // de claim zodat followup_sent niet op true gaat.
@@ -396,6 +506,58 @@ serve(async (req) => {
       const dayKey = `${appt.owner_id}|${appt.date}|${mailKey(appt.client_email)}|${nameKey(appt.client_name)}`;
       const list = days.get(dayKey);
       if (list) list.push(appt); else days.set(dayKey, [appt]);
+    }
+
+    // Vroege run: een bezoek gaat pas mee als ELKE afspraak van die klant op
+    // die dag (niet geannuleerd of no-show) op Voltooid staat, en het moment
+    // voorbij is: het laatste van (einde afspraak, Voltooid gezet) + de
+    // gekozen minuten. Komt er die dag nog een afspraak, dan wachten we; zet
+    // de salon die nooit op Voltooid, dan neemt de dagrun het morgen over.
+    // Een kassaverkoop (duur 0, telt als 60) hoort niet bij het bezoek: een
+    // shampoo die bij het afrekenen wordt aangeslagen schoof de mail anders
+    // een uur op. Mislukt de dagcontrole, dan wacht het bezoek (vroege run:
+    // 'degraded') of gaat het gewoon mee (dagrun).
+    const dayCache = new Map<string, any[] | null>();
+    let checkFailed = 0;
+    // deno-lint-ignore no-explicit-any
+    const earlyDue = async (a0: any, e: { delay: number; tz: string }): Promise<number> => {
+      const ck = `${a0.owner_id}|${a0.date}`;
+      if (!dayCache.has(ck)) {
+        const { data: dr, error: drErr } = await supabase.from("appointments")
+          .select("id, client_email, client_name, status, completed_at, time, service_duration, is_sale, service_id, products")
+          .eq("owner_id", a0.owner_id).eq("date", a0.date);
+        if (drErr) { console.error("early day check failed:", ck, drErr.message); checkFailed++; }
+        dayCache.set(ck, drErr ? null : (dr || []));
+      }
+      const rows = dayCache.get(ck);
+      const visit = (rows || []).filter((r: any) =>
+        mailKey(r.client_email) === mailKey(a0.client_email) && nameKey(r.client_name) === nameKey(a0.client_name) &&
+        !["cancelled", "no_show"].includes(String(r.status || "")) && !isSaleRow(r));
+      const ready = !!rows && visit.length > 0 && visit.every((r: any) => r.status === "completed" && r.completed_at);
+      return ready
+        ? Math.max(...visit.map((r: any) => Math.max(
+            // Zonder tijd geen eindmoment: dan telt alleen Voltooid.
+            hmKey(r.time) === "99:99" ? -Infinity : slotMin(a0.date, hmKey(r.time)) + durMin(r.service_duration),
+            wallMin(new Date(r.completed_at), e.tz),
+          ))) + e.delay
+        : Infinity;
+    };
+    if (early) {
+      for (const [key, group] of [...days.entries()]) {
+        const e = earlyBy.get(group[0].owner_id)!;
+        if (!(e.now >= (await earlyDue(group[0], e)))) { days.delete(key); waiting += group.length; }
+      }
+    } else if (earlyBy.size > 0) {
+      // Dagrun in de stille uren van de salon (06:30 op de eilanden): een
+      // afgerond bezoek van gisteren of vandaag gaat naar de vroege run.
+      for (const [key, group] of [...days.entries()]) {
+        const a0 = group[0];
+        const e = earlyBy.get(a0.owner_id);
+        if (!e || !(e.hour >= QUIET_FROM_HOUR || e.hour < QUIET_UNTIL_HOUR)) continue;
+        if (a0.date !== e.today && a0.date !== e.yesterday) continue;
+        if ((await earlyDue(a0, e)) === Infinity) continue;
+        days.delete(key); waiting += group.length;
+      }
     }
 
     for (const group of days.values()) {
@@ -553,6 +715,7 @@ serve(async (req) => {
         // afspraken telt elke afgeronde mee voor wie er een stempel bij krijgt).
         const doneAppts = appts.filter((a: any) => a.status === "completed");
         const cards = await loyaltyStampCards(supabase, p, appt.owner_id, String(doneAppts[0]?.client_email || ""), doneAppts, todayStr);
+        if (cards.some((c) => c.state === "code")) codeInMail = true;
         const pct = parseInt(p.loyalty_discount_pct) || 0;
         loyaltyBlock = cards.map(({ name, filled, need, left, state, codePct }) => {
           const bij = name ? (lang === "nl" ? ` bij ${esc(name)}` : lang === "es" ? ` con ${esc(name)}` : ` with ${esc(name)}`) : "";
@@ -618,7 +781,11 @@ serve(async (req) => {
 
     // Vangnet voor de stempelkaart: codes die de trigger maakte maar die de
     // app niet heeft laten mailen (verbinding weg, oude bundle) gaan nu alsnog.
-    try {
+    // In de dagrun altijd; in de vroege run alleen als een mail net "je code
+    // staat in je mail" zei (vroeger liep het vangnet seconden na de
+    // reviewmail, nu moet dat zo blijven). Niet elk kwartier zonder reden:
+    // mislukte mails worden zo niet 96 keer per dag opnieuw geprobeerd.
+    if (!early || codeInMail) try {
       const r = await fetch(`${SUPABASE_URL}/functions/v1/loyalty-notify`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-internal-secret": SUPABASE_SERVICE_KEY },
@@ -629,20 +796,26 @@ serve(async (req) => {
 
     // Alles mislukt = 'error' (cron-watchdog mailt), een deel = 'degraded'
     // (E2-09). Tot 05-10-2026 altijd 'success', ook als Resend alles weigerde.
+    // Vroege run: een mislukte dagcontrole houdt mails tegen zonder fout te
+    // geven, dus ook dat is 'degraded' (de dagrun stuurt ze dan morgen).
     const attempts = sent + failed;
+    const checkBad = early && checkFailed > 0;
     await recordHealth(
-      attempts > 0 && failed === attempts ? "error" : failed > 0 ? "degraded" : "success",
+      attempts > 0 && failed === attempts ? "error" : failed > 0 || checkBad ? "degraded" : "success",
       Date.now() - t0,
       sent,
-      failed > 0 ? `${failed} van ${attempts} reviewmails mislukt` : null,
+      [failed > 0 ? `${failed} van ${attempts} reviewmails mislukt` : "", checkBad ? `${checkFailed} dagcontrole(s) mislukt` : ""].filter(Boolean).join("; ") || null,
+      job,
     );
     return new Response(
-      JSON.stringify({ success: true, sent, skipped, failed, window: `${fromStr}..${untilStr}`, total: appointments?.length || 0 }),
+      JSON.stringify(early
+        ? { success: true, mode: "early", sent, skipped, waiting, failed, salons: earlyBy.size, total: appointments?.length || 0 }
+        : { success: true, sent, skipped, waiting, failed, window: `${fromStr}..${untilStr}`, total: appointments?.length || 0 }),
       { headers: { "Content-Type": "application/json" } }
     );
   } catch (err) {
     console.error("Function error:", err);
-    await recordHealth("error", Date.now() - t0, 0, err);
+    await recordHealth("error", Date.now() - t0, 0, err, job);
     return new Response(JSON.stringify({ error: String(err) }), { status: 500 });
   }
 });

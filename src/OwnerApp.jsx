@@ -7245,6 +7245,9 @@ function settingsPayloadOf(sd) {
     reminder_hours_2: (sd.reminder_hours ?? 24) > 0 && sd.reminder_hours_2 > 0 && sd.reminder_hours_2 < (sd.reminder_hours ?? 24) ? sd.reminder_hours_2 : null,
     rebook_nudge_days: sd.rebook_nudge_days ?? 28,
     google_place_id: sd.google_place_id || null,
+    // Moment van de reviewmail (12-12-2026): null = de dag erna, anders
+    // minuten na het bezoek (0 of 120). Zie send-followups, VROEGE RUN.
+    review_request_delay: sd.review_request_delay == null || sd.review_request_delay === "" ? null : Number(sd.review_request_delay),
     auto_block_no_show_threshold: sd.auto_block_no_show_threshold ?? 0
   };
 }
@@ -7269,7 +7272,7 @@ const SETTINGS_RAW_KEYS = [
   "cover_image_url", "cover_focal_y", "cover_focal_x", "cover_zoom", "page_font",
   "booking_theme", "directory_visible", "min_advance_hours", "max_advance_days",
   "cancel_deadline_hours", "reminder_hours", "reminder_hours_2", "rebook_nudge_days",
-  "google_place_id", "auto_block_no_show_threshold",
+  "google_place_id", "review_request_delay", "auto_block_no_show_threshold",
 ];
 // Op welk tabblad staat het veld (voor "Gewijzigd in").
 const SETTINGS_FIELD_TAB = {
@@ -7344,6 +7347,7 @@ const SETTINGS_FIELD_TAB = {
   loyalty_per_staff: "facturatie",
   loyalty_scope: "facturatie",
   google_place_id: "facturatie",
+  review_request_delay: "facturatie",
 };
 const SETTINGS_TAB_ORDER = ["salon", "planning", "facturatie"];
 // JSON met vaste sleutelvolgorde; getallen en getal-tekst gelijk ("30" = 30),
@@ -7755,6 +7759,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       rebook_nudge_days: 28,
       google_calendar_connected: false,
       google_place_id: "",
+      review_request_delay: null,
       auto_block_no_show_threshold: 0,
       no_show_fee_enabled: false,
       no_show_fee_pct: 20,
@@ -8501,6 +8506,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // tekst in het urenveld (kan even ongeldig zijn tijdens het typen).
   const [rem2Custom, setRem2Custom] = useState(null);
   const rem2BeforeEditRef = useRef(0);
+  // Reviewmoment "Anders" (12-12-2026): de getypte uren plus de waarde van
+  // review_request_delay waar die tekst bij hoort. Zet iets anders de waarde
+  // terug (Niet opslaan, herladen), dan hoort de tekst er niet meer bij en
+  // toont de rij weer de echte keuze.
+  const [revCustom, setRevCustom] = useState(null);
+  const revBeforeEditRef = useRef(null);
   const [showPastExceptions, setShowPastExceptions] = useState(false);
   // Zelfde filter en inkorting als de blokkadelijst.
   const [exceptionScope, setExceptionScope] = useState("");
@@ -8921,6 +8932,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           google_calendar_connected: data.google_calendar_connected || false,
           calendar_feed_token: data.calendar_feed_token || null,
           google_place_id: data.google_place_id || "",
+          review_request_delay: data.review_request_delay ?? null,
           auto_block_no_show_threshold: data.auto_block_no_show_threshold ?? 0,
           client_no_shows: clientNoShowsMap,
           client_notes: clientNotesMap,
@@ -26867,10 +26879,91 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   Stond eerst onder Planning. Het boekingsvenster stond hier ook
                   een tweede keer (met andere opties, en zette Planning stil terug
                   naar 60 dagen); die kopie is weg, Planning is de plek. */}
-              <SetSection id="google" icon="sparkle" title="Google Reviews">
+              <SetSection id="google" icon="sparkle" title={T3("Reviews", "Reviews", "Reseñas")}>
+                {/* Moment van de reviewmail (12-12-2026, feedback van een salon).
+                    null = de dag erna (zoals altijd), 0 = direct, 120 = 2 uur
+                    later, "Anders" = hele uren 1-12 (60-720 minuten; database
+                    staat 0-720 toe). De vroege keuzes gelden alleen voor
+                    afspraken op Voltooid; zie send-followups, VROEGE RUN. */}
+                {(() => {
+                  const raw = salonData.review_request_delay;
+                  const cur = raw == null || raw === "" ? null : Number(raw);
+                  const isFixed = (v) => v == null || v === 0 || v === 120;
+                  const mine = revCustom && revCustom.forValue === cur ? revCustom : null;
+                  const customOn = !!mine || !isFixed(cur);
+                  const draft = mine ? mine.text : (customOn ? String(cur / 60) : "");
+                  const parsed = /^\d{1,2}$/.test(draft) ? Number(draft) : NaN;
+                  const draftOk = parsed >= 1 && parsed <= 12;
+                  return (
+                <SetRow
+                  label={T3("Reviewverzoek", "Review request", "Solicitud de reseña")}
+                  hint={T3("Wanneer je klant de mail met de reviewlink krijgt.", "When your client gets the email with the review link.", "Cuándo recibe tu cliente el correo con el enlace de reseña.")}
+                  more={T3(
+                    `Alle keuzes behalve ‘De dag erna’ gelden alleen voor afspraken die je op Voltooid zet. De tijd telt vanaf het einde van de afspraak, of vanaf Voltooid als je dat later zet. Valt het verzendmoment tussen ${fmtTime("21:00")} en ${fmtTime("08:00")}, dan gaat de mail de volgende ochtend. Zet je een afspraak niet op Voltooid, dan gaat de mail de dag erna, zoals altijd.`,
+                    `All options except ‘The next day’ only apply to appointments you mark as Completed. The time counts from the end of the appointment, or from when you mark it Completed if that's later. If the send time falls between ${fmtTime("21:00")} and ${fmtTime("08:00")}, the email goes the next morning. If you don't mark an appointment as Completed, the email goes the day after, as before.`,
+                    `Todas las opciones menos «Al día siguiente» solo se aplican a las citas que marcas como completadas. El tiempo cuenta desde el final de la cita, o desde que la marcas como completada si es más tarde. Si la hora de envío cae entre las ${fmtTime("21:00")} y las ${fmtTime("08:00")}, el correo sale a la mañana siguiente. Si no marcas una cita como completada, el correo sale al día siguiente, como siempre.`)}
+                >
+                  <SetChips
+                    ariaLabel={T3("Reviewverzoek", "Review request", "Solicitud de reseña")}
+                    value={customOn ? "custom" : cur == null ? "next" : String(cur)}
+                    onChange={(v) => {
+                      if (v === "custom") {
+                        if (customOn) return;
+                        // Begin bij 3 uur; de salon past het aan.
+                        setRevCustom({ text: "3", forValue: 180 });
+                        update(d => { d.review_request_delay = 180; return d; });
+                        return;
+                      }
+                      setRevCustom(null);
+                      update(d => { d.review_request_delay = v === "next" ? null : Number(v); return d; });
+                    }}
+                    options={[
+                      { value: "0", label: T3("Direct na het bezoek", "Right after the visit", "Justo después de la visita"), attrs: { "data-review-delay": "0" } },
+                      { value: "120", label: T3("2 uur later", "2 hours later", "2 horas después"), attrs: { "data-review-delay": "120" } },
+                      { value: "next", label: T3("De dag erna", "The next day", "Al día siguiente"), attrs: { "data-review-delay": "next" } },
+                      { value: "custom", label: T3("Anders", "Custom", "Otro"), attrs: { "data-review-delay": "custom" } },
+                    ]}
+                  />
+                  {customOn && (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <input className="input-field" data-review-hours type="text" inputMode="numeric" maxLength={3}
+                          aria-label={lang === "nl" ? "Aantal uren na het bezoek voor de reviewmail" : lang === "es" ? "Horas después de la visita para el correo de reseña" : "Hours after the visit for the review email"}
+                          aria-invalid={!draftOk}
+                          value={draft}
+                          onFocus={() => { revBeforeEditRef.current = cur; }}
+                          onChange={e => {
+                            // Zelfde regel als de tweede herinnering: geldig (hele
+                            // uren 1-12) = meteen in salonData; al het andere blijft
+                            // alleen tekst met de rode melding, en salonData gaat
+                            // terug naar de waarde van vóór het typen. Drie tekens,
+                            // niet twee: wie in minuten denkt en 120 typt, krijgt
+                            // rood in plaats van stil 12 uur.
+                            const v = e.target.value.slice(0, 3);
+                            const n = /^\d{1,2}$/.test(v) ? Number(v) : NaN;
+                            const next = n >= 1 && n <= 12 ? n * 60 : revBeforeEditRef.current;
+                            setRevCustom({ text: v, forValue: next });
+                            update(d => { d.review_request_delay = next; return d; });
+                          }}
+                          onBlur={() => setRevCustom(draftOk ? { text: String(parsed), forValue: cur } : !isFixed(cur) ? { text: String(cur / 60), forValue: cur } : null)}
+                          style={{ width: 72, fontSize: 13, padding: "8px 10px", minHeight: 38, borderRadius: 8, textAlign: "center" }} />
+                        <span style={{ fontSize: 12.5, color: c.textSub }}>
+                          {lang === "nl" ? "uur later" : lang === "es" ? (parsed === 1 ? "hora después" : "horas después") : (parsed === 1 ? "hour later" : "hours later")}
+                        </span>
+                      </div>
+                      <div role={draftOk ? undefined : "alert"} style={{ fontSize: 11.5, color: draftOk ? c.textMuted : c.danger, marginTop: 6, lineHeight: 1.5 }}>
+                        {draftOk
+                          ? T3("Hele uren, van 1 tot en met 12.", "Whole hours, from 1 to 12.", "Horas enteras, de 1 a 12.")
+                          : T3("Vul hele uren in, van 1 tot en met 12.", "Enter a whole number of hours, from 1 to 12.", "Escribe un número entero de horas, de 1 a 12.")}
+                      </div>
+                    </div>
+                  )}
+                </SetRow>
+                  );
+                })()}
                 <SetRow
                   label="Google Place ID"
-                  hint={T3("De mail van de dag na de afspraak krijgt een Google-reviewknop.", "The email the day after the visit gets a Google review button.", "El correo del día después de la cita lleva un botón de reseña en Google.")}
+                  hint={T3("De reviewmail krijgt een Google-reviewknop.", "The review email gets a Google review button.", "El correo de reseña lleva un botón de reseña en Google.")}
                   more={T3("Zoek je salon op google.com/maps en haal de ID op via places-id.appspot.com of Google's Place ID Finder.", "Find your salon on google.com/maps and get the ID via places-id.appspot.com or Google's Place ID Finder.", "Busca tu salón en google.com/maps y obtén el ID en places-id.appspot.com o en el Place ID Finder de Google.")}
                 >
                 <input

@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 12-12-2026 (feedback Get Niq'd Up): moment van de reviewmail instelbaar
+    // (profiles.review_request_delay, vroege run send-followups elk kwartier).
+    id: "2026-12-12b",
+    date: "2026-12-12",
+    title: { nl: "Kies wanneer de reviewmail gaat", en: "Choose when the review email goes out", es: "Elige cuándo sale el correo de reseña" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Kies zelf wanneer klanten de mail met de reviewlink krijgen: direct na het bezoek, 2 uur later, een eigen aantal uren (tot 12) of de dag erna (Instellingen > Klanten & marketing > Reviews). Alle keuzes behalve ‘de dag erna’ gelden alleen voor afspraken die je op Voltooid zet.",
+          en: "Choose when clients get the email with the review link: right after the visit, 2 hours later, your own number of hours (up to 12) or the next day (Settings > Clients & marketing > Reviews). All options except ‘the next day’ only apply to appointments you mark as Completed.",
+          es: "Elige cuándo reciben tus clientes el correo con el enlace de reseña: justo después de la visita, 2 horas después, el número de horas que quieras (hasta 12) o al día siguiente (Ajustes > Clientes y marketing > Reseñas). Todas las opciones menos «al día siguiente» solo se aplican a las citas que marcas como completadas.",
+        },
+      },
+    ],
+  },
+  {
     // 12-12-2026 (feedback Get Niq'd Up): codes in de salon afboeken (klantkaart
     // + Instellingen > Persoonlijke codes, RPC mark_discount_code_used), dagen
     // binnen de minimale boektermijn als "te vroeg" op de boekingspagina, en de

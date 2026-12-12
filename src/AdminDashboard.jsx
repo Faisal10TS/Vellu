@@ -43,7 +43,7 @@ const CRON_MAX_AGE_H = {
   "send-reminders": 25, "send-reminders-digest": 25, "send-followups": 25, "send-rebook-nudge": 25,
   "db-backup": 25, "check-pending-payments": 3, "prepay-watch": 3, "send-renewal-reminder": 25,
   "vercel-cron-health-check": 25, "send-birthday-emails": 25, "send-activation-nudges": 25, "cron-watchdog": 25,
-  "past-blocks-cleanup": 3,
+  "past-blocks-cleanup": 3, "send-followups-early": 2,
 };
 // Stand van één job: "down" (rood: laatste run faalde, te lang stil of nooit
 // gedraaid), "recovered" (oranje: fout of gedeeltelijk mislukt in de laatste 7
