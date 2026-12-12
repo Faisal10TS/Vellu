@@ -24,7 +24,8 @@
 //   c: accentkleur zonder #, precies 6 hex
 //   m: light = lichte tegel + donker accent, dark = donkere tegel + licht accent
 //   v: versie, wordt genegeerd; staat er alleen zodat een nieuwe tekening een
-//      nieuwe URL krijgt (v=2 sinds 11-12-2026: agenda met puntjes)
+//      nieuwe URL krijgt (v=2 sinds 11-12-2026: agenda met puntjes; v=3 sinds
+//      12-12-2026: betaalkaart zoals NavIcon card)
 // Alles is deterministisch per URL: een jaar cachen op de CDN van Vercel, dus
 // elk icoon per kleur wordt maar één keer getekend.
 //
@@ -62,8 +63,9 @@ const arcTo = (p0, r, large, sweep, p1, n = 24) => {
   if (!sweep && da > 0) da -= 2 * Math.PI;
   return Array.from({ length: n + 1 }, (_, i) => [cx + rr * Math.cos(a0 + (da * i) / n), cy + rr * Math.sin(a0 + (da * i) / n)]);
 };
-// Versie van de tekeningen; zie ICON_V in de mailfuncties (11-12-2026: 2).
-const ICON_V = 2;
+// Versie van de tekeningen; zie ICON_V in de mailfuncties (11-12-2026: 2,
+// 12-12-2026: 3 = nieuwe betaalkaart).
+const ICON_V = 3;
 const ICONS = {
   // Met de vijf puntjes van NavIcon calendar/planning (11-12-2026); een punt =
   // een lijntje van 0,01 lang, net als de punt van tag. Wie een icoon hier anders
@@ -103,8 +105,17 @@ const ICONS = {
   ],
   // feather "image": kader, zonnetje, berg (logo/cover van de boekingspagina).
   image: [rrect(3, 3, 18, 18, 2), circle(8.5, 8.5, 1.5), [[21, 15], [16, 10], [5, 21]]],
-  // feather "credit-card": kaart met magneetstrook (mail "betaling niet gelukt").
-  card: [rrect(1, 4, 22, 16, 2), [[1, 10], [23, 10]]],
+  // Betaalkaart zoals NavIcon card (12-12-2026, gelijk aan dd6edbc): kaart,
+  // strookband van twee dunne lijnen, twee tekstregels en een blokje. De
+  // binnenlijnen zijn dunner, zoals in de app (strokeWidth 1.2 en 1.1).
+  card: [
+    rrect(1.5, 5.5, 21, 13, 2.5),
+    { w: 1.2, pts: [[1.5, 8.7], [22.5, 8.7]] },
+    { w: 1.2, pts: [[1.5, 11.1], [22.5, 11.1]] },
+    { w: 1.2, pts: [[5, 14.2], [11.5, 14.2]] },
+    { w: 1.2, pts: [[5, 16.2], [9.2, 16.2]] },
+    { w: 1.1, pts: rrect(15.4, 13.8, 4.2, 2.4, 1.2) },
+  ],
   // feather "star": polygon 12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26.
   star: [[[12, 2], [15.09, 8.26], [22, 9.27], [17, 14.14], [18.18, 21.02], [12, 17.77], [5.82, 21.02], [7, 14.14], [2, 9.27], [8.91, 8.26], [12, 2]]],
   // feather "gift": doos, deksel, lint, twee lussen (M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z en gespiegeld).
@@ -121,7 +132,11 @@ const ICONS = {
 const SEGS = {};
 for (const [k, lines] of Object.entries(ICONS)) {
   const s = [];
-  for (const pl of lines) for (let i = 0; i + 1 < pl.length; i++) s.push([pl[i][0], pl[i][1], pl[i + 1][0], pl[i + 1][1]]);
+  for (const item of lines) {
+    const pl = Array.isArray(item) ? item : item.pts;
+    const w = Array.isArray(item) ? 1.8 : item.w;
+    for (let i = 0; i + 1 < pl.length; i++) s.push([pl[i][0], pl[i][1], pl[i + 1][0], pl[i + 1][1], w]);
+  }
   SEGS[k] = s;
 }
 const segDist = (px, py, s) => {
@@ -203,7 +218,6 @@ export function render(name, accentHex, mode) {
   const pal = palette(accent, mode);
   const N = sp.size, out = Buffer.alloc(N * N * 4);
   const scale = sp.iconPx / 24, off = (N - sp.iconPx) / 2;
-  const half = (1.8 * scale) / 2;
   const segs = SEGS[sp.icon];
   // Knopicoon (geen tegel): in de kleur van de knoptekst.
   const ink = sp.tile ? pal.ink : (mode === "dark" ? readable(mix(accent, WHITE, 0.75), DARK_BG, WHITE, 4) : readable(accent, WHITE, BLACK, 4));
@@ -222,9 +236,10 @@ export function render(name, accentHex, mode) {
     }
     // lijn
     const ix = (px - off) / scale, iy = (py - off) / scale;
-    let dmin = Infinity;
-    for (const s of segs) { const d = segDist(ix, iy, s); if (d < dmin) dmin = d; }
-    const la = Math.max(0, Math.min(1, half - dmin * scale + 0.5));
+    // Dekking per lijn met haar eigen dikte (s[4]); de sterkste telt.
+    let la = 0;
+    for (const s of segs) { const a = (s[4] * scale) / 2 - segDist(ix, iy, s) * scale + 0.5; if (a > la) la = a; }
+    la = Math.min(1, la);
     // samenstellen: tegel (met rand) onder, lijn erover
     let c = pal.tile.slice(), a = ta;
     if (ringA > 0) c = mix(pal.ring, c, ringA);

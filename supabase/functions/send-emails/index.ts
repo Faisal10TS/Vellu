@@ -145,7 +145,7 @@ const ICON_API="https://www.vellu.cc/api/email-icon";
 // ICON_V: ophogen als api/email-icon.js een icoon anders tekent; de PNG's
 // worden een jaar gecachet per URL (CDN én Gmail). 2 = agenda met puntjes
 // (11-12-2026). Zelfde getal in _shared/clientMail.ts en _shared/teamMail.ts.
-const ICON_V=2;
+const ICON_V=3;
 const icoUrl=(n,ac,m)=>`${ICON_API}?n=${n}&c=${String(ac||"#c9a96e").replace("#","").toLowerCase()}&m=${m}&v=${ICON_V}`;
 const dualImg=(n,ac,w,h,style,inline)=>`<img class="vl-l" src="${icoUrl(n,ac,"light")}" width="${w}" height="${h}" alt="" style="${style}border:0;" /><!--[if !mso]><!--><img class="${inline?"vl-di":"vl-d"}" src="${icoUrl(n,ac,"dark")}" width="${w}" height="${h}" alt="" style="display:none;${style.replace(/display:[a-z-]+;/,"")}border:0;max-height:0;overflow:hidden;mso-hide:all;" /><!--<![endif]-->`;
 // Accentkleur voor tekst in donkere modus: het accent lichter tot het

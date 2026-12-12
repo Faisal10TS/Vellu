@@ -22,7 +22,7 @@ const FONTS = `<style>@media screen{@font-face{font-family:'DM Sans';font-style:
 const ICON_API = "https://www.vellu.cc/api/email-icon";
 // Ophogen als api/email-icon.js een icoon anders tekent (een jaar cache per
 // URL). 2 = agenda met puntjes, 11-12-2026. Zelfde getal als in send-emails.
-const ICON_V = 2;
+const ICON_V = 3;
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
 
