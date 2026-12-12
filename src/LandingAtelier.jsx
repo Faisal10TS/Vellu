@@ -165,7 +165,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
     return (
       <div style={{ ...card, padding: "20px 22px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-          {avatar("B")}
+          <span style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0, border: `1px solid ${PUTTY}`, background: "#FBF9F5", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><BloomMark size={22} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13.5, fontWeight: 600 }}>Bloom Studio</div>
             <div style={{ fontSize: 11, color: sub, marginTop: 1 }}>{L("BIAB nieuwe set", "BIAB new set", "BIAB set nuevo")}{nums(" · 75 min · €52")}</div>
@@ -394,11 +394,10 @@ function AtStepVisual({ n, lang }) {
   return (
     <div style={box}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        {/* Het echte logo van de demosalon (public/demo/bloom-logo.png, ook op
+        {/* Het logo van de demosalon (BloomMark, zelfde tekening als op
             vellu.cc/bloomstudio), in een gewone cirkel (Faisal 11-11). */}
-        {/* Het logo heeft veel witruimte rond de B: 1,8x vergroot in de cirkel. */}
-        <span style={{ width: 42, height: 42, borderRadius: "50%", flexShrink: 0, overflow: "hidden", border: `1px solid ${PUTTY}`, background: "#FBF9F5", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-          <img src="/demo/bloom-logo.png" alt="" width={42} height={42} loading="lazy" style={{ width: 42, height: 42, transform: "scale(1.8)", display: "block" }} />
+        <span style={{ width: 42, height: 42, borderRadius: "50%", flexShrink: 0, border: `1px solid ${PUTTY}`, background: "#FBF9F5", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+          <BloomMark size={28} />
         </span>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12, fontWeight: 600 }}>bloomstudio</div>
@@ -604,6 +603,22 @@ function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onNavigate, onOpen
   );
 }
 
+// Logo van de demosalon Bloom Studio (12-12-2026, Faisal: "Give bloom studio
+// a logo instead of just a basic B"; hij koos uit vier schetsen de volle bloem
+// met de gedraaide blaadjes en het ringetje in het hart). Vijf ellipsen rond
+// het midden; de rand en het ringetje hebben de kleur van de ondergrond (bg),
+// zodat de blaadjes los van elkaar staan. Zelfde tekening als
+// public/demo/bloom-logo-v2.png (het logo op vellu.cc/bloomstudio).
+function BloomMark({ size = 28, color = EARTH, bg = "#FBF9F5" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false" style={{ display: "block" }}>
+      {[0, 72, 144, 216, 288].map((a) => <ellipse key={a} cx="32" cy="19.5" rx="8.6" ry="12.5" transform={`rotate(${a} 32 32)`} fill={color} stroke={bg} strokeWidth="2" />)}
+      <circle cx="32" cy="32" r="5.6" fill={bg} />
+      <circle cx="32" cy="32" r="2.4" fill={color} />
+    </svg>
+  );
+}
+
 function AtHeroPhone({ lang, ready }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const services = [
@@ -670,7 +685,7 @@ function AtHeroPhone({ lang, ready }) {
               </div>
             </div>
             {/* Logo over de rand */}
-            <div style={{ position: "absolute", top: 330 - 34, left: "50%", transform: "translateX(-50%)", width: 68, height: 68, borderRadius: "50%", background: "#FBF9F5", border: "3px solid #F7F4EF", boxShadow: "0 8px 18px -8px rgba(40,30,20,0.4)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Cormorant Garamond',serif", fontSize: 30, color: EARTH }}>B</div>
+            <div style={{ position: "absolute", top: 330 - 34, left: "50%", transform: "translateX(-50%)", width: 68, height: 68, borderRadius: "50%", background: "#FBF9F5", border: "3px solid #F7F4EF", boxShadow: "0 8px 18px -8px rgba(40,30,20,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}><BloomMark size={44} /></div>
             {/* Behandelingen */}
             <div style={{ padding: "52px 22px 0" }}>
               <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 14 }}>{L("Behandelingen", "Services", "Servicios")}</div>
@@ -1327,7 +1342,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
              rust valt de onderkant over de bovenrand van de naam; bovenaan het
              zweven (-14px) komt hij er net boven. */
           .at-hero-note.n1 { top: 46px; left: max(0px, calc(50% - 138px - 84px)); }
-          .at-hero-note.n2 { top: 252px; right: max(0px, calc(50% - 236px)); }
+          .at-hero-note.n2 { top: 274px; right: max(0px, calc(50% - 236px)); } /* 252 -> 274 (12-12): het Bloom-logo blijft vrij */
           .at-hero-note.n3 { top: 512px; left: max(0px, calc(50% - 138px - 66px)); }
           .at-hero-note-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #FBF8F3; border: 1px solid ${PUTTY}; box-shadow: 0 20px 36px -18px rgba(69,58,43,0.5), 0 2px 5px rgba(69,58,43,0.07); text-align: left; animation: atNoteFloat 4.8s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
           .at-hero-note.n2 .at-hero-note-card { animation-delay: -1.6s; }
@@ -1899,11 +1914,15 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           {/* Signatuur: een groot omlijnd "vellu"-woordmerk in mushroom, in de
               lege espresso-ruimte boven de voetregels. Zit in een eigen strook
               met overflow hidden, dus het overlapt nooit knoppen of tekst. */}
-          {/* Strookhoogte 0.867em en bottom -0.087em (gemeten: Jost-baseline
-              ligt 0.153em boven de lijnvak-onderkant, de "l" reikt 0.78em boven
-              de baseline, de inkt tot 0.047em eronder): het hele woord staat
-              in beeld, baseline 0.067em boven de voetlijn — eerst werden de
-              l's bovenaan afgesneden. */}
+          {/* Sinds 12-12-2026 in Oswald, zoals het logo in de balk (Faisal:
+              "The vellu at the bottom also put it in oswald"). De strook houdt
+              dezelfde hoogte (de finale vult op de telefoon precies het
+              scherm). Gemeten Oswald 400 bij line-height 1: baseline 0.048em
+              boven de lijnvak-onderkant, de "l" reikt 0.8125em erboven, inkt
+              0.016em eronder. Met 21.2vw en bottom 0.02em staat de baseline
+              0.068em boven de voetlijn en blijft er boven de l's ruimte over,
+              ook bij de klem-grenzen (92px/289px). Voorheen Jost (22vw,
+              bottom -0.087em); daar werden eerst de l's afgesneden. */}
           <div aria-hidden="true" data-finale-mark style={{ position: "relative", height: "clamp(84px, 19.1vw, 260px)", overflow: "hidden", pointerEvents: "none" }}>
             {/* Omlijning zonder binnenlijnen: Jost heeft overlappende contouren
                 (de dwarsbalk van de "e" loopt door de buik), en text-stroke
@@ -1911,7 +1930,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                 bovenop een dubbel zo dikke lijn (paint-order: stroke fill) —
                 de vulling dekt de binnenste helft én de overlappingen af, zodat
                 alleen de buitenrand van 1,5px overblijft (Faisal 15-09). */}
-            <div style={{ position: "absolute", left: "50%", bottom: "-0.087em", transform: "translateX(-50%)", fontFamily: "'Jost',sans-serif", fontWeight: 400, fontSize: "clamp(96px, 22vw, 300px)", lineHeight: 1, letterSpacing: "0.18em", whiteSpace: "nowrap", color: INK, WebkitTextStroke: `3px ${MUSHROOM}`, paintOrder: "stroke fill", opacity: 0.32, userSelect: "none" }}>
+            <div style={{ position: "absolute", left: "50%", bottom: "0.02em", transform: "translateX(-50%)", fontFamily: "'Oswald',sans-serif", fontWeight: 400, fontSize: "clamp(92px, 21.2vw, 289px)", lineHeight: 1, letterSpacing: "0.12em", paddingLeft: "0.12em", whiteSpace: "nowrap", color: INK, WebkitTextStroke: `3px ${MUSHROOM}`, paintOrder: "stroke fill", opacity: 0.32, userSelect: "none" }}>
               vellu
             </div>
           </div>

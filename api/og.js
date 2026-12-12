@@ -30,9 +30,10 @@ const NL_MARKETS = new Set(['NL', 'BE', 'AW', 'CW', 'SX', 'BQ']);
 const ES_MARKETS = new Set(['ES']);
 const OG_LOCALES = { nl: 'nl_NL', en: 'en_US', es: 'es_ES' };
 // Vellu-plaatje voor een salon zonder eigen foto. index.html heeft sinds
-// 15-11-2026 het Engelse (v3); een salon uit een NL-markt houdt het
-// Nederlandse (v2), zodat haar voorbeeld helemaal Nederlands blijft.
-const OG_DEFAULT = { nl: 'https://www.vellu.cc/og-image-v2.png', other: 'https://www.vellu.cc/og-image-v3.png' };
+// 15-11-2026 het Engelse plaatje; een salon uit een NL-markt houdt het
+// Nederlandse, zodat haar voorbeeld helemaal Nederlands blijft. v4 sinds
+// 12-12-2026 (Oswald-kop + huidige voorbeeldtelefoon), was v3/v2.
+const OG_DEFAULT = { nl: 'https://www.vellu.cc/og-image-v4-nl.png', other: 'https://www.vellu.cc/og-image-v4.png' };
 const defaultImage = (lang) => (lang === 'nl' ? OG_DEFAULT.nl : OG_DEFAULT.other);
 
 const esc = (s) => String(s ?? '')
