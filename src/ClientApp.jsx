@@ -1517,6 +1517,14 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     if (new Date(dateStr + "T00:00:00") > maxDate) return false;
     return true;
   };
+  // Alleen de bovengrens van het venster (max dagen vooruit). De minimale
+  // voorlooptijd maakt een dag "te vroeg" (dayAvailability "soon"), niet dicht.
+  const isBeyondMaxWindow = (dateStr) => {
+    const maxDate = new Date(getToday());
+    maxDate.setDate(maxDate.getDate() + maxAdvanceDays);
+    maxDate.setHours(23, 59, 59, 999);
+    return new Date(dateStr + "T00:00:00") > maxDate;
+  };
   
   // Find first available (non-closed) day within booking window
   const getFirstAvailableDate = () => {
@@ -3073,7 +3081,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   //
   //   - explicit staff assignment: if item.staff is set (customer picked
   //     a specific person), only that person counts as "eligible".
-  const getAvailableTimes = (forDate) => {
+  // opts.ignoreNotice: zonder de minimale voorlooptijd (alleen voor
+  // dayAvailability, om een "te vroeg"-dag te herkennen; nooit om te boeken).
+  const getAvailableTimes = (forDate, opts) => {
     const dayHours = getEffectiveHours(forDate);
     if (dayHours.closed) return [];
 
@@ -3296,7 +3306,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       // pas nadat hij al zijn gegevens had ingevuld. De grens is een absoluut
       // tijdstip (nu + voorlooptijd) dat we tegen het STARTmoment van het slot
       // leggen, niet tegen de datum.
-      if (minAdvanceHours > 0) {
+      if (minAdvanceHours > 0 && !opts?.ignoreNotice) {
         const earliestStart = new Date(getToday().getTime() + minAdvanceHours * 60 * 60 * 1000);
         const slotStart = new Date(forDate + "T" + tt + ":00");
         if (slotStart.getTime() < earliestStart.getTime()) return false;
@@ -3337,10 +3347,16 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       const ds = fmt(d);
       const dayHours = getEffectiveHours(ds);
       const staffWindow = getStaffTimeWindow(ds);
-      if (dayHours.closed || staffWindow?.closed || !isDayInBookingWindow(ds)) { map[ds] = "closed"; continue; }
-      const times = getAvailableTimes(ds);
-      if (times.length === 0) { map[ds] = "closed"; continue; }
+      if (dayHours.closed || staffWindow?.closed || isBeyondMaxWindow(ds)) { map[ds] = "closed"; continue; }
+      const times = isDayInBookingWindow(ds) ? getAvailableTimes(ds) : [];
+      // Geen tijd over. Komt dat alleen door de minimale voorlooptijd, dan is
+      // de dag "soon" (te vroeg om online te boeken), niet "closed": Get Niq'd
+      // Up (48 uur, alleen 's avonds) zag vandaag en morgen altijd als
+      // "gesloten" staan en klanten dachten dat de salon dicht was (12-12-2026).
+      // Alleen als er zonder die regel nog een VRIJE tijd was: een dag die
+      // ook nog volgeboekt is, blijft "closed" (geen contactzin voor niets).
       const booked = rangeBooked[ds] || [];
+      if (times.length === 0) { map[ds] = minAdvanceHours > 0 && getAvailableTimes(ds, { ignoreNotice: true }).some(tt => !isTimeSlotBooked(tt, booked)) ? "soon" : "closed"; continue; }
       map[ds] = times.some(tt => !isTimeSlotBooked(tt, booked)) ? "open" : "full";
     }
     return map;
@@ -3379,8 +3395,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // of anders de eerste dag die niet dicht is. Een dag die de klant zelf koos
   // blijft staan; daarvoor is er de knop "Eerste beschikbare dag".
   useEffect(() => {
-    if (date !== autoDateRef.current || dayAvailability[date] !== "closed") return;
-    const next = firstOpenDate || days.map(fmt).find(ds => dayAvailability[ds] && dayAvailability[ds] !== "closed");
+    if (date !== autoDateRef.current || (dayAvailability[date] !== "closed" && dayAvailability[date] !== "soon")) return;
+    const next = firstOpenDate || days.map(fmt).find(ds => dayAvailability[ds] && dayAvailability[ds] !== "closed" && dayAvailability[ds] !== "soon");
     if (!next || next === date) return;
     autoDateRef.current = next;
     setDate(next);
@@ -4256,6 +4272,40 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     return { dayLabel, hrs };
   })();
   const nextAvailableLabel = lang === "nl" ? "Eerstvolgend" : lang === "es" ? "Próxima disponibilidad" : "Next available";
+
+  // Uitleg bij "te vroeg"-dagen (12-12-2026): één zin onder de datumstrip,
+  // met een link naar het snelste contact dat de salon heeft (WhatsApp, bellen,
+  // mailen, Instagram). Als functie aangeroepen, net als NextSlotCard.
+  const soonNoteVisible = minAdvanceHours > 0 && Object.values(dayAvailability).includes("soon");
+  const SoonNote = (mt) => {
+    if (!soonNoteVisible) return null;
+    const h = minAdvanceHours;
+    const span = lang === "nl" ? `${h} uur` : lang === "es" ? `${h} ${h === 1 ? "hora" : "horas"}` : `${h} ${h === 1 ? "hour's" : "hours'"}`;
+    const lead = lang === "nl" ? `Online boeken moet minstens ${span} van tevoren.`
+      : lang === "es" ? `Las reservas online deben hacerse con al menos ${span} de antelación.`
+      : `Online bookings need at least ${span} notice.`;
+    const ask = lang === "nl" ? "Eerder nodig?" : lang === "es" ? "¿Lo necesitas antes?" : "Need it sooner?";
+    const linkText = lang === "nl" ? "Neem contact op met de salon" : lang === "es" ? "Contacta con el salón" : "Contact the salon";
+    const name = initialSalon.name || "";
+    const wa = String(initialSalon.whatsapp_number || "").trim();
+    const tel = String(initialSalon.salon_phone || "").replace(/[^\d+]/g, "");
+    const mail = String(initialSalon.salon_email || "").trim();
+    const ig = String(initialSalon.salon_instagram || "").trim();
+    const href = wa
+      ? getWhatsAppUrl(wa, lang === "nl" ? `Hoi ${name}, ik wil graag een afspraak eerder dan ik online kan boeken. Is er nog plek?` : lang === "es" ? `Hola ${name}, quiero una cita antes de lo que puedo reservar online. ¿Tienen un hueco?` : `Hi ${name}, I'd like an appointment sooner than I can book online. Do you have a spot?`, initialSalon.country_code)
+      : tel.replace(/\D/g, "").length >= 6 ? `tel:${tel}`
+      : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? `mailto:${mail}`
+      : ig ? `https://instagram.com/${igHandle(ig)}` : null;
+    const external = !!href && /^https:/.test(href);
+    return (
+      <div data-soon-note style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, lineHeight: 1.5, color: c.textSub, margin: `${mt}px 0 20px` }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+        <span>
+          {lead}{href ? <> {ask} <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})} style={{ color: c.text, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>{linkText}</a>.</> : null}
+        </span>
+      </div>
+    );
+  };
 
   // Kaart "Eerstvolgend beschikbaar" bovenaan stap 2: één tik zet dag én tijd.
   // Als functie aangeroepen (geen element), anders speelt de fade-up bij elke
@@ -5954,36 +6004,40 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                           // Ook een dag zonder één boekbaar slot (blokkade over het
                           // hele venster, aanlooptijd) telt als dicht — dayAvailability
                           // zegt dan 'closed'; eerst zag die dag eruit als open.
-                          const isClosed = dayHours.closed || staffWindow?.closed || !isDayInBookingWindow(ds) || dayAvailability[ds] === "closed";
+                          // "soon": open, maar te kort dag (minimale voorlooptijd).
+                          const isSoon = dayAvailability[ds] === "soon";
+                          const isClosed = !isSoon && (dayHours.closed || staffWindow?.closed || !isDayInBookingWindow(ds) || dayAvailability[ds] === "closed");
+                          const isOff = isClosed || isSoon;
                           // Fully booked: salon is open but no free slot. Greyed like a
                           // closed day, but still tappable so the customer can select it
                           // and join the waitlist for that specific day.
                           const isFull = !isClosed && dayAvailability[ds] === "full";
                           const isToday = ds === fmt(getToday());
                           return (
-                            <div key={i} role="button" tabIndex={isClosed ? -1 : 0} data-month={ds.slice(0, 7)}
-                              aria-label={`${DAY[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}${isClosed ? ` (${lang === "nl" ? "gesloten" : lang === "es" ? "cerrado" : "closed"})` : isFull ? ` (${lang === "nl" ? "volgeboekt" : lang === "es" ? "todo reservado" : "fully booked"})` : ""}`}
-                              aria-disabled={isClosed}
-                              onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isClosed) { e.preventDefault(); setDate(ds); setTime(null); } }}
-                              onClick={() => { if (!isClosed) { setDate(ds); setTime(null); } }}
+                            <div key={i} role="button" tabIndex={isOff ? -1 : 0} data-month={ds.slice(0, 7)}
+                              aria-label={`${DAY[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}${isClosed ? ` (${lang === "nl" ? "gesloten" : lang === "es" ? "cerrado" : "closed"})` : isSoon ? ` (${lang === "nl" ? "te vroeg om online te boeken" : lang === "es" ? "aún no se puede reservar online" : "too soon to book online"})` : isFull ? ` (${lang === "nl" ? "volgeboekt" : lang === "es" ? "todo reservado" : "fully booked"})` : ""}`}
+                              aria-disabled={isOff}
+                              onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isOff) { e.preventDefault(); setDate(ds); setTime(null); } }}
+                              onClick={() => { if (!isOff) { setDate(ds); setTime(null); } }}
                               style={{
                                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-                                padding: "10px 14px", borderRadius: 10, cursor: isClosed ? "not-allowed" : "pointer",
+                                padding: "10px 14px", borderRadius: 10, cursor: isOff ? "not-allowed" : "pointer",
                                 background: isSel ? accent : c.bgCard,
                                 border: `1.5px solid ${isSel ? accent : isToday ? `${accent}55` : c.border}`, boxShadow: isSel ? selRing(accent, c.bg) : "none",
-                                opacity: isClosed ? 0.3 : isFull ? 0.5 : 1,
+                                opacity: isClosed ? 0.3 : isSoon ? 0.5 : isFull ? 0.5 : 1,
                                 transition: "all 0.2s", flexShrink: 0, minWidth: 52, position: "relative"
                               }}>
                               {isToday && !isSel && <div style={{ position: "absolute", top: 5, right: 5, width: 4, height: 4, borderRadius: "50%", background: accent }} />}
                               <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: isSel ? c.btnOnDark : c.textLabel }}>{DAY[d.getDay()]}</span>
                               <span style={{ fontFamily: displayFont, fontSize: 20, fontWeight: 400, color: isSel ? c.btnOnDark : c.text, lineHeight: 1 }}>{d.getDate()}</span>
-                              {!isClosed && !isFull && (
+                              {!isOff && !isFull && (
                                 <span style={{ fontSize: 8, color: isSel ? `${c.btnOnDark}bb` : c.textMuted, fontWeight: 500, marginTop: 1 }}>
                                   {dayHours.open?.slice(0,5)}–{dayHours.close?.slice(0,5)}
                                 </span>
                               )}
                               {isFull && <span style={{ fontSize: 8, color: isSel ? `${c.btnOnDark}cc` : c.danger, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", marginTop: 1 }}>{lang === "nl" ? "vol" : lang === "es" ? "completo" : "full"}</span>}
                               {isClosed && <span style={{ fontSize: 8, color: c.textMuted }}>—</span>}
+                              {isSoon && <span style={{ fontSize: 8, color: c.textMuted, fontWeight: 600, marginTop: 1 }}>{lang === "nl" ? "te vroeg" : lang === "es" ? "aún no" : "too soon"}</span>}
                             </div>
                           );
                         })}
@@ -5992,6 +6046,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><polyline points="9 18 15 12 9 6" /></svg>
                       </button>
                     </div>
+                    {SoonNote(-12)}
                     </>
                   );
                 })()}
@@ -6668,19 +6723,22 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         const dayHours = getEffectiveHours(ds);
                         const staffWindow = getStaffTimeWindow(ds);
                         // Een dag zonder één boekbaar slot telt ook als dicht (zie desktop).
-                        const isClosed = dayHours.closed || staffWindow?.closed || !isDayInBookingWindow(ds) || dayAvailability[ds] === "closed";
+                        const isSoon = dayAvailability[ds] === "soon";
+                        const isClosed = !isSoon && (dayHours.closed || staffWindow?.closed || !isDayInBookingWindow(ds) || dayAvailability[ds] === "closed");
+                        const isOff = isClosed || isSoon;
                         // Fully booked → greyed like a closed day, but still tappable so
                         // the customer can select it and join that day's waitlist.
                         const isFull = !isClosed && dayAvailability[ds] === "full";
                         return (
-                          <div key={i} className={`day-chip ${isSel ? "sel" : ""}`} data-month={ds.slice(0, 7)} role="button" tabIndex={isClosed ? -1 : 0} aria-label={`${DAY[d.getDay()]} ${d.getDate()}${isClosed ? (lang === "nl" ? " gesloten" : lang === "es" ? " cerrado" : " closed") : isFull ? (lang === "nl" ? " volgeboekt" : lang === "es" ? " completo" : " fully booked") : ""}`} aria-disabled={isClosed} onClick={() => { if (!isClosed) { setDate(ds); setTime(null); } }} onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isClosed) { e.preventDefault(); setDate(ds); setTime(null); } }} style={isClosed ? { opacity: 0.35, cursor: "not-allowed" } : isFull ? { opacity: 0.5 } : {}}>
+                          <div key={i} className={`day-chip ${isSel ? "sel" : ""}`} data-month={ds.slice(0, 7)} role="button" tabIndex={isOff ? -1 : 0} aria-label={`${DAY[d.getDay()]} ${d.getDate()}${isClosed ? (lang === "nl" ? " gesloten" : lang === "es" ? " cerrado" : " closed") : isSoon ? " " + (lang === "nl" ? "te vroeg om online te boeken" : lang === "es" ? "aún no se puede reservar online" : "too soon to book online") : isFull ? (lang === "nl" ? " volgeboekt" : lang === "es" ? " completo" : " fully booked") : ""}`} aria-disabled={isOff} onClick={() => { if (!isOff) { setDate(ds); setTime(null); } }} onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isOff) { e.preventDefault(); setDate(ds); setTime(null); } }} style={isClosed ? { opacity: 0.35, cursor: "not-allowed" } : isSoon ? { opacity: 0.55, cursor: "not-allowed" } : isFull ? { opacity: 0.5 } : {}}>
                             <span style={{ fontSize: 10, color: isSel ? c.btnOnDark : c.textLabel }}>{DAY[d.getDay()]}</span>
                             <span style={{ fontSize: 15, fontWeight: 600, color: isSel ? c.btnOnDark : c.text, marginTop: 2 }}>{d.getDate()}</span>
-                            <span style={{ fontSize: 10, color: isSel ? c.btnOnDark : isFull ? c.danger : c.textMuted, fontWeight: isFull ? 700 : undefined }}>{isClosed ? (lang === "nl" ? "gesloten" : lang === "es" ? "cerrado" : "closed") : isFull ? (lang === "nl" ? "vol" : lang === "es" ? "completo" : "full") : MON[d.getMonth()]}</span>
+                            <span style={{ fontSize: 10, color: isSel ? c.btnOnDark : isFull ? c.danger : c.textMuted, fontWeight: isFull ? 700 : undefined }}>{isClosed ? (lang === "nl" ? "gesloten" : lang === "es" ? "cerrado" : "closed") : isSoon ? (lang === "nl" ? "te vroeg" : lang === "es" ? "aún no" : "too soon") : isFull ? (lang === "nl" ? "vol" : lang === "es" ? "completo" : "full") : MON[d.getMonth()]}</span>
                           </div>
                         );
                       })}
                     </div>
+                    {SoonNote(-8)}
                     <SL>{t.selectTime}</SL>
                     {(() => {
                       // Wait for bookedSlots to load before rendering — prevents the brief

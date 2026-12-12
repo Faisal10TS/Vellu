@@ -700,7 +700,7 @@ function ReferralEventCard({ salonData, lang, c, accent, toast, isMobile }) {
 // de eigenaar mag via RLS alleen zijn EIGEN rijen lezen — vandaar puur een
 // overzicht zonder bewerk- of verwijderknoppen. Laadt pas bij openklappen,
 // zodat het instellingen-scherm er geen extra query bij krijgt.
-function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, salonName, slug, countryCode = "NL" }) { // eslint-disable-line no-unused-vars
+function BirthdayCodesBlock({ lang, c, accent, toast, askConfirm = null, pct, days = null, prefix, salonName, slug, countryCode = "NL" }) { // eslint-disable-line no-unused-vars
   // Staat alleen in Instellingen, binnen de SetRow "Persoonlijke codes": die
   // regel geeft de kop, de uitleg en het voorbeeld van de code (in "more"),
   // dus dit blok toont alleen het invulveld, de voetnoot en de lijst. `prefix`
@@ -817,7 +817,9 @@ function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, 
           : (lang === "nl" ? "Code aanmaken mislukt" : lang === "es" ? "No se pudo crear el código" : "Could not create the code"), "error");
         return;
       }
-      setRows(prev => [{ id: `nieuw-${hit.code}`, code: hit.code, client_email: email, discount_pct: hit.discount_pct, expires_on: hit.expires_on, used_at: null }, ...((prev || []).filter(r => r.code !== hit.code))]);
+      // Bestond de code al (de RPC geeft dan dezelfde terug), dan houdt de rij
+      // zijn echte id, zodat "Markeer als gebruikt" erbij blijft staan.
+      setRows(prev => [{ id: (prev || []).find(r => r.code === hit.code)?.id || `nieuw-${hit.code}`, code: hit.code, client_email: email, discount_pct: hit.discount_pct, expires_on: hit.expires_on, used_at: null, used_by_appointment: null }, ...((prev || []).filter(r => r.code !== hit.code))]);
       setNewEmail("");
       lookupContacts([email]);
       await copyText(hit.code);
@@ -830,7 +832,7 @@ function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, 
     // eigen rijen terug. Sorteren op vervaldatum, nieuwste bovenaan.
     const { data, error } = await supabase
       .from("birthday_discount_codes")
-      .select("id, code, client_email, discount_pct, expires_on, used_at")
+      .select("id, code, client_email, discount_pct, expires_on, used_at, used_by_appointment")
       // Stempelkaartcodes staan in dezelfde tabel (kind = 'loyalty') en horen
       // op de klantkaart, niet in dit verjaardagsoverzicht.
       .eq("kind", "birthday")
@@ -853,9 +855,39 @@ function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, 
   // Let op: c.textMuted is een rgba()-string, dus daar kan geen hex-alpha
   // achteraan geplakt worden — border/achtergrond staan er daarom expliciet bij.
   const statusFor = (r) => {
+    // Zonder gekoppelde afspraak is de code in de salon afgeboekt (knop hieronder).
+    if (r.used_at && !r.used_by_appointment) return { label: lang === "nl" ? `In de salon gebruikt op ${fmtD(r.used_at)}` : lang === "es" ? `Usado en el salón el ${fmtD(r.used_at)}` : `Used in the salon on ${fmtD(r.used_at)}`, color: c.textMuted, border: c.border, bg: "transparent" };
     if (r.used_at) return { label: lang === "nl" ? `Gebruikt op ${fmtD(r.used_at)}` : lang === "es" ? `Usado el ${fmtD(r.used_at)}` : `Used on ${fmtD(r.used_at)}`, color: c.textMuted, border: c.border, bg: "transparent" };
     if (r.expires_on < today) return { label: lang === "nl" ? "Verlopen" : lang === "es" ? "Caducado" : "Expired", color: c.textMuted, border: c.border, bg: "transparent" };
     return { label: lang === "nl" ? "Open" : lang === "es" ? "Abierto" : "Open", color: accent, border: `${accent}44`, bg: `${accent}12` };
+  };
+
+  // In de salon ingewisseld (12-12-2026): afboeken of terugzetten via de RPC
+  // (de tabel zelf is voor de eigenaar alleen-lezen). Eén tegelijk.
+  const [busyId, setBusyId] = useState(null);
+  const setUsed = async (r, used) => {
+    if (busyId) return;
+    const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+    if (used && askConfirm && !(await askConfirm(
+      L3(`Code ${r.code} als gebruikt markeren? Doe dit als de klant de code in de salon heeft ingewisseld. Online werkt hij daarna niet meer.`,
+        `Mark code ${r.code} as used? Do this when the client redeemed it in the salon. It will no longer work for online bookings.`,
+        `¿Marcar el código ${r.code} como usado? Hazlo cuando el cliente lo haya canjeado en el salón. Después ya no funcionará en reservas online.`),
+      { tone: "primary", confirmText: L3("Markeer als gebruikt", "Mark as used", "Marcar como usado") },
+    ))) return;
+    setBusyId(r.id);
+    const { data, error } = await supabase.rpc("mark_discount_code_used", { p_code_id: r.id, p_used: used });
+    setBusyId(null);
+    if (error) {
+      console.error("code afboeken mislukt:", error);
+      const msg = String(error.message || "");
+      toast.show(used
+        ? (/code_not_open/.test(msg) ? L3("Deze code is al gebruikt", "This code has already been used", "Este código ya se ha usado") : L3("Markeren mislukt, probeer het opnieuw", "Could not mark the code, please try again", "No se pudo marcar el código, inténtalo de nuevo"))
+        : (/code_not_redeemed/.test(msg) ? L3("Deze code kan niet meer worden teruggezet", "This code can no longer be reopened", "Este código ya no se puede reabrir") : L3("Terugzetten mislukt", "Could not undo", "No se pudo deshacer")), "error");
+      load();
+      return;
+    }
+    setRows(prev => (prev || []).map(x => x.id === r.id ? { ...x, used_at: used ? (data || new Date().toISOString()) : null, used_by_appointment: null } : x));
+    toast.show(used ? L3("Code gemarkeerd als gebruikt", "Code marked as used", "Código marcado como usado") : L3("De code is weer open", "The code is open again", "El código vuelve a estar abierto"));
   };
 
   // Knopjes per code (Kopieer, WhatsApp): vorm als de keuzeknoppen in
@@ -919,6 +951,18 @@ function BirthdayCodesBlock({ lang, c, accent, toast, pct, days = null, prefix, 
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="#25D366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.885 3.488"/></svg>
                 WhatsApp
               </a>
+            )}
+            {!r.used_at && r.expires_on >= today && !String(r.id).startsWith("nieuw-") && (
+              <button type="button" data-code-mark-used onClick={() => setUsed(r, true)} disabled={!!busyId}
+                style={{ ...smallBtn, cursor: busyId ? "wait" : "pointer", color: c.textSub, border: `1px solid ${c.border}` }}>
+                <NavIcon name="check" size={10} color="currentColor" />{lang === "nl" ? "Markeer als gebruikt" : lang === "es" ? "Marcar como usado" : "Mark as used"}
+              </button>
+            )}
+            {r.used_at && !r.used_by_appointment && r.expires_on >= today && (
+              <button type="button" data-code-undo-used onClick={() => setUsed(r, false)} disabled={!!busyId}
+                style={{ ...smallBtn, cursor: busyId ? "wait" : "pointer", color: c.textSub, border: `1px solid ${c.border}` }}>
+                {lang === "nl" ? "Zet weer open" : lang === "es" ? "Reabrir" : "Reopen"}
+              </button>
             )}
           </div>
         );
@@ -4476,7 +4520,7 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
 // instellingen van de salon; null/uit = geen stempelkaart-blok op de kaarten.
 // hideMoney: saloncomputer op slot (06-12-2026), dan geen "Besteed" per klant.
-function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0 }) {
+function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0 }) {
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState([]);
   // Verborgen klanten ("Klant verwijderen" bij een klant met afspraken):
@@ -4570,9 +4614,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   const [showWaitlist, setShowWaitlist] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState({}); // { [groupKey]: true } — expanded date lists
   const [waitlistEnabled, setWaitlistEnabled] = useState(true);
-  // Open stempelkaartcodes per e-mailadres (kind = 'loyalty', ongebruikt,
-  // niet verlopen) — voor de klantkaart.
-  const [loyaltyCodes, setLoyaltyCodes] = useState({});
+  // Open stempelkaartcodes per "email|staff_id" (kind = 'loyalty', ongebruikt,
+  // niet verlopen) voor de klantkaart: loyaltyCodes, afgeleid van loyaltyOpen
+  // (zie hieronder), zodat er maar één bron is.
   // Aantal stempelkaartcodes dat ooit is uitgegeven per "email|staff_id"
   // (gebruikt en verlopen tellen mee) — de trigger geeft pas een nieuwe code
   // als floor(bezoeken / nodig) daarboven komt.
@@ -4583,6 +4627,73 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
   // Stempelkaart-schakelaars: één tik tegelijk, anders maakte een dubbele tik
   // twee schaduwrijen voor dezelfde klant.
   const [loyaltyBusy, setLoyaltyBusy] = useState(false);
+  // Code in de salon ingewisseld (12-12-2026, Get Niq'd Up): de mail zegt
+  // "noem hem in de salon", maar afboeken kon niet, dus de code bleef online
+  // bruikbaar. Per "email|staff_id" (gevuld door het laden hierboven):
+  //  - loyaltyOpen: alle open codes, nieuwste vervaldatum eerst; de kaart toont
+  //    de eerste (loyaltyCodes). Na afboeken schuift de volgende door.
+  //  - loyaltyRedeemed: de laatste code die in de salon is afgeboekt en nog
+  //    geldig is, met Ongedaan maken. Komt uit de database, dus de regel staat
+  //    er ook na herladen of na een ander scherm nog.
+  const [loyaltyOpen, setLoyaltyOpen] = useState({});
+  const [loyaltyRedeemed, setLoyaltyRedeemed] = useState({});
+  const loyaltyCodes = useMemo(() => {
+    const m = {};
+    for (const [k, list] of Object.entries(loyaltyOpen)) if (list && list.length) m[k] = list[0];
+    return m;
+  }, [loyaltyOpen]);
+  const dropOpen = (k, id) => setLoyaltyOpen((prev) => ({ ...prev, [k]: (prev[k] || []).filter((x) => x.id !== id) }));
+  const markCodeUsed = async (k, code) => {
+    if (loyaltyBusy || !code?.id) return;
+    const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+    if (askConfirm && !(await askConfirm(
+      L3(`Code ${code.code} als gebruikt markeren? Doe dit als de klant de code in de salon heeft ingewisseld. Online werkt hij daarna niet meer.`,
+        `Mark code ${code.code} as used? Do this when the client redeemed it in the salon. It will no longer work for online bookings.`,
+        `¿Marcar el código ${code.code} como usado? Hazlo cuando el cliente lo haya canjeado en el salón. Después ya no funcionará en reservas online.`),
+      { tone: "primary", confirmText: L3("Markeer als gebruikt", "Mark as used", "Marcar como usado") },
+    ))) return;
+    setLoyaltyBusy(true);
+    const { data, error } = await supabase.rpc("mark_discount_code_used", { p_code_id: code.id, p_used: true });
+    setLoyaltyBusy(false);
+    if (error) {
+      console.error("code afboeken mislukt:", error);
+      const gone = /code_not_open/.test(error.message || "");
+      toast.show(gone
+        ? L3("Deze code is al gebruikt", "This code has already been used", "Este código ya se ha usado")
+        : L3("Markeren mislukt, probeer het opnieuw", "Could not mark the code, please try again", "No se pudo marcar el código, inténtalo de nuevo"), "error");
+      if (gone) dropOpen(k, code.id);
+      return;
+    }
+    dropOpen(k, code.id);
+    setLoyaltyRedeemed((prev) => ({ ...prev, [k]: { ...code, used_at: data || new Date().toISOString(), used_by_appointment: null } }));
+    toast.show(L3("Code gemarkeerd als gebruikt", "Code marked as used", "Código marcado como usado"));
+  };
+  const undoCodeUsed = async (k, code) => {
+    if (loyaltyBusy || !code?.id) return;
+    const L3 = (nl, en, es) => lang === "nl" ? nl : lang === "es" ? es : en;
+    setLoyaltyBusy(true);
+    const { error } = await supabase.rpc("mark_discount_code_used", { p_code_id: code.id, p_used: false });
+    setLoyaltyBusy(false);
+    if (error) {
+      console.error("code terugzetten mislukt:", error);
+      // Verlopen of inmiddels aan een boeking gekoppeld: niet meer terug te zetten.
+      const stuck = /code_not_redeemed/.test(error.message || "");
+      toast.show(stuck
+        ? L3("Deze code kan niet meer worden teruggezet", "This code can no longer be reopened", "Este código ya no se puede reabrir")
+        : L3("Terugzetten mislukt", "Could not undo", "No se pudo deshacer"), "error");
+      if (stuck) setLoyaltyRedeemed((prev) => { const n = { ...prev }; if (n[k]?.id === code.id) delete n[k]; return n; });
+      return;
+    }
+    const row = { ...code, used_at: null, used_by_appointment: null };
+    setLoyaltyRedeemed((prev) => { const n = { ...prev }; if (n[k]?.id === code.id) delete n[k]; return n; });
+    setLoyaltyOpen((prev) => ({ ...prev, [k]: [...(prev[k] || []).filter((x) => x.id !== code.id), row].sort((a, b) => String(b.expires_on).localeCompare(String(a.expires_on))) }));
+    toast.show(L3("De code is weer open", "The code is open again", "El código vuelve a estar abierto"));
+  };
+  // Dag (salontijd) waarop een code in de salon is afgeboekt.
+  const redeemedDay = (ts) => {
+    try { return new Intl.DateTimeFormat("en-CA", { timeZone: tzFor(countryCode, timezone), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts)); }
+    catch { return String(ts || "").slice(0, 10); }
+  };
   const copyText = async (s, done) => {
     try { await navigator.clipboard.writeText(s); }
     catch {
@@ -4665,7 +4776,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
         // gebruikte en verlopen: die tellen mee voor wanneer de trigger de
         // volgende code geeft (loyaltyIssued); de open codes filteren we hier.
         loyalty?.enabled
-          ? fetchAllRows(() => supabase.from("birthday_discount_codes").select("id, code, client_email, discount_pct, expires_on, used_at, visits_at, staff_id, created_at").eq("owner_id", ownerId).eq("kind", "loyalty").order("id"))
+          ? fetchAllRows(() => supabase.from("birthday_discount_codes").select("id, code, client_email, discount_pct, expires_on, used_at, used_by_appointment, visits_at, staff_id, created_at").eq("owner_id", ownerId).eq("kind", "loyalty").order("id"))
           : Promise.resolve({ data: [] }),
       ]);
       if (cancelled) return;
@@ -4685,17 +4796,27 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
         setWaitlist(wl || []);
         setWaitlistEnabled(prof?.waitlist_enabled !== false);
         // Sleutel "email|staff_id" — salonbrede codes hebben een lege staff.
-        const byMail = {};
         // Per sleutel de uitgiftedata (YYYY-MM-DD): met een ingangsdatum per
         // klant tellen alleen codes vanaf die dag mee (zie issuedSince).
         const issued = {};
+        // Alle open codes per sleutel (nieuwste vervaldatum eerst; de kaart
+        // toont de eerste) en de laatste die in de salon is afgeboekt (used_at
+        // zonder afspraak, nog geldig): die krijgt de regel met Ongedaan maken.
+        const openAll = {};
+        const redeemed = {};
         for (const r of lcodes || []) {
           const k = `${String(r.client_email || "").toLowerCase()}|${r.staff_id || ""}`;
           (issued[k] = issued[k] || []).push(String(r.created_at || "").slice(0, 10));
-          if (r.used_at || !r.expires_on || r.expires_on < salonToday) continue;
-          if (!byMail[k] || r.expires_on > byMail[k].expires_on) byMail[k] = r;
+          if (!r.expires_on || r.expires_on < salonToday) continue;
+          if (r.used_at) {
+            if (!r.used_by_appointment && (!redeemed[k] || String(r.used_at) > String(redeemed[k].used_at))) redeemed[k] = r;
+            continue;
+          }
+          (openAll[k] = openAll[k] || []).push(r);
         }
-        setLoyaltyCodes(byMail);
+        for (const k of Object.keys(openAll)) openAll[k].sort((a, b) => String(b.expires_on).localeCompare(String(a.expires_on)));
+        setLoyaltyOpen(openAll);
+        setLoyaltyRedeemed(redeemed);
         setLoyaltyIssued(issued);
       }
       if (cancelled) return;
@@ -5850,6 +5971,27 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, staffList = 
                               )}
                             </div>
                           )}
+                          {/* In de salon ingewisseld: afboeken, dan werkt de code online niet meer. */}
+                          {card.code && (
+                            <button type="button" className="btn-ghost" data-loyalty-mark-used disabled={loyaltyBusy} onClick={() => markCodeUsed(`${mail}|${card.id || ""}`, card.code)}
+                              style={{ width: "100%", marginTop: 6, fontSize: 10, padding: "8px 10px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, opacity: loyaltyBusy ? 0.6 : 1 }}>
+                              <NavIcon name="check" size={11} color="currentColor" />{L("Markeer als gebruikt", "Mark as used", "Marcar como usado")}
+                            </button>
+                          )}
+                          {(() => {
+                            // Laatste in de salon afgeboekte code (nog geldig): met Ongedaan maken,
+                            // ook als er al een volgende open code op de kaart staat.
+                            const rk = `${mail}|${card.id || ""}`;
+                            const red = loyaltyRedeemed[rk];
+                            if (!red) return null;
+                            const op = fmtDate(redeemedDay(red.used_at));
+                            return (
+                              <div data-loyalty-redeemed style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6, fontSize: 11, color: c.textSub, lineHeight: 1.4 }}>
+                                <span style={{ flex: 1, minWidth: 140 }}>{L(`Code ${red.code} gebruikt in de salon op ${op}.`, `Code ${red.code} used in the salon on ${op}.`, `Código ${red.code} usado en el salón el ${op}.`)}</span>
+                                <button type="button" className="btn-ghost" data-loyalty-undo-used disabled={loyaltyBusy} onClick={() => undoCodeUsed(rk, red)} style={{ padding: "6px 10px", fontSize: 10 }}>{L("Ongedaan maken", "Undo", "Deshacer")}</button>
+                              </div>
+                            );
+                          })()}
                           </>)}
                         </div>
                       );
@@ -17358,7 +17500,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
           {/* CUSTOMERS */}
           {view === "klanten" && (
-            <CustomersView ownerId={salonData.owner_id} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast} staffList={salonData.staff || []} serviceList={salonData.services || []} cur={cur} birthdayOn={!!salonData.birthday_feature_enabled} countryCode={salonData.country_code} timezone={salonData.timezone}
+            <CustomersView ownerId={salonData.owner_id} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast} askConfirm={showConfirm} staffList={salonData.staff || []} serviceList={salonData.services || []} cur={cur} birthdayOn={!!salonData.birthday_feature_enabled} countryCode={salonData.country_code} timezone={salonData.timezone}
               onOpenReceivables={(cl) => {
                 const apply = () => { setInvoiceFilter("receivable"); setInvoiceSearch(cl.email || cl.name || ""); setInvoicesShown(INVOICES_FOLD); };
                 // Saloncomputer op slot: Facturen vraagt de pincode. Pas na de
@@ -27109,7 +27251,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       `Cada código, como ${voorbeeld}, solo vale para el correo de ese cliente. Un código para todos se crea en Códigos de descuento.`);
                   })()}
                 >
-                    <BirthdayCodesBlock lang={lang} c={c} accent={accent} toast={toast} pct={salonData.birthday_email_discount_pct} days={salonData.birthday_code_days} prefix={salonData.birthday_email_code_prefix} salonName={salonData.name} slug={salonData.id} countryCode={salonData.country_code} />
+                    <BirthdayCodesBlock lang={lang} c={c} accent={accent} toast={toast} askConfirm={showConfirm} pct={salonData.birthday_email_discount_pct} days={salonData.birthday_code_days} prefix={salonData.birthday_email_code_prefix} salonName={salonData.name} slug={salonData.id} countryCode={salonData.country_code} />
                 </SetRow>
                 </>)}
               </SetSection>

@@ -258,6 +258,98 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 const mailKey = (s: unknown) => String(s ?? "").trim().toLowerCase();
 const nameKey = (s: unknown) => String(s ?? "").trim().replace(/\s+/g, " ").split(" ")[0].toLowerCase();
 
+// Stempelkaart in de mail (12-12-2026, Get Niq'd Up): zelfde regels als de
+// trigger tg_appointments_loyalty_stamp en de klantkaart (stampState in
+// OwnerApp). Eerder telde de mail "bezoeken % nodig" en miste drie regels:
+// alleen gekozen klanten (loyalty_scope 'selected' + loyalty_opt_in), per
+// teamlid uitgezet (loyalty_staff_off) en de codes die al zijn uitgegeven.
+// Een klant die niet meedoet zag dan toch een kaart, en na een wijziging van
+// het aantal bezoeken zag de klant een andere stand dan de salon.
+// Adressen zoals de trigger: getrimd en kleine letters (mailKey). De REST-
+// filter zoekt ruim (ilike met %) en daarna vergelijken we exact, zodat een
+// spatie voor of achter het adres geen bezoeken of klantrijen laat vallen.
+// Leeg resultaat = geen blok in de mail.
+type StampCard = { name: string; filled: number; need: number; left: number; state: "progress" | "code" | "full"; codePct: number };
+// deno-lint-ignore no-explicit-any
+async function loyaltyStampCards(sb: any, p: any, ownerId: string, email: string, doneAppts: any[], todayStr: string): Promise<StampCard[]> {
+  const need = parseInt(p?.loyalty_visits) || 0;
+  const pct = parseInt(p?.loyalty_discount_pct) || 0;
+  // Zonder percentage geeft de trigger geen codes, dus ook geen kaart tonen.
+  if (!p?.loyalty_enabled || need < 1 || pct < 1 || doneAppts.length === 0) return [];
+  const mail = mailKey(email);
+  if (!mail) return [];
+  const loose = `%${likeEscape(mail)}%`;
+  const { data: mcRows, error: mcErr } = await sb.from("manual_clients")
+    .select("email, loyalty_since, loyalty_opt_in, loyalty_staff_off")
+    .eq("owner_id", ownerId).ilike("email", loose);
+  if (mcErr) throw mcErr;
+  const mine = (mcRows || []).filter((m: any) => mailKey(m.email) === mail);
+  // Alleen gekozen klanten: zonder vinkje op de klantkaart geen stempels.
+  if (String(p.loyalty_scope || "all") === "selected" && !mine.some((m: any) => m.loyalty_opt_in === true)) return [];
+  // Ingangsdatum van de klant (laatste wint bij dubbele rijen), anders de salondatum.
+  const own = mine.map((m: any) => String(m.loyalty_since || "")).filter(Boolean).sort().pop();
+  const since: string | null = own || p.loyalty_since || null;
+  // Per teamlid: iedereen met een deel in de afgeronde afspraken van deze dag;
+  // zonder breakdown telt de vaste stylist. Uitgezette stylisten vallen af.
+  let staffIds: (string | null)[] = [null];
+  if (p.loyalty_per_staff) {
+    const isId = (x: unknown) => typeof x === "string" && /^[0-9a-fA-F-]{36}$/.test(x);
+    const ids = new Set<string>();
+    for (const d of doneAppts) {
+      const bd = Array.isArray(d.service_breakdown) ? d.service_breakdown.map((q: any) => q?.staff_id).filter(isId) : [];
+      if (bd.length > 0) bd.forEach((x: string) => ids.add(x));
+      else if (isId(d.staff_id)) ids.add(d.staff_id);
+    }
+    const off = new Set<string>(mine.flatMap((m: any) => Array.isArray(m.loyalty_staff_off) ? m.loyalty_staff_off : []));
+    staffIds = [...ids].filter((x) => !off.has(x));
+    if (staffIds.length === 0) return [];
+  }
+  let vq = sb.from("appointments").select("id, client_email, staff_id, service_breakdown")
+    .eq("owner_id", ownerId).ilike("client_email", loose)
+    .eq("status", "completed").or("is_sale.is.null,is_sale.eq.false");
+  if (since) vq = vq.gte("date", since);
+  const { data: visitRows, error: vErr } = await vq;
+  if (vErr) throw vErr;
+  const rows = (visitRows || []).filter((a: any) => mailKey(a.client_email) === mail);
+  // Alle stempelkaartcodes van deze klant. Als uitgegeven tellen alleen codes
+  // vanaf de ingangsdatum (eerdere horen bij de vorige kaart; zelfde regel als
+  // de trigger en issuedSince in OwnerApp). Een open code telt altijd, net als
+  // op de klantkaart (loyaltyCodes).
+  const { data: codeRows, error: cErr } = await sb.from("birthday_discount_codes")
+    .select("staff_id, created_at, used_at, expires_on, discount_pct")
+    .eq("owner_id", ownerId).eq("client_email", mail).eq("kind", "loyalty");
+  if (cErr) throw cErr;
+  const names: Record<string, string> = {};
+  const realIds = staffIds.filter((x): x is string => !!x);
+  if (realIds.length > 0) {
+    const { data: staffRows } = await sb.from("staff_members").select("id, name").in("id", realIds);
+    for (const s of staffRows || []) names[s.id] = String(s.name || "");
+  }
+  const involves = (a: any, sid: string) => a.staff_id === sid || (Array.isArray(a.service_breakdown) && a.service_breakdown.some((q: any) => q?.staff_id === sid));
+  const cards: StampCard[] = [];
+  for (const sid of staffIds) {
+    const visits = sid ? rows.filter((a: any) => involves(a, sid)).length : rows.length;
+    // 0 bezoeken = de telling klopt niet (een afgeronde afspraak van deze dag
+    // hoort er altijd bij); dan liever geen kaart dan een verkeerde.
+    if (visits < 1) continue;
+    const codes = (codeRows || []).filter((b: any) => (b.staff_id || null) === sid);
+    const issued = codes.filter((b: any) => !since || String(b.created_at || "").slice(0, 10) >= since).length;
+    // Open code met de laatste vervaldatum, zoals de klantkaart (loyaltyCodes).
+    const openCode = codes.filter((b: any) => !b.used_at && b.expires_on && String(b.expires_on) >= todayStr)
+      .sort((a: any, b: any) => String(b.expires_on).localeCompare(String(a.expires_on)))[0] || null;
+    const open = !!openCode;
+    const name = sid ? (names[sid] || "") : "";
+    // stampState uit OwnerApp: vol zonder code = de code komt bij het volgende
+    // afgeronde bezoek; met een open code op een volle kaart = code in de mail.
+    if (Math.floor(visits / need) > issued) { cards.push({ name, filled: need, need, left: 0, state: "full", codePct: 0 }); continue; }
+    const left = Math.max(1, (issued + 1) * need - visits);
+    const justFull = open && visits % need === 0;
+    // De code noemt zijn eigen percentage (de salon kan het intussen hebben gewijzigd).
+    cards.push({ name, filled: justFull ? need : Math.max(0, need - left), need, left, state: justFull ? "code" : "progress", codePct: justFull ? (parseInt(openCode?.discount_pct) || 0) : 0 });
+  }
+  return cards;
+}
+
 serve(async (req) => {
   if (!(await cronAuthorized(req))) {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
@@ -270,7 +362,7 @@ serve(async (req) => {
 
     const { data: appointments, error } = await supabase
       .from("appointments")
-      .select("id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, deactivated_at)")
+      .select("id, owner_id, date, time, service_name, client_name, client_email, lang, status, is_sale, service_id, service_duration, products, staff_id, service_breakdown, profiles(business_name, slug, accent_color, logo_url, country_code, salon_lang, google_place_id, loyalty_enabled, loyalty_visits, loyalty_discount_pct, loyalty_since, loyalty_per_staff, loyalty_scope, deactivated_at)")
       // IS NOT TRUE: de kolom mag NULL zijn (default false).
       .not("followup_sent", "is", true)
       .gte("date", fromStr)
@@ -452,60 +544,28 @@ serve(async (req) => {
       const googleBlock = p.google_place_id
         ? (reviewUrl ? k.space(4) : "") + k.btn2(`https://search.google.com/local/writereview?placeid=${encodeURIComponent(p.google_place_id)}`, t.ctaGoogle) + k.note(t.googleHint(eSalon))
         : "";
-      // Stempelkaart: de klant ziet na elk bezoek waar ze staat. Zelfde telling
-      // als de trigger appointments_loyalty_stamp (afgerond, geen kassaverkoop,
-      // sinds loyalty_since). Vol = de code is al apart gemaild (loyalty-notify).
+      // Stempelkaart: de klant ziet na elk bezoek waar ze staat (regels: zie
+      // loyaltyStampCards). Vol = de code is al apart gemaild (loyalty-notify).
+      // Lukt het tellen niet, dan gaat de mail zonder kaart de deur uit.
       let loyaltyBlock = "";
-      // Afgeronde afspraken van deze dag (bij een bezoekdag met meer afspraken
-      // telt elke afgeronde mee voor wie er een stempel bij krijgt).
-      const doneAppts = appts.filter((a: any) => a.status === "completed");
-      if (p.loyalty_enabled && (parseInt(p.loyalty_visits) || 0) > 0 && doneAppts.length > 0) {
-        const need = parseInt(p.loyalty_visits);
+      try {
+        // Afgeronde afspraken van deze dag (bij een bezoekdag met meer
+        // afspraken telt elke afgeronde mee voor wie er een stempel bij krijgt).
+        const doneAppts = appts.filter((a: any) => a.status === "completed");
+        const cards = await loyaltyStampCards(supabase, p, appt.owner_id, String(doneAppts[0]?.client_email || ""), doneAppts, todayStr);
         const pct = parseInt(p.loyalty_discount_pct) || 0;
-        // Alle afgeronde bezoeken van deze klant (zelfde regels als de trigger),
-        // in JS geteld: per teamlid moet er in de breakdown gekeken worden en
-        // dat is via de REST-filter niet uit te drukken. Het adres gaat als
-        // ilike-patroon mee precies zoals het op de afspraak staat (zoals vóór
-        // 03-12): getrimd vond het een adres met een spatie erachter niet terug.
-        const mailPattern = likeEscape(String(doneAppts[0].client_email));
-        // Ingangsdatum per klant (manual_clients.loyalty_since, 06-10-2026):
-        // de online kaart van deze klant begint dan, niet op de salondatum —
-        // zelfde regel als de trigger (laatste datum wint bij dubbele rijen).
-        let since: string | null = p.loyalty_since || null;
-        const { data: mcRows } = await supabase.from("manual_clients").select("loyalty_since")
-          .eq("owner_id", appt.owner_id).ilike("email", mailPattern).not("loyalty_since", "is", null);
-        const own = (mcRows || []).map((m: any) => String(m.loyalty_since || "")).filter(Boolean).sort().pop();
-        if (own) since = own;
-        let vq = supabase.from("appointments").select("id, staff_id, service_breakdown")
-          .eq("owner_id", appt.owner_id).ilike("client_email", mailPattern)
-          .eq("status", "completed").or("is_sale.is.null,is_sale.eq.false");
-        if (since) vq = vq.gte("date", since);
-        const { data: visitRows } = await vq;
-        const rows = visitRows || [];
-        const involves = (a: any, sid: string) => a.staff_id === sid || (Array.isArray(a.service_breakdown) && a.service_breakdown.some((q: any) => q?.staff_id === sid));
-        // Per teamlid: één regel per stylist die in DIT bezoek iets deed.
-        let cards: { name: string; visits: number }[] = [];
-        if (p.loyalty_per_staff) {
-          const ids = Array.from(new Set(doneAppts.flatMap((d: any) => [...(Array.isArray(d.service_breakdown) ? d.service_breakdown.map((q: any) => q?.staff_id) : []), d.staff_id]).filter((x: any) => typeof x === "string" && x.length === 36)));
-          if (ids.length > 0) {
-            const { data: staffRows } = await supabase.from("staff_members").select("id, name").in("id", ids);
-            cards = ids.map((sid: string) => ({ name: String((staffRows || []).find((s: any) => s.id === sid)?.name || ""), visits: rows.filter((a: any) => involves(a, sid)).length }));
-          }
-        } else {
-          cards = [{ name: "", visits: rows.length }];
-        }
-        // 0 bezoeken gevonden = de telling klopt niet (een afgeronde afspraak
-        // van vandaag hoort er altijd bij); dan liever geen kaart dan "vol".
-        cards = cards.filter((k) => k.visits > 0);
-        const blocks = cards.map(({ name, visits }) => {
-          const inCycle = visits % need; // 0 = zojuist vol
+        loyaltyBlock = cards.map(({ name, filled, need, left, state, codePct }) => {
           const bij = name ? (lang === "nl" ? ` bij ${esc(name)}` : lang === "es" ? ` con ${esc(name)}` : ` with ${esc(name)}`) : "";
-          const line = inCycle === 0
-            ? (lang === "nl" ? `Je stempelkaart${bij} is vol. Je code voor ${pct}% korting staat in je mail.` : lang === "es" ? `Tu tarjeta de fidelidad${bij} está completa. Tu código de ${pct}% de descuento está en tu correo.` : `Your loyalty card${bij} is full. Your ${pct}% code is in your inbox.`)
-            : (lang === "nl" ? `Stempelkaart${bij}: ${inCycle} van ${need} bezoeken. Nog ${need - inCycle} tot ${pct}% korting.` : lang === "es" ? `Tarjeta de fidelidad${bij}: ${inCycle} de ${need} visitas. Faltan ${need - inCycle} para ${pct}% de descuento.` : `Loyalty card${bij}: ${inCycle} of ${need} visits. ${need - inCycle} more to ${pct}% off.`);
-          return k.stampCard(inCycle === 0 ? need : inCycle, need, line);
-        });
-        loyaltyBlock = blocks.join("");
+          const line = state === "code"
+            ? (lang === "nl" ? `Je stempelkaart${bij} is vol. Je code voor ${codePct || pct}% korting staat in je mail.` : lang === "es" ? `Tu tarjeta de fidelidad${bij} está completa. Tu código de ${codePct || pct}% de descuento está en tu correo.` : `Your loyalty card${bij} is full. Your ${codePct || pct}% code is in your inbox.`)
+            : state === "full"
+            ? (lang === "nl" ? `Je stempelkaart${bij} is vol. Je code voor ${pct}% korting komt na je volgende bezoek.` : lang === "es" ? `Tu tarjeta de fidelidad${bij} está completa. Tu código de ${pct}% de descuento llega después de tu próxima visita.` : `Your loyalty card${bij} is full. Your ${pct}% code comes after your next visit.`)
+            : (lang === "nl" ? `Stempelkaart${bij}: ${filled} van ${need} bezoeken. Nog ${left} tot ${pct}% korting.` : lang === "es" ? `Tarjeta de fidelidad${bij}: ${filled} de ${need} visitas. ${left === 1 ? "Falta" : "Faltan"} ${left} para ${pct}% de descuento.` : `Loyalty card${bij}: ${filled} of ${need} visits. ${left} more to ${pct}% off.`);
+          return k.stampCard(filled, need, line);
+        }).join("");
+      } catch (loyaltyErr) {
+        console.error("Stempelkaart in de mail overgeslagen:", claimedIds.join(","), loyaltyErr);
+        loyaltyBlock = "";
       }
 
       try {

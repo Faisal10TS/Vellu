@@ -366,10 +366,27 @@ async function purgeExpiredCodes(today: string) {
   // 1. De eigen tabel: één delete over alle eigenaren heen, geen filter op wie
   //    dan ook. expires_on is de laatste dag waarop de code geldig is (de mail
   //    noemt die datum: "geldig t/m …"), dus pas weg vanaf de dag erna.
+  //    ALLEEN verjaardagscodes (12-12-2026): de stempelkaart-trigger telt de
+  //    uitgegeven codes per klant aan de hand van de rijen. Verdween een
+  //    verlopen (of al gebruikte) stempelkaartcode, dan zakte die telling en
+  //    gaf het volgende bezoek meteen weer een nieuwe beloning. Een verlopen
+  //    stempelkaartcode werkt toch niet meer (book-appointment kijkt naar
+  //    expires_on), dus laten staan is veilig.
   const { data: gone, error: delErr } = await supabase
-    .from("birthday_discount_codes").delete().lt("expires_on", today).select("id");
+    .from("birthday_discount_codes").delete().eq("kind", "birthday").lt("expires_on", today).select("id");
   if (delErr) console.error("Purge birthday_discount_codes failed:", delErr);
   else removed += (gone || []).length;
+
+  // 1b. Verlopen stempelkaartcodes die nooit gemaild zijn: uit de mailrij van
+  //     loyalty-notify halen (die pakt notified_at = null, oudste eerst, 25 per
+  //     keer, zonder vervaldatumfilter). Tot 12-12-2026 deed het weggooien dat;
+  //     nu blijven de rijen staan, dus anders bleef zo'n code eeuwig in de rij
+  //     (onbezorgbaar adres) of ging er alsnog een mail uit met een verlopen
+  //     "geldig t/m".
+  const { error: retireErr } = await supabase
+    .from("birthday_discount_codes").update({ notified_at: new Date().toISOString() })
+    .eq("kind", "loyalty").is("notified_at", null).lt("expires_on", today);
+  if (retireErr) console.error("Retire expired loyalty codes failed:", retireErr);
 
   // 2. Restanten in profiles.discount_codes van vóór de eigen tabel. De migratie
   //    haalt ze eenmalig weg; deze pas is het vangnet als er ergens nog een oude

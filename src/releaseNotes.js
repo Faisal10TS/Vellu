@@ -14,6 +14,41 @@
 
 export const RELEASES = [
   {
+    // 12-12-2026 (feedback Get Niq'd Up): codes in de salon afboeken (klantkaart
+    // + Instellingen > Persoonlijke codes, RPC mark_discount_code_used), dagen
+    // binnen de minimale boektermijn als "te vroeg" op de boekingspagina, en de
+    // stempelkaart in de mail na een bezoek telt zoals de klantkaart.
+    id: "2026-12-12a",
+    date: "2026-12-12",
+    title: { nl: "Codes afboeken in de salon", en: "Mark codes as used in the salon", es: "Marca códigos como usados en el salón" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Wisselt een klant een stempelkaart- of verjaardagscode in de salon in? Tik op Markeer als gebruikt (op de klantkaart of bij Persoonlijke codes), dan werkt hij online niet meer. Per ongeluk getikt? Dan zet je hem met één tik weer open.",
+          en: "Client redeems a loyalty or birthday code in the salon? Tap Mark as used (on the client card or under Personal codes) and it no longer works online. Tapped by mistake? One tap reopens it.",
+          es: "¿Un cliente canjea su código de fidelidad o de cumpleaños en el salón? Toca Marcar como usado (en la ficha del cliente o en Códigos personales) y ya no funciona online. ¿Fue un error? Con un toque vuelve a estar abierto.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Dagen binnen je minimale boektermijn staan op je boekingspagina nu als 'te vroeg' in plaats van 'gesloten', met een regel dat klanten je kunnen benaderen als ze eerder willen.",
+          en: "Days within your minimum booking notice now show as 'too soon' on your booking page instead of 'closed', with a line inviting clients to contact you if they need it sooner.",
+          es: "Los días dentro de tu plazo mínimo de reserva ahora aparecen como 'aún no' en tu página de reservas en lugar de 'cerrado', con una línea que invita a los clientes a contactarte si lo necesitan antes.",
+        },
+      },
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "De stempelkaart in de mail na een bezoek telt nu precies zoals de klantkaart in de app.",
+          en: "The loyalty card in the email after a visit now counts exactly like the client card in the app.",
+          es: "La tarjeta de fidelidad del correo después de una visita ahora cuenta exactamente igual que la ficha del cliente en la app.",
+        },
+      },
+    ],
+  },
+  {
     // 11-12-2026: in de app op het beginscherm schoof de hele app ~125px
     // omhoog en bleef zo hangen na een veeg over de onderbalk (Kassa). De
     // pagina kan nu niet meer meebewegen; verschuift hij toch, dan zet de app
