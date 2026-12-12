@@ -113,11 +113,13 @@
           // (fonts.css, appFonts.js; website sinds 11-12-2026). Alvast laden,
           // anders springt de tekst bij het eerste beeld van reserveletter
           // naar DM Sans.
-          velluFonts = atelierPage || (appPage && seg !== "admin");
+          // /card/<token> (stempelkaart van de klant, 12-12-2026): Vellu-letters.
+          var cardPage = seg === "card";
+          velluFonts = atelierPage || (appPage && seg !== "admin") || cardPage;
           // Jost + Cormorant: boekingspagina's, de homepage (telefoon met
           // boekingspagina), de app en admin. Niet op de Vellu-subpagina's
           // (juridisch, betaallink, beoordeel), die zijn nu DM Sans/Oswald.
-          oldFonts = !(atelierPage && seg !== "");
+          oldFonts = !(atelierPage && seg !== "") && !cardPage;
           var session = false;
           for (var i = 0; i < localStorage.length; i++) {
             if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { session = true; break; }

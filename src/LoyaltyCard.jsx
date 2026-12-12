@@ -9,17 +9,20 @@
 // die de codes maakt (bezoeken + met de hand gezette stempels sinds de
 // ingangsdatum). Geen naam, e-mailadres of telefoonnummer op deze pagina.
 //
-// Uitstraling: die van de boekingspagina van de salon (accent, licht/donker,
-// lettertype). Het thema wordt niet bewaard; bij weggaan terug naar de eigen
-// voorkeur van de bezoeker (zelfde regel als de annuleerpagina).
+// Uitstraling: kleur en licht/donker van de boekingspagina van de salon; het
+// thema wordt niet bewaard, bij weggaan terug naar de eigen voorkeur van de
+// bezoeker (zelfde regel als de annuleerpagina). Lettertypen van Vellu (12-12,
+// Faisal: "the vellu font not that old one"): DM Sans, en Oswald voor titels
+// en elk getal (nums, zoals de homepage), niet het lettertype van de salon.
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase.js";
 import {
   useTheme, useSEO, Layout, NavIcon, ACCENT, readableAccent, accentTextOn, onAccentInk,
-  setFormatRegion, dateLocale, getPageFont, ensurePageFontLoaded,
+  setFormatRegion, dateLocale,
 } from "./shared.jsx";
-import { sameCssValue } from "./appFonts.js";
+import { useAppFonts, APP_BODY_FONT, APP_DISPLAY_FONT } from "./appFonts.js";
+import { nums } from "./siteNums.jsx";
 
 const TXT = {
   nl: {
@@ -183,20 +186,8 @@ export default function LoyaltyCardPage({ lang: appLang }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Lettertype van de boekingspagina (zelfde variabelen als ClientApp).
-  const displayFont = getPageFont(salon?.page_font).family;
-  useEffect(() => {
-    if (!salon) return undefined;
-    ensurePageFontLoaded(salon.page_font);
-    const st = document.documentElement.style;
-    st.setProperty("--display-font", displayFont);
-    if (displayFont !== getPageFont("classic").family) st.setProperty("--body-font", displayFont);
-    else st.removeProperty("--body-font");
-    return () => {
-      if (sameCssValue(st.getPropertyValue("--display-font"), displayFont)) st.removeProperty("--display-font");
-      if (sameCssValue(st.getPropertyValue("--body-font"), displayFont)) st.removeProperty("--body-font");
-    };
-  }, [salon, displayFont]);
+  // Vellu-lettertypen voor alles op de pagina (knoppen lezen --body-font).
+  useAppFonts();
 
   const rawAccent = salon?.accent_color || ACCENT;
   const accent = readableAccent(rawAccent, theme);
@@ -206,8 +197,8 @@ export default function LoyaltyCardPage({ lang: appLang }) {
   // Lege rondjes: het accent op 45% (hex-alfa kan alleen achter een 6-cijferige hexkleur).
   const hex6 = (h) => { const x = String(h).replace("#", ""); return "#" + (x.length < 6 ? x.split("").map((ch) => ch + ch).join("") : x).slice(0, 6); };
   const ring = hex6(accent) + "73";
-  const BODY = "var(--body-font, 'Jost', sans-serif)";
-  const DISPLAY = "var(--display-font, 'Cormorant Garamond', serif)";
+  const BODY = APP_BODY_FONT;
+  const DISPLAY = APP_DISPLAY_FONT;
   const fmtDay = (ds) => {
     try {
       const d = new Date(String(ds) + "T12:00:00");
@@ -260,7 +251,7 @@ export default function LoyaltyCardPage({ lang: appLang }) {
               display: "flex", alignItems: "center", justifyContent: "center",
               border: `1.5px solid ${on ? accent : ring}`,
               background: on ? accent : "transparent",
-              color: on ? ink : c.textMuted, fontSize: 12, fontVariantNumeric: "tabular-nums",
+              color: on ? ink : c.textMuted, fontFamily: DISPLAY, fontSize: 16, lineHeight: 1,
             }}>
               {on ? <NavIcon name="check" size={Math.round(size * 0.42)} color={ink} />
                 : last ? <NavIcon name="gift" size={Math.round(size * 0.42)} color={accentText} />
@@ -277,7 +268,7 @@ export default function LoyaltyCardPage({ lang: appLang }) {
     <div key={key} data-card-code style={{ border: `1px dashed ${accent}`, borderRadius: 12, padding: "16px 14px", marginTop: 10 }}>
       <div style={label}>{T.codeLabel}</div>
       <div style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 22, fontWeight: 700, letterSpacing: "0.1em", color: accentText, margin: "8px 0 4px", wordBreak: "break-all" }}>{cd.code}</div>
-      <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>{T.codeLine(cd.pct || pct, fmtDay(cd.expires_on))}</div>
+      <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>{nums(T.codeLine(cd.pct || pct, fmtDay(cd.expires_on)))}</div>
       <button type="button" className="btn-ghost" data-card-copy onClick={() => copyCode(cd.code, key)}
         style={{ marginTop: 12, padding: "9px 16px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 8 }}>
         <NavIcon name={copiedIdx === key ? "check" : "copy"} size={13} color="currentColor" />
@@ -286,7 +277,7 @@ export default function LoyaltyCardPage({ lang: appLang }) {
     </div>
   ) : (
     <div key={key} data-card-earned style={{ fontSize: 13, color: c.text, lineHeight: 1.55, marginTop: 10, padding: "12px 14px", borderRadius: 12, border: `1px dashed ${accent}` }}>
-      {T.earned(cd.pct || pct, name, fmtDay(cd.expires_on))}
+      {nums(T.earned(cd.pct || pct, name, fmtDay(cd.expires_on)))}
     </div>
   ));
 
@@ -307,14 +298,14 @@ export default function LoyaltyCardPage({ lang: appLang }) {
         {collecting && stampsOf(card, need, idx)}
         {collecting && card.state === "progress" && (
           <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 15, fontWeight: 500, color: c.text, fontVariantNumeric: "tabular-nums" }}>{T.count(card.filled, need)}</div>
-            <div style={{ fontSize: 13, color: c.textSub, marginTop: 4, lineHeight: 1.5 }}>{T.left(card.left, pct)}</div>
+            <div style={{ fontSize: 15, fontWeight: 500, color: c.text }}>{nums(T.count(card.filled, need))}</div>
+            <div style={{ fontSize: 13, color: c.textSub, marginTop: 6, lineHeight: 1.5 }}>{nums(T.left(card.left, pct))}</div>
           </div>
         )}
         {collecting && card.state === "full" && (
           <div style={{ textAlign: "center" }}>
             <div style={{ fontSize: 15, fontWeight: 500, color: c.text }}>{T.fullTitle}</div>
-            <div style={{ fontSize: 13, color: c.textSub, marginTop: 4, lineHeight: 1.5 }}>{T.fullWait(pct, name)}</div>
+            <div style={{ fontSize: 13, color: c.textSub, marginTop: 4, lineHeight: 1.5 }}>{nums(T.fullWait(pct, name))}</div>
           </div>
         )}
         {collecting && card.state === "code" && (
@@ -352,9 +343,9 @@ export default function LoyaltyCardPage({ lang: appLang }) {
               {header}
               <div style={{ textAlign: "center", marginBottom: 22 }}>
                 <div style={label}>{T.kicker}</div>
-                <h1 style={{ fontFamily: DISPLAY, fontSize: 30, fontWeight: 300, lineHeight: 1.2, margin: "6px 0 8px", color: c.text }}>{T.title}</h1>
+                <h1 style={{ fontFamily: DISPLAY, fontSize: 32, fontWeight: 400, lineHeight: 1.2, margin: "6px 0 8px", color: c.text }}>{T.title}</h1>
                 <p style={{ fontSize: 14, color: c.textSub, lineHeight: 1.55, margin: 0 }}>
-                  {T.rule(info.need, info.pct)}{info.per_staff ? ` ${T.perStaff}` : ""}
+                  {nums(T.rule(info.need, info.pct))}{info.per_staff ? ` ${T.perStaff}` : ""}
                 </p>
               </div>
               {Array.isArray(info.cards) && info.cards.length > 0

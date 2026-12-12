@@ -13,11 +13,12 @@
 //   import { teamMail, ... } from "../_shared/teamMail.ts";
 
 export const AC = "#8A7356";
-const SANS = "'Jost',Helvetica,Arial,sans-serif";
-const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
+// Vellu-lettertypen (12-12-2026): DM Sans + Oswald, zie clientMail.ts.
+const SANS = "'DM Sans',Helvetica,Arial,sans-serif";
+const DISP = "'Oswald','Avenir Next Condensed','Arial Narrow','sans-serif-condensed',Arial,sans-serif";
 // @font-face binnen @media screen: klassiek Outlook (Word) negeert dat blok
 // (anders viel het voor alle tekst terug op Times New Roman). Zelfde als send-emails.
-const FONTS = `<style>@media screen{@font-face{font-family:'Jost';font-style:normal;font-weight:400 600;src:url(https://www.vellu.cc/fonts/Jost-normal-latin.woff2) format('woff2');}@font-face{font-family:'Cormorant Garamond';font-style:normal;font-weight:300 500;src:url(https://www.vellu.cc/fonts/CormorantGaramond-normal-latin.woff2) format('woff2');}}</style>`;
+const FONTS = `<style>@media screen{@font-face{font-family:'DM Sans';font-style:normal;font-weight:200 800;src:url(https://www.vellu.cc/fonts/DMSans-latin.woff2) format('woff2');}@font-face{font-family:'Oswald';font-style:normal;font-weight:200 700;src:url(https://www.vellu.cc/fonts/Oswald-latin.woff2) format('woff2');}}</style>`;
 const ICON_API = "https://www.vellu.cc/api/email-icon";
 // Ophogen als api/email-icon.js een icoon anders tekent (een jaar cache per
 // URL). 2 = agenda met puntjes, 11-12-2026. Zelfde getal als in send-emails.
@@ -74,11 +75,11 @@ export const timeCard = (rows: [string, string][]) => cardWrap(rows.map((r, i) =
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="${last ? "" : "vl-sep"}" style="border-collapse:collapse;${last ? "" : "border-bottom:1px solid #e9e3d9;"}"><tr><td class="vl-ac" width="76" valign="top" style="width:76px;padding:14px 8px 14px 0;white-space:nowrap;font-family:${SANS};font-size:15px;font-weight:600;line-height:1.4;color:${AC};">${r[0]}</td><td valign="top" style="padding:14px 0;">${r[1]}</td></tr></table>`;
 }).join(""), "2px 20px");
 // Rond kopicoon (check, hreceipt, hlink, ...), titel, één korte zin.
-export const head = (icon: string, title: string, intro: string) => `<div style="text-align:center;">${dualImg(icon, 56, 56, "display:block;margin:0 auto 16px;")}</div><h2 class="vl-t" style="font-family:${SERIF};font-weight:300;font-size:30px;line-height:1.2;margin:0 0 8px;text-align:center;color:#1a1a1a;">${title}</h2><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p>`;
+export const head = (icon: string, title: string, intro: string) => `<div style="text-align:center;">${dualImg(icon, 56, 56, "display:block;margin:0 auto 16px;")}</div><h2 class="vl-t" style="font-family:${DISP};font-weight:400;font-size:24px;line-height:1.25;margin:0 0 8px;text-align:center;color:#1a1a1a;">${title}</h2><p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p>`;
 // Kopje boven een kaart of rij chips.
 export const kicker = (t: string) => `<p class="vl-m" style="font-family:${SANS};font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#8a837a;line-height:1.4;margin:4px 0 10px 4px;">${t}</p>`;
 // De boekingslink groot in een eigen kaart: het belangrijkste van de mail.
-export const linkBox = (href: string, label: string, kick: string, caption: string) => cardWrap(`<div style="text-align:center;word-break:break-word;overflow-wrap:anywhere;">${lab(kick)}<div style="font-family:${SERIF};font-size:27px;line-height:1.2;margin:6px 0 4px;"><a class="vl-ac" href="${esc(href)}" style="color:${AC};text-decoration:none;">${label}</a></div>${sub(caption)}</div>`, "18px 20px");
+export const linkBox = (href: string, label: string, kick: string, caption: string) => cardWrap(`<div style="text-align:center;word-break:break-word;overflow-wrap:anywhere;">${lab(kick)}<div style="font-family:${DISP};font-size:21px;line-height:1.25;margin:6px 0 4px;"><a class="vl-ac" href="${esc(href)}" style="color:${AC};text-decoration:none;">${label}</a></div>${sub(caption)}</div>`, "18px 20px");
 // Labels als losse chips; de spatie ertussen houdt ze uit elkaar waar een
 // mailprogramma padding/marge van een span negeert (klassiek Outlook).
 export const chips = (list: string[]) => `<div style="margin:0 0 18px 4px;line-height:1;">${list.map((t) => `<span class="vl-chip" style="display:inline-block;border:1px solid #e3dccf;background:#ffffff;border-radius:8px;padding:6px 10px;margin:0 6px 8px 0;font-family:${SANS};font-size:12px;color:#1a1a1a;line-height:1.3;">${t}</span>`).join(" ")}</div>`;
@@ -91,7 +92,7 @@ export const note = (t: string) => `<p class="vl-m" style="font-family:${SANS};c
 // Gewone zin in de mail (bijv. "je proef is afgelopen").
 export const para = (t: string) => `<p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:13px;line-height:1.55;text-align:center;margin:0 0 16px;">${t}</p>`;
 // Afsluiting: vraagregel, lijn, Team Vellu. Nooit een persoonsnaam.
-export const foot = (questions: string) => `<p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:13px;line-height:1.55;text-align:center;margin:20px 0 22px;">${questions}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-sep" style="border-collapse:collapse;border-top:1px solid #e8e0d5;"><tr><td style="padding-top:18px;text-align:center;"><div class="vl-t" style="font-family:${SERIF};font-size:18px;color:#1a1a1a;">Team Vellu</div><div class="vl-m" style="font-family:${SANS};font-size:12px;color:#8a837a;margin-top:2px;">vellu.cc</div></td></tr></table>`;
+export const foot = (questions: string) => `<p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:13px;line-height:1.55;text-align:center;margin:20px 0 22px;">${questions}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vl-sep" style="border-collapse:collapse;border-top:1px solid #e8e0d5;"><tr><td style="padding-top:18px;text-align:center;"><div class="vl-t" style="font-family:${DISP};font-size:16px;letter-spacing:0.02em;color:#1a1a1a;">Team Vellu</div><div class="vl-m" style="font-family:${SANS};font-size:12px;color:#8a837a;margin-top:2px;">vellu.cc</div></td></tr></table>`;
 
 // Verborgen eerste regel: wat de inbox onder het onderwerp toont. Zonder deze
 // regel liet Gmail "vellu Hi Bloom Studio, Welcome to Vellu! ..." zien. De
@@ -108,7 +109,7 @@ const preheader = (t: string) => `<div style="display:none;font-size:1px;line-he
 export function teamMail(pre: string, inner: string) {
   const rules = `.vl-l{display:none!important}.vl-d{display:block!important;max-height:none!important}.vl-body,.vl-bg{background:#171513!important;color:#ece6de!important}.vl-t{color:#f3eee7!important}.vl-m{color:#a9a196!important}.vl-card{background:#24211e!important;border-color:#37322c!important}.vl-sep{border-color:#37322c!important}.vl-ac{color:${DK}!important}.vl-btn{background:#24211e!important;border-color:${hexOf(D_RING)}!important}.vl-num{background:${hexOf(D_TILE)}!important;color:${hexOf(D_INK)}!important}.vl-chip{background:#24211e!important;border-color:#37322c!important;color:#f3eee7!important}`;
   const og = `[data-ogsc] .vl-l{display:none!important}[data-ogsc] .vl-d{display:block!important;max-height:none!important}`;
-  const wordmark = `<div style="text-align:center;margin-bottom:28px;"><h1 class="vl-t" style="font-family:${SERIF};font-size:32px;font-weight:300;letter-spacing:0.1em;margin:0;color:#1a1a1a;">vellu</h1><div style="width:40px;height:1px;background:${AC};margin:12px auto 0;"></div></div>`;
+  const wordmark = `<div style="text-align:center;margin-bottom:28px;"><h1 class="vl-t" style="font-family:${DISP};font-size:30px;font-weight:400;letter-spacing:0.02em;line-height:1.1;margin:0;color:#1a1a1a;">vellu</h1><div style="width:40px;height:1px;background:${AC};margin:12px auto 0;"></div></div>`;
   const body = `${preheader(pre)}<div class="vl-bg" style="font-family:${SANS};max-width:500px;margin:0 auto;padding:36px 20px 32px;color:#1a1a1a;">${wordmark}${inner}</div>`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">${FONTS}<style>:root{color-scheme:light dark;supported-color-schemes:light dark;}@media (prefers-color-scheme:dark){${rules}}</style><style>${og}</style></head><body class="vl-body" style="margin:0;padding:0;">${body}</body></html>`;
 }

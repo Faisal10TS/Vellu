@@ -13,11 +13,16 @@
 // Importeren altijd met spaties rond from (CLI-bundelvalkuil 06-12-2026):
 //   import { clientKit } from "../_shared/clientMail.ts";
 
-const SANS = "'Jost',Helvetica,Arial,sans-serif";
-const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
+// Vellu-lettertypen (12-12-2026, Faisal: "the vellu font not that old one"):
+// DM Sans voor tekst, Oswald voor titels en grote getallen, zoals de app en
+// de website. Gmail laadt geen webfonts: daar een smalle systeemletter
+// (Avenir Next Condensed op Apple, Arial Narrow op Windows, Roboto Condensed
+// op Android), anders Arial. Zelfde stapels in send-emails en teamMail.ts.
+const SANS = "'DM Sans',Helvetica,Arial,sans-serif";
+const DISP = "'Oswald','Avenir Next Condensed','Arial Narrow','sans-serif-condensed',Arial,sans-serif";
 const MONO = "'SFMono-Regular',Menlo,Consolas,'Courier New',monospace";
 // @font-face binnen @media screen: klassiek Outlook (Word) negeert dat blok.
-const FONTS = `<style>@media screen{@font-face{font-family:'Jost';font-style:normal;font-weight:400 600;src:url(https://www.vellu.cc/fonts/Jost-normal-latin.woff2) format('woff2');}@font-face{font-family:'Cormorant Garamond';font-style:normal;font-weight:300 500;src:url(https://www.vellu.cc/fonts/CormorantGaramond-normal-latin.woff2) format('woff2');}}</style>`;
+const FONTS = `<style>@media screen{@font-face{font-family:'DM Sans';font-style:normal;font-weight:200 800;src:url(https://www.vellu.cc/fonts/DMSans-latin.woff2) format('woff2');}@font-face{font-family:'Oswald';font-style:normal;font-weight:200 700;src:url(https://www.vellu.cc/fonts/Oswald-latin.woff2) format('woff2');}}</style>`;
 const ICON_API = "https://www.vellu.cc/api/email-icon";
 // Ophogen als api/email-icon.js een icoon anders tekent (een jaar cache per
 // URL). 2 = agenda met puntjes, 11-12-2026. Zelfde getal als in send-emails.
@@ -69,7 +74,7 @@ export function clientKit(accentRaw: unknown) {
   const stamps = (filled: number, total: number) => `<div style="line-height:1;margin:0 0 12px;">${Array.from({ length: total }, (_, i) => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;margin:0 2px 4px;border:1.5px solid ${AC};background:${i < filled ? AC : "transparent"};"></span>`).join(" ")}</div>`;
   const stampCard = (filled: number, total: number, line: string) => cardWrap(`<div style="text-align:center;">${stamps(filled, total)}${sub(line)}</div>`, "16px 18px");
   // Rond kopicoon, titel, korte zin.
-  const head = (icon: string, title: string, intro: string) => `${icon ? `<div style="text-align:center;">${dualImg(icon, 56, 56, "display:block;margin:0 auto 16px;")}</div>` : ""}<h2 class="vl-t" style="font-family:${SERIF};font-weight:300;font-size:30px;line-height:1.2;font-variant-numeric:lining-nums;margin:0 0 8px;text-align:center;color:#1a1a1a;">${title}</h2>${intro ? `<p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p>` : `<div style="height:16px;line-height:16px;font-size:0;">&nbsp;</div>`}`;
+  const head = (icon: string, title: string, intro: string) => `${icon ? `<div style="text-align:center;">${dualImg(icon, 56, 56, "display:block;margin:0 auto 16px;")}</div>` : ""}<h2 class="vl-t" style="font-family:${DISP};font-weight:400;font-size:24px;line-height:1.25;margin:0 0 8px;text-align:center;color:#1a1a1a;">${title}</h2>${intro ? `<p class="vl-m" style="font-family:${SANS};color:#6b655e;font-size:14px;line-height:1.55;text-align:center;margin:0 auto 24px;max-width:420px;">${intro}</p>` : `<div style="height:16px;line-height:16px;font-size:0;">&nbsp;</div>`}`;
   // Hoofdknop in het accent (wit op accent blijft ook donker leesbaar).
   const btn = (href: string, label: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 12px;border-collapse:separate;"><tr><td style="background:${AC};border-radius:8px;text-align:center;"><a href="${esc(href)}" style="display:inline-block;padding:13px 28px;font-family:${SANS};font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#ffffff;text-decoration:none;">${label}</a></td></tr></table>`;
   // Tweede knop: wit met een accentrand.
@@ -88,7 +93,7 @@ export function clientKit(accentRaw: unknown) {
   // in het accent eronder. Alleen de breedte begrenzen (zie lH in send-emails).
   const header = (logo: string | null, name: string) => logo
     ? `<div style="text-align:center;margin-bottom:28px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 12px;border-collapse:separate;"><tr><td style="background:#ffffff;border-radius:14px;padding:14px 18px;text-align:center;"><img src="${esc(logo)}" alt="${esc(name)}" style="width:auto;height:auto;max-width:180px;display:block;border:0;" /></td></tr></table><div style="width:40px;height:1px;background:${AC};margin:0 auto;"></div></div>`
-    : `<div style="text-align:center;margin-bottom:28px;"><h1 class="vl-t" style="font-family:${SERIF};font-size:32px;font-weight:300;letter-spacing:0.1em;line-height:1.2;margin:0;color:#1a1a1a;">${esc(name)}</h1><div style="width:40px;height:1px;background:${AC};margin:12px auto 0;"></div></div>`;
+    : `<div style="text-align:center;margin-bottom:28px;"><h1 class="vl-t" style="font-family:${DISP};font-size:24px;font-weight:400;letter-spacing:0.1em;line-height:1.25;margin:0;color:#1a1a1a;">${esc(name)}</h1><div style="width:40px;height:1px;background:${AC};margin:12px auto 0;"></div></div>`;
 
   // Heel document met de donkere versie (zelfde aanpak als mailDoc in send-emails).
   const doc = (o: { pre: string; logo: string | null; name: string }, inner: string) => {
