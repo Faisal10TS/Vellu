@@ -505,8 +505,10 @@ function AtFeatureThemes({ lang }) {
             <span className="at-th-go" aria-hidden="true"><ArrowIcon size={13} /></span>
             {auto && i === active && (
               <span className="at-th-bar" aria-hidden="true" style={{ animationDuration: `${TH_SPIN}ms` }}
-                onAnimationEnd={() => setActive((a) => (a + 1) % themes.length)} />
+                onAnimationEnd={(e) => { if (e.animationName === "atThFill") setActive((a) => (a + 1) % themes.length); }} />
             )}
+            {/* Het volle balkje van de vorige knop vervaagt (13-12, "smoother"). */}
+            {auto && i === prev && i !== active && <span className="at-th-bar done" aria-hidden="true" />}
           </button>
         ))}
       </div>
@@ -523,7 +525,8 @@ function AtFeatureThemes({ lang }) {
       </div>
       <div className="at-th-detail">
         {themes.map((th, i) => (
-          <div key={th.id} role="tabpanel" id={`at-th-panel-${th.id}`} aria-labelledby={`at-th-tab-${th.id}`} hidden={i !== active} className="at-th-panel">
+          <div key={th.id} role="tabpanel" id={`at-th-panel-${th.id}`} aria-labelledby={`at-th-tab-${th.id}`}
+            aria-hidden={i !== active} inert={i !== active} className={`at-th-panel${i === active ? " on" : ""}`}>
             <div className="at-th-panel-lead">{th.lead}</div>
             <ul className="at-th-points">
               {th.points.map((p) => (
@@ -1251,14 +1254,14 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           /* Elk thema is zichtbaar een knop (Faisal 11-11: "niet echt knoppen,
              gewoon tekst"): lichte bone-vlak + rand + pijltje; de gekozen is
              massief bone met een aarde-streep links. */
-          .at-th-tab { position: relative; overflow: hidden; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 12px 12px; border-radius: 8px; border: 1px solid ${EARTH}38; background: ${BONE}73; cursor: pointer; font-family: var(--body-font, 'Jost', sans-serif); color: ${INK}; box-shadow: 0 6px 14px -12px rgba(69,58,43,0.45); transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease; }
+          .at-th-tab { position: relative; overflow: hidden; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 12px 12px; border-radius: 8px; border: 1px solid ${EARTH}38; background: ${BONE}73; cursor: pointer; font-family: var(--body-font, 'Jost', sans-serif); color: ${INK}; box-shadow: 0 6px 14px -12px rgba(69,58,43,0.45); transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease, transform 0.25s ease; }
           .at-th-tab:hover { background: ${BONE}c7; border-color: ${EARTH}66; transform: translateY(-1px); }
           .at-th-tab.on { background: ${BONE}; border-color: ${EARTH}80; box-shadow: inset 3px 0 0 ${EARTH}, 0 18px 32px -24px rgba(69,58,43,0.55); transform: none; }
           .at-th-go { display: none; margin-left: auto; align-self: center; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease, transform 0.25s ease; }
           .at-th-tab:hover .at-th-go { color: ${EARTH}; transform: translateX(3px); }
           .at-th-tab.on .at-th-go { color: ${EARTH}; }
           .at-th-tab:focus-visible { outline: 2px solid ${EARTH}; outline-offset: 2px; }
-          .at-th-num { font-family: ${OSW}; font-size: 18px; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.25s ease; }
+          .at-th-num { font-family: ${OSW}; font-size: 18px; color: ${MUSHROOM}; flex-shrink: 0; transition: color 0.5s ease; }
           .at-th-tab.on .at-th-num { color: ${EARTH}; }
           .at-th-tabtext { display: flex; flex-direction: column; min-width: 0; }
           .at-th-title { font-family: ${OSW}; font-size: 20px; line-height: 1.15; color: ${INK}; }
@@ -1282,33 +1285,40 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
              voor één op. Geen tweede scroll- of hoogtewissel: alles binnen het
              vaste kader. */
           .at-th-visual { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
-          .at-th-visual.on { opacity: 1; visibility: visible; animation: atThIn 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both; }
-          .at-th-visual.out { visibility: visible; animation: atThOut 0.55s cubic-bezier(0.2, 0, 0, 1) both; }
+          /* 13-12 ("can these transition smoother"): zonder waas (filter: blur
+             op zo'n grote laag kostte elke frame veel rekenwerk en haperde), in
+             en uit lopen gelijk op, kleinere verschuiving, lange zachte uitloop. */
+          .at-th-visual.on { opacity: 1; visibility: visible; animation: atThIn 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both; }
+          .at-th-visual.out { visibility: visible; animation: atThOut 0.6s cubic-bezier(0.4, 0, 0.2, 1) both; }
           /* Eigen GPU-laag voor het beeld dat in- of uitgaat (29-11, "wissel hapert"):
              zonder deze regel tekende de browser de hele kaart (schaduw, tekst,
              waas) elke frame opnieuw, ~5x zoveel rasterwerk per wissel. Alleen
              op .on/.out, zodat de twee verborgen kaarten geen geheugen houden. */
-          .at-th-visual.on, .at-th-visual.out { will-change: transform, opacity, filter; backface-visibility: hidden; }
-          @keyframes atThIn { 0% { opacity: 0; transform: translateY(26px) scale(0.985); filter: blur(7px); } 45% { opacity: 1; } 100% { opacity: 1; transform: none; filter: blur(0); } }
-          @keyframes atThOut { 0% { opacity: 1; transform: none; filter: blur(0); } 100% { opacity: 0; transform: translateY(-16px) scale(0.965); filter: blur(6px); } }
+          .at-th-visual.on, .at-th-visual.out { will-change: transform, opacity; backface-visibility: hidden; }
+          @keyframes atThIn { 0% { opacity: 0; transform: translateY(14px) scale(0.992); } 100% { opacity: 1; transform: none; } }
+          @keyframes atThOut { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-8px) scale(0.988); } }
           /* De regels van de nieuwe kaart: zonder eindframe, zodat elk element
              naar zijn eigen stijl teruggaat (sommige regels zijn bewust lichter). */
-          .at-th-visual.on > div > * { animation: atThRise 0.75s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
-          .at-th-visual.on > div > :nth-child(1) { animation-delay: 0.20s; }
-          .at-th-visual.on > div > :nth-child(2) { animation-delay: 0.27s; }
-          .at-th-visual.on > div > :nth-child(3) { animation-delay: 0.34s; }
-          .at-th-visual.on > div > :nth-child(4) { animation-delay: 0.41s; }
-          .at-th-visual.on > div > :nth-child(5) { animation-delay: 0.48s; }
-          .at-th-visual.on > div > :nth-child(6) { animation-delay: 0.55s; }
-          .at-th-visual.on > div > :nth-child(n+7) { animation-delay: 0.62s; }
-          @keyframes atThRise { from { opacity: 0; transform: translateY(12px); } }
-          /* De punten onder de knoppen lopen mee in hetzelfde ritme. */
-          .at-th-panel:not([hidden]) .at-th-points li, .at-th-panel:not([hidden]) .at-th-panel-lead { animation: atThRise 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
-          .at-th-panel:not([hidden]) .at-th-points li:nth-child(1) { animation-delay: 0.20s; }
-          .at-th-panel:not([hidden]) .at-th-points li:nth-child(2) { animation-delay: 0.27s; }
-          .at-th-panel:not([hidden]) .at-th-points li:nth-child(3) { animation-delay: 0.34s; }
-          .at-th-panel:not([hidden]) .at-th-points li:nth-child(4) { animation-delay: 0.41s; }
-          .at-th-detail { grid-area: detail; }
+          .at-th-visual.on > div > * { animation: atThRise 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+          .at-th-visual.on > div > :nth-child(1) { animation-delay: 0.16s; }
+          .at-th-visual.on > div > :nth-child(2) { animation-delay: 0.22s; }
+          .at-th-visual.on > div > :nth-child(3) { animation-delay: 0.28s; }
+          .at-th-visual.on > div > :nth-child(4) { animation-delay: 0.34s; }
+          .at-th-visual.on > div > :nth-child(5) { animation-delay: 0.40s; }
+          .at-th-visual.on > div > :nth-child(6) { animation-delay: 0.46s; }
+          .at-th-visual.on > div > :nth-child(n+7) { animation-delay: 0.52s; }
+          @keyframes atThRise { from { opacity: 0; transform: translateY(8px); } }
+          /* De punten onder de knoppen (13-12): alle panelen gestapeld in één
+             cel, het oude vervaagt terwijl het nieuwe opkomt; het blok houdt de
+             hoogte van het hoogste paneel, dus niets eronder verspringt. */
+          .at-th-detail { grid-area: detail; display: grid; }
+          .at-th-panel { grid-area: 1 / 1; min-width: 0; opacity: 0; visibility: hidden; transition: opacity 0.4s ease, visibility 0s linear 0.4s; }
+          .at-th-panel.on { opacity: 1; visibility: visible; transition: opacity 0.6s ease 0.1s, visibility 0s; }
+          .at-th-panel.on .at-th-points li, .at-th-panel.on .at-th-panel-lead { animation: atThRise 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+          .at-th-panel.on .at-th-points li:nth-child(1) { animation-delay: 0.16s; }
+          .at-th-panel.on .at-th-points li:nth-child(2) { animation-delay: 0.22s; }
+          .at-th-panel.on .at-th-points li:nth-child(3) { animation-delay: 0.28s; }
+          .at-th-panel.on .at-th-points li:nth-child(4) { animation-delay: 0.34s; }
           .at-th-panel-lead { font-family: ${OSW}; font-size: 25px; color: ${EARTH}; margin-bottom: 10px; }
           @media (min-width: 900px) { .at-th-panel-lead { display: none; } .at-th-detail { padding-left: 18px; } }
           .at-th-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -1320,10 +1330,14 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
              staat. Bij "minder beweging" geen lijntje, dus ook geen draaien. */
           .at-th-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: ${EARTH}; transform: scaleX(0); transform-origin: 0 50%; animation-name: atThFill; animation-timing-function: linear; animation-fill-mode: forwards; pointer-events: none; }
           @keyframes atThFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-          .at-th:not(.run) .at-th-bar { animation-play-state: paused; }
-          @media (hover: hover) { .at-th-tabs:hover .at-th-bar { animation-play-state: paused; } }
-          .at-th-tabs:has(:focus-visible) .at-th-bar { animation-play-state: paused; }
-          @media (prefers-reduced-motion: reduce) { .at-th-visual, .at-th-visual.on, .at-th-tab, .at-th-tab:hover, .at-th-tab:hover .at-th-go { transition: none; transform: none; } .at-th-visual.on, .at-th-visual.out, .at-th-visual.on > div > *, .at-th-panel .at-th-points li, .at-th-panel .at-th-panel-lead { animation: none; } .at-th-visual.out { visibility: hidden; } .at-th-bar { display: none; } }
+          .at-th-bar.done { transform: scaleX(1); animation: atThBarOut 0.6s ease forwards; }
+          @keyframes atThBarOut { from { opacity: 1; } to { opacity: 0; } }
+          /* :not(.done): het vervagende balkje van de vorige knop is geen klok
+             en moet altijd uitfaden, ook met de muis op de knoppen. */
+          .at-th:not(.run) .at-th-bar:not(.done) { animation-play-state: paused; }
+          @media (hover: hover) { .at-th-tabs:hover .at-th-bar:not(.done) { animation-play-state: paused; } }
+          .at-th-tabs:has(:focus-visible) .at-th-bar:not(.done) { animation-play-state: paused; }
+          @media (prefers-reduced-motion: reduce) { .at-th-visual, .at-th-visual.on, .at-th-tab, .at-th-tab:hover, .at-th-tab:hover .at-th-go { transition: none; transform: none; } .at-th-visual.on, .at-th-visual.out, .at-th-visual.on > div > *, .at-th-panel.on .at-th-points li, .at-th-panel.on .at-th-panel-lead { animation: none; } .at-th-panel, .at-th-panel.on { transition: none; } .at-th-visual.out { visibility: hidden; } .at-th-bar { display: none; } }
           /* Citaten van salons (Beoordeel Vellu, 16-09): dezelfde zwevende
              bone-kaarten, gecentreerd, één tot drie naast elkaar. */
           .at-quote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; max-width: 900px; margin: 0 auto; }
