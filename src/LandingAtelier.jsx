@@ -36,6 +36,7 @@ import {
   Reveal, KineticLine, HeroEnter, Marquee, TweenedNumber,
   ParallaxLayer, ScrollProgress, glowMove,
 } from "./LandingScreen.jsx";
+import { loadFinderSalons } from "./salonFinderData.js";
 
 // Eén bron van waarheid: het palet leeft in shared.jsx (AT/AT_COLORS), zodat
 // de login-, wachtwoord- en planschermen exact dezelfde huid dragen.
@@ -546,7 +547,7 @@ function AtFeatureThemes({ lang }) {
 // salons, geen keurmerken zonder bron, geen regio's als grens (Faisal 11-11).
 // Interne links zijn echte <a href> (vindbaar), met een klik die soepel
 // scrollt of binnen de app navigeert.
-function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onNavigate, onOpenFaq }) {
+function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onFinderPrefetch, onNavigate, onOpenFaq }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const go = (fn) => (e) => { e.preventDefault(); fn(); };
   return (
@@ -579,7 +580,7 @@ function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onNavigate, onOpen
           <nav aria-label={L("Voor klanten", "For clients", "Para clientes")}>
             <div className="at-foot-h">{L("Voor klanten", "For clients", "Para clientes")}</div>
             <ul className="at-foot-links">
-              <li><a href="#find-salon-section" onClick={go(onFinder)}>{L("Zoek een salon", "Find a salon", "Buscar un salón")}</a></li>
+              <li><a href="#find-salon-section" onClick={go(onFinder)} onPointerEnter={onFinderPrefetch} onFocus={onFinderPrefetch}>{L("Zoek een salon", "Find a salon", "Buscar un salón")}</a></li>
             </ul>
             <p className="at-foot-note">{L(
               "Afspraak annuleren? Gebruik de link in je bevestigingsmail.",
@@ -1030,14 +1031,114 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   // de zoeker laadt pas dan (scheelt de omslagfoto's van alle salons).
   const [finderOpen, setFinderOpen] = useState(false);
   const [finderMounted, setFinderMounted] = useState(false);
-  // Openen: eerst mounten (dicht), een frame later open zetten, anders start
-  // de animatie niet; daarna meescrollen terwijl hij uitklapt.
+  // Filmisch openklappen (13-12-2026, Faisal: "smooth and cinematically").
+  // Eerst haperde het: de salons laadden pas bij de klik, dus het vak klapte
+  // open tot alleen de zoekbalk en daarna sprongen de kaarten erin. Nu:
+  // (1) de salonlijst (alleen tekst) laadt al vlak voordat de knop in beeld
+  //     komt, of bij hover/focus; de kaarten met foto's komen pas bij de klik
+  //     (vooraf mounten liet de foto's voor elke bezoeker laden);
+  // (2) de hoogte groeit naar de gemeten hoogte van de inhoud (ResizeObserver),
+  //     dus laat de inhoud toch later binnen, dan groeit het vak vloeiend mee;
+  // (3) de pagina glijdt in hetzelfde tempo mee, zodat het hele zoekvak in
+  //     beeld komt, en stopt zodra de bezoeker zelf scrolt.
+  const finderToggleRef = useRef(null);
+  const finderInnerRef = useRef(null);
+  const [finderH, setFinderH] = useState(0);
+  useEffect(() => {
+    const el = finderInnerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setFinderH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const prefetchFinder = () => { loadFinderSalons().catch(() => {}); };
+  useEffect(() => {
+    const el = finderToggleRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { prefetchFinder(); io.disconnect(); } }, { rootMargin: "0px 0px 320px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  // Het lopende glijden; stopGlide() zet het stil en haalt de luisteraars weg.
+  const glideStopRef = useRef(null);
+  const stopGlide = () => { glideStopRef.current?.(); };
+  useEffect(() => () => { glideStopRef.current?.(); }, []);
+  const glideTo = (target) => {
+    stopGlide();
+    const from = window.scrollY, dist = target - from;
+    if (Math.abs(dist) < 4) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) { window.scrollTo(0, target); return; }
+    const dur = Math.min(1500, Math.max(900, Math.abs(dist) * 0.45));
+    const t0 = performance.now();
+    let raf = 0, expected = from;
+    const EVENTS = ["wheel", "touchstart", "pointerdown", "mousedown", "keydown"];
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      EVENTS.forEach((ev) => window.removeEventListener(ev, stop, true));
+      if (glideStopRef.current === stop) glideStopRef.current = null;
+    };
+    glideStopRef.current = stop;
+    EVENTS.forEach((ev) => window.addEventListener(ev, stop, { passive: true, capture: true }));
+    const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+    const step = (now) => {
+      // Iemand anders heeft gescrold (schuifbalk, middelklik, andere knop):
+      // die wint, wij stoppen.
+      if (Math.abs(window.scrollY - expected) > 2) { stop(); return; }
+      const k = Math.min(1, (now - t0) / dur);
+      window.scrollTo(0, from + dist * ease(k));
+      expected = window.scrollY;
+      if (k < 1) raf = requestAnimationFrame(step); else stop();
+    };
+    raf = requestAnimationFrame(step);
+  };
+  // Doel: de regel met de knop plus het hele zoekvak in beeld, zo mogelijk
+  // gecentreerd onder de navigatiebalk; staat het al helemaal in beeld, dan
+  // blijft de pagina staan.
+  const glideToFinder = () => {
+    const row = finderToggleRef.current?.parentElement, inner = finderInnerRef.current;
+    if (!row || !inner) return;
+    const navH = row.closest(".atelier")?.querySelector("nav")?.offsetHeight || 0;
+    const top = row.getBoundingClientRect().top + window.scrollY;
+    // Bovenkant van het vak zelf: de inhoud staat dicht nog 24px verschoven.
+    const wrap = inner.closest("[data-finder-wrap]") || inner;
+    const bottom = wrap.getBoundingClientRect().top + window.scrollY + inner.offsetHeight;
+    const vh = window.innerHeight, avail = vh - navH, h = bottom - top;
+    const fully = top - navH >= window.scrollY + 8 && bottom <= window.scrollY + vh - 8;
+    if (fully) return;
+    const target = h <= avail - 32 ? top - navH - (avail - h) / 2 : top - navH - 16;
+    glideTo(Math.max(0, target));
+  };
+  // Openen: eerst mounten (dicht), twee frames later open zetten, anders
+  // start de animatie niet.
+  // .entering staat alleen de eerste 1,7 s na het openen aan: dan komen
+  // zoekbalk en kaarten één voor één op. Daarna niet meer, anders komen
+  // kaarten bij elk zoekresultaat opnieuw (en vertraagd) binnen.
+  const [finderEntering, setFinderEntering] = useState(false);
+  const enterTimer = useRef(0);
+  useEffect(() => () => clearTimeout(enterTimer.current), []);
   const openFinder = () => {
     setFinderMounted(true);
-    requestAnimationFrame(() => requestAnimationFrame(() => setFinderOpen(true)));
-    setTimeout(() => scrollToSection("all-salons"), 120);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      // Alleen als de kaarten er al staan (de "Jouw salon hier?"-kaart staat
+      // er pas als de lijst binnen is). Anders eerst laadkaarten en vaagt de
+      // echte strook in zodra hij binnenkomt (data-salon-late).
+      const ready = !!finderInnerRef.current?.querySelector("[data-salon-cta]");
+      if (!finderOpen && ready) {
+        setFinderEntering(true);
+        clearTimeout(enterTimer.current);
+        enterTimer.current = setTimeout(() => setFinderEntering(false), 1700);
+      }
+      setFinderOpen(true);
+      glideToFinder();
+    }));
   };
-  const toggleFinder = () => { if (finderOpen) setFinderOpen(false); else openFinder(); };
+  const closeFinder = () => {
+    stopGlide();
+    clearTimeout(enterTimer.current);
+    setFinderEntering(false);
+    setFinderOpen(false);
+  };
+  const toggleFinder = () => { if (finderOpen) closeFinder(); else openFinder(); };
   const [billingCycle, setBillingCycle] = useState("monthly");
   // Schakelaar maand/jaar: positie van het glijdende blokje, gemeten op de
   // gekozen knop. ResizeObserver meldt zich direct na observe(), dus geen
@@ -1205,8 +1306,12 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
     <Layout>
       <div className="atelier" style={{ background: P.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, position: "relative", overflow: "clip" }}>
         {/* Papier-ademing: twee zachte mushroom-vlekken in de marge. */}
-        <div aria-hidden="true" style={{ position: "absolute", top: "-12%", right: "-8%", width: "48%", height: "42%", background: `radial-gradient(ellipse at center, ${MUSHROOM}30 0%, transparent 65%)`, pointerEvents: "none" }} />
-        <div aria-hidden="true" style={{ position: "absolute", top: "38%", left: "-14%", width: "44%", height: "40%", background: `radial-gradient(ellipse at center, ${MUSHROOM}1e 0%, transparent 65%)`, pointerEvents: "none" }} />
+        {/* overflowAnchor none (13-12-2026): deze gloed staat op een % van de
+            paginahoogte. Groeit de pagina (zoekvak klapt open), dan schuift hij
+            mee omhoog, en Chrome koos hem als scroll-anker: de hele pagina
+            schoof dan 50px omhoog en het meeglijden stopte halverwege. */}
+        <div aria-hidden="true" style={{ position: "absolute", top: "-12%", right: "-8%", width: "48%", height: "42%", background: `radial-gradient(ellipse at center, ${MUSHROOM}30 0%, transparent 65%)`, pointerEvents: "none", overflowAnchor: "none" }} />
+        <div aria-hidden="true" style={{ position: "absolute", top: "38%", left: "-14%", width: "44%", height: "40%", background: `radial-gradient(ellipse at center, ${MUSHROOM}1e 0%, transparent 65%)`, pointerEvents: "none", overflowAnchor: "none" }} />
 
         <ScrollProgress color={INK} />
 
@@ -1391,13 +1496,40 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             .at-hero-note-meta { display: none; }
           }
           @media (prefers-reduced-motion: reduce) { .at-hero-note-card { animation: none; } }
-          .at-finder { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.55s cubic-bezier(0.55, 0, 0.3, 1); }
-          .at-finder.open { grid-template-rows: 1fr; transition: grid-template-rows 0.75s cubic-bezier(0.45, 0, 0.2, 1); }
+          /* Zoekvak (13-12-2026, "smooth and cinematically"): hoogte = gemeten
+             inhoud (inline style), lange zachte uitloop; de inhoud zakt mee in,
+             daarna komen zoekbalk en kaarten één voor één omhoog. Dicht: eerst
+             vervaagt de inhoud, dan sluit het vak. */
+          .at-finder { height: 0; overflow: hidden; transition: height 0.65s cubic-bezier(0.4, 0, 0.2, 1) 0.08s; }
+          .at-finder.open { transition: height 1s cubic-bezier(0.22, 1, 0.36, 1); }
+          /* Na het openen (zoeken, geen resultaten): de hoogte volgt vlot. */
+          .at-finder.open:not(.entering) { transition: height 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
           .at-finder-clip { overflow: hidden; min-height: 0; }
-          .at-finder-inner { opacity: 0; transform: translateY(-18px) scale(0.985); transform-origin: top center; transition: opacity 0.3s ease, transform 0.55s cubic-bezier(0.55, 0, 0.3, 1); }
-          .at-finder.open .at-finder-inner { opacity: 1; transform: none; transition: opacity 0.55s ease 0.15s, transform 0.75s cubic-bezier(0.45, 0, 0.2, 1); }
-          .at-finder:not(.open) .at-finder-inner { visibility: hidden; transition: opacity 0.3s ease, transform 0.55s cubic-bezier(0.55, 0, 0.3, 1), visibility 0s linear 0.55s; }
-          @media (prefers-reduced-motion: reduce) { .at-finder, .at-finder-inner, .at-finder.open .at-finder-inner { transition: none; } }
+          .at-finder-inner { opacity: 0; transform: translateY(-24px); transition: opacity 0.35s ease, transform 0.65s cubic-bezier(0.4, 0, 0.2, 1); }
+          .at-finder.open .at-finder-inner { opacity: 1; transform: none; transition: opacity 0.6s ease 0.1s, transform 1s cubic-bezier(0.22, 1, 0.36, 1); }
+          .at-finder:not(.open) .at-finder-inner { visibility: hidden; transition: opacity 0.35s ease, transform 0.65s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.73s; }
+          .at-finder.entering [data-salon-search-wrap] { animation: atFindRise 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.12s backwards; }
+          .at-finder.entering .salon-strip > * { animation: atFindRise 0.95s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+          .at-finder.entering .salon-strip > :nth-child(1) { animation-delay: 0.22s; }
+          .at-finder.entering .salon-strip > :nth-child(2) { animation-delay: 0.29s; }
+          .at-finder.entering .salon-strip > :nth-child(3) { animation-delay: 0.36s; }
+          .at-finder.entering .salon-strip > :nth-child(4) { animation-delay: 0.43s; }
+          .at-finder.entering .salon-strip > :nth-child(5) { animation-delay: 0.50s; }
+          .at-finder.entering .salon-strip > :nth-child(n+6) { animation-delay: 0.57s; }
+          /* Kwamen de salons pas na het openen binnen (laadkaarten eerst; dan
+             staat .entering niet aan), dan vaagt de echte strook één keer in.
+             Bij een volgende keer openen komen de kaarten gewoon weer op. */
+          .at-finder .salon-strip[data-salon-late] { animation: atFindSwap 0.5s ease backwards; }
+          @keyframes atFindRise { from { opacity: 0; transform: translateY(26px) scale(0.975); } }
+          @keyframes atFindFade { from { opacity: 0; } }
+          @keyframes atFindSwap { from { opacity: 0.3; } }
+          /* "Op zoek naar een andere salon?" schuift dicht in plaats van te
+             verdwijnen, zodat de knop zacht naar het midden glijdt. */
+          .at-finder-pre { display: inline-grid; grid-template-columns: 1fr; vertical-align: baseline; transition: grid-template-columns 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease 0.1s; }
+          .at-finder-pre > span { overflow: hidden; overflow: clip; white-space: nowrap; min-width: 0; }
+          .at-finder-pre.gone { grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease; }
+          .at-finder-label { animation: atFindFade 0.5s ease backwards; }
+          @media (prefers-reduced-motion: reduce) { .at-finder, .at-finder.open, .at-finder-inner, .at-finder.open .at-finder-inner, .at-finder-pre, .at-finder-pre.gone { transition: none; } .at-finder.entering [data-salon-search-wrap], .at-finder.entering .salon-strip > *, .at-finder .salon-strip[data-salon-late], .at-finder-label { animation: none; } }
           .at-show-row { display: flex; justify-content: center; align-items: flex-start; gap: clamp(22px, 4vw, 56px); margin-top: 8px; }
           .at-show-item.mid { margin-top: -26px; }
           .at-show-phone { width: 214px; border-radius: 40px; padding: 9px; background: linear-gradient(140deg, #6a6a72 0%, #23232a 22%, #0e0e11 58%, #4a4a53 100%); box-shadow: 0 40px 70px -30px rgba(40,30,20,0.65), inset 0 1.4px 0 rgba(255,255,255,0.2), inset 0 0 0 1px rgba(255,255,255,0.08); transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -1500,7 +1632,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: `calc(14px + env(safe-area-inset-top, 0px)) ${pad} 14px`, maxWidth: maxW, margin: "0 auto" }}>
             <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: INK }}>vellu</div>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <button className="at-nav-find" onClick={() => { if (finderOpen) scrollToSection("all-salons"); else openFinder(); }} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: EARTH, whiteSpace: "nowrap" }}>
+              <button className="at-nav-find" onPointerEnter={prefetchFinder} onFocus={prefetchFinder} onClick={() => { if (finderOpen) glideToFinder(); else openFinder(); }} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: EARTH, whiteSpace: "nowrap" }}>
                 {t.findSalonNav}
               </button>
               <div style={{ display: "flex", gap: 2, border: `1px solid ${PUTTY}`, borderRadius: R, padding: 3, background: P.bgCard }}>
@@ -1663,13 +1795,14 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               ))}
             </div>
             <div style={{ textAlign: "center", marginTop: "clamp(30px, 4vw, 44px)", fontSize: 13, color: P.textSub }}>
-              {!finderOpen && (lang === "nl" ? "Op zoek naar een andere salon? " : lang === "es" ? "¿Buscas otro salón? " : "Looking for another salon? ")}
-              <button type="button" data-all-salons-toggle aria-expanded={finderOpen} onClick={toggleFinder}
+              <span className={`at-finder-pre${finderOpen ? " gone" : ""}`} aria-hidden={finderOpen}><span>{lang === "nl" ? "Op zoek naar een andere salon?\u00a0" : lang === "es" ? "¿Buscas otro salón?\u00a0" : "Looking for another salon?\u00a0"}</span></span>
+              <button type="button" data-all-salons-toggle aria-expanded={finderOpen} aria-controls="all-salons" onClick={toggleFinder} ref={finderToggleRef}
+                onPointerEnter={prefetchFinder} onFocus={prefetchFinder} onTouchStart={prefetchFinder}
                 style={{ background: "none", border: "none", borderBottom: `1px solid ${INK}`, cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 13, color: INK, padding: "2px 0", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                {finderOpen
+                <span key={finderOpen ? "close" : "open"} className="at-finder-label">{finderOpen
                   ? (lang === "nl" ? "Zoeken sluiten" : lang === "es" ? "Cerrar búsqueda" : "Close search")
-                  : (lang === "nl" ? "Zoek andere salons" : lang === "es" ? "Buscar otros salones" : "Search for other salons")}
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transition: "transform 0.25s", transform: finderOpen ? "rotate(180deg)" : "none" }}><polyline points="6 9 12 15 18 9" /></svg>
+                  : (lang === "nl" ? "Zoek andere salons" : lang === "es" ? "Buscar otros salones" : "Search for other salons")}</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transition: "transform 0.7s cubic-bezier(0.22, 1, 0.36, 1)", transform: finderOpen ? "rotate(180deg)" : "none" }}><polyline points="6 9 12 15 18 9" /></svg>
               </button>
             </div>
           </div>
@@ -1678,9 +1811,9 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               de inhoud glijdt en vervaagt mee. De zoeker wordt pas bij de
               eerste keer openen geladen en blijft daarna staan, zodat ook het
               dichtklappen zichtbaar is. */}
-          <div className={`at-finder${finderOpen ? " open" : ""}`} data-finder-wrap aria-hidden={!finderOpen}>
+          <div className={`at-finder${finderOpen ? " open" : ""}${finderEntering ? " entering" : ""}`} data-finder-wrap aria-hidden={!finderOpen} style={{ height: finderOpen ? finderH : 0 }}>
             <div className="at-finder-clip">
-              <div id="all-salons" className="at-finder-inner" style={{ paddingBottom: "clamp(40px, 6vw, 64px)" }}>
+              <div id="all-salons" ref={finderInnerRef} className="at-finder-inner" style={{ paddingBottom: "clamp(40px, 6vw, 64px)" }}>
                 {finderMounted && <SalonFinder lang={lang} t={t} c={{ ...P, border: `${EARTH}3d` }} goToSlug={goToSlug} navigate={navigate} hideHeader accent={EARTH} radius={R} atelier newTab oneRow />}
               </div>
             </div>
@@ -1950,7 +2083,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           </div>
           {/* Footer: wie er achter Vellu zit + links (AtFooter, 11-11-2026). */}
           <AtFooter lang={lang} t={t} maxW={maxW} pad={pad}
-            onScrollTo={scrollToSection} onFinder={openFinder} onNavigate={navigate}
+            onScrollTo={scrollToSection} onFinder={openFinder} onFinderPrefetch={prefetchFinder} onNavigate={navigate}
             onOpenFaq={() => { setFaqOpen(faqs.length - 1); setTimeout(() => scrollToSection("faq"), 60); }} />
         </div>
 

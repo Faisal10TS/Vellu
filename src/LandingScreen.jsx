@@ -6,10 +6,11 @@ import SupportChat from "./SupportChat.jsx";
 import {
   useTheme, useSEO, ACCENT, T, COUNTRIES, currencyForCountry, taxForCountry, Layout, NavIcon, LangToggle, ThemeToggle, Header, PlanCompareTable,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin, readableAccent, accentEdge, storedRef, useReferralPromo, rewardLabel, promoEndLabel, referralNewSalonDays,
-  fetchAllRows, fmtAmt, RESERVED_SLUGS, US_TIMEZONES, guessUsTimezone,
+  fmtAmt, RESERVED_SLUGS, US_TIMEZONES, guessUsTimezone,
   setFormatRegion, EmailTypoHint, selRing,
 } from "./shared.jsx";
 import { nums } from "./siteNums.jsx";
+import { loadFinderSalons, cachedFinderSalons } from "./salonFinderData.js";
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
   setFormatRegion(null); // VS fase 2: geen salon, dus de gewone Vellu-schrijfwijze
@@ -683,7 +684,10 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
   const scrollStrip = (dir) => { const el = stripRef.current; if (el) el.scrollBy({ left: dir * Math.max(220, el.clientWidth * 0.75), behavior: "smooth" }); };
   const smallRadius = radius >= 100 ? 100 : Math.max(4, radius - 2);
   const [q, setQ] = useState("");
-  const [salons, setSalons] = useState(null); // null = loading
+  const [salons, setSalons] = useState(() => cachedFinderSalons()); // null = loading
+  // Begon de zoeker met laadkaarten, dan vaagt de echte strook één keer in
+  // (data-salon-late) in plaats van dat de kaarten opnieuw één voor één opkomen.
+  const [startedEmpty] = useState(() => cachedFinderSalons() === null);
   const [slugFallback, setSlugFallback] = useState("");
   // Zeven salons en als achtste de "Jouw zaak hier?"-kaart (Faisal 23-09-2026):
   // zo blijft het raster twee rijen van vier. Bewust GEEN "Toon alle N salons"-
@@ -692,71 +696,14 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
   // bod komt; zoeken vindt altijd alles. De acquisitiekaart staat achteraan.
   const SALON_FOLD = 7;
 
+  // Laden via salonFinderData.js (13-12-2026): de Atelier-landing haalt de
+  // lijst al vooraf op; staat hij er al, dan meteen tonen.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      // Alle zichtbare salons (geen limiet meer: vanaf de 25e salon verscheen
-      // een salon anders nooit, ook niet bij zoeken). fetchAllRows pagineert
-      // voorbij de 1000-rijengrens van PostgREST; id als tweede sortering
-      // houdt de pagina's stabiel.
-      const { data } = await fetchAllRows(() => supabase
-        .from("public_salons")
-        .select("id,slug,business_name,city,country_code,accent_color,logo_url,cover_image_url")
-        .eq("directory_visible", true)
-        .in("subscription_status", ["active", "trialing"])
-        // Gedeactiveerde salon (23-10-2026): nooit in de salonzoeker.
-        .eq("deactivated", false)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true }));
-      const rows = data || [];
-      // Treatment search + category chips: pull services and categories of
-      // every listed business in one go (both publicly readable), so
-      // "biab", "knippen" or "pmu" finds the right place and each card can
-      // show what the business actually does.
-      const svcByOwner = {};
-      const catsByOwner = {};
-      // Salons zonder één zichtbare behandeling niet tonen (Faisal 17-10-2026:
-      // accounts die alleen bij het aanmelden actief waren, zoals ÉLANÉ STUDIO,
-      // stonden als lege kaart op de homepage). Er valt daar niets te boeken;
-      // zodra een salon een behandeling toevoegt staat hij er vanzelf weer.
-      // Mislukt het ophalen van de behandelingen, dan niet filteren: liever een
-      // lege kaart dan een homepage zonder salons.
-      const withServices = new Set();
-      let servicesLoaded = false;
-      if (rows.length) {
-        const ids = rows.map(r => r.id);
-        // Per 100 salons: .in() zet alle id's in de URL (zo'n 37 tekens per
-        // salon). Met een paar honderd salons wordt die te lang voor proxies
-        // en verloor het zoeken stil zijn diensten. Een stuk bevat steeds hele
-        // salons, dus de volgorde per salon blijft gelijk.
-        const idChunks = [];
-        for (let i = 0; i < ids.length; i += 100) idChunks.push(ids.slice(i, i + 100));
-        const inChunks = (build) => Promise.all(idChunks.map(part => fetchAllRows(() => build(part))))
-          .then(results => ({ data: results.flatMap(r => r.data || []), error: results.find(r => r.error)?.error || null }));
-        const [{ data: svcs, error: svcErr }, { data: cats }] = await Promise.all([
-          // visible=true: een verborgen dienst ("on hold") mag een salon niet in
-          // de zoekresultaten trekken — de bezoeker klikt dan door en vindt hem
-          // nergens op de boekingspagina terug. fetchAllRows: met meer salons
-          // passeren de diensten samen de 1000 rijen, en dan miste het zoeken
-          // stilletjes salons.
-          inChunks(part => supabase.from("services").select("owner_id,name,name_nl,name_en,name_es").in("owner_id", part).eq("visible", true).order("id", { ascending: true })),
-          inChunks(part => supabase.from("service_categories").select("owner_id,name_nl,name_en,name_es,position").in("owner_id", part).order("position", { ascending: true }).order("id", { ascending: true })),
-        ]);
-        for (const s of (svcs || [])) {
-          withServices.add(s.owner_id);
-          svcByOwner[s.owner_id] = (svcByOwner[s.owner_id] || "") + " " +
-            [s.name, s.name_nl, s.name_en, s.name_es].filter(Boolean).join(" ");
-        }
-        servicesLoaded = !svcErr;
-        for (const cat of (cats || [])) {
-          (catsByOwner[cat.owner_id] = catsByOwner[cat.owner_id] || []).push(cat);
-          svcByOwner[cat.owner_id] = (svcByOwner[cat.owner_id] || "") + " " +
-            [cat.name_nl, cat.name_en, cat.name_es].filter(Boolean).join(" ");
-        }
-      }
-      const listed = servicesLoaded ? rows.filter(r => withServices.has(r.id)) : rows;
-      if (!cancelled) setSalons(listed.map(r => ({ ...r, svc: svcByOwner[r.id] || "", cats: (catsByOwner[r.id] || []).slice(0, 3) })));
-    })();
+    loadFinderSalons().then(
+      (list) => { if (!cancelled) setSalons(list); },
+      () => { if (!cancelled) setSalons([]); },
+    );
     return () => { cancelled = true; };
   }, []);
 
@@ -797,7 +744,7 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
         )}
 
         {/* Search pill */}
-        <div style={{ maxWidth: atelier ? 520 : 460, margin: "0 auto 24px", position: "relative" }}>
+        <div data-salon-search-wrap style={{ maxWidth: atelier ? 520 : 460, margin: "0 auto 24px", position: "relative" }}>
           <div style={{ position: "absolute", left: atelier ? 20 : 18, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", display: "flex" }}>
             <svg width={atelier ? 17 : 15} height={atelier ? 17 : 15} viewBox="0 0 24 24" fill="none" stroke={atelier ? accent : c.textMuted} strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
           </div>
@@ -836,11 +783,30 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
           .salon-row-arrow { position: absolute; top: calc(50% - 30px); z-index: 3; width: 42px; height: 42px; border-radius: 50%; border: 1px solid ${c.border}; background: ${c.bgCard}; color: ${c.text}; display: none; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 14px 26px -14px rgba(69,58,43,0.55); }
           .salon-row-arrow.prev { left: -14px; } .salon-row-arrow.next { right: -14px; }
           @media (min-width: 720px) and (hover: hover) { .salon-row-arrow.on { display: inline-flex; } }
-          @media (prefers-reduced-motion: reduce) { .salon-card, .salon-card:hover, .salon-card-float, .salon-card-float:hover { transition: none; transform: none; } }
+          /* Foto's vervagen in zodra ze binnen zijn (13-12-2026), geen plop. */
+          .salon-img-fade { opacity: 0; transition: opacity 0.6s ease; }
+          .salon-img-fade.ok { opacity: 1; }
+          @media (prefers-reduced-motion: reduce) { .salon-card, .salon-card:hover, .salon-card-float, .salon-card-float:hover { transition: none; transform: none; } .salon-img-fade { transition: none; } }
         `}</style>
-        {salons === null ? (
-          <div style={{ textAlign: "center", fontSize: 12, color: c.textMuted, padding: "16px 0" }}>…</div>
+        {salons === null ? (atelier ? (
+          <div style={{ position: "relative" }} aria-hidden="true">
+            <div className={`salon-strip salon-strip-float${oneRow ? " one-row" : ""}`} data-salon-skeleton>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="salon-card salon-card-float" style={{ border: `1px solid ${c.border}`, background: c.bgCard, height: 205, cursor: "default" }}>
+                  <div style={{ height: 66, background: `${accent}14` }} />
+                  <div style={{ padding: "0 14px 14px" }}>
+                    <div style={{ width: 40, height: 40, borderRadius: 13, marginTop: -17, position: "relative", background: `${accent}1f`, border: `2.5px solid ${c.bgCard}` }} />
+                    <div style={{ width: "62%", height: 14, borderRadius: 4, background: `${accent}1a`, marginTop: 12 }} />
+                    <div style={{ width: "40%", height: 8, borderRadius: 4, background: `${accent}14`, marginTop: 8 }} />
+                    <div style={{ width: 84, height: 22, borderRadius: smallRadius, background: `${accent}12`, marginTop: 18 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         ) : (
+          <div style={{ textAlign: "center", fontSize: 12, color: c.textMuted, padding: "16px 0" }}>…</div>
+        )) : (
           <div style={{ position: "relative" }}>
           {oneRow && (<>
             <button type="button" className={`salon-row-arrow prev${edges.left ? " on" : ""}`} data-salon-prev onClick={() => scrollStrip(-1)} aria-label={lang === "nl" ? "Vorige salons" : lang === "es" ? "Salones anteriores" : "Previous salons"}>
@@ -851,7 +817,7 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
             </button>
           </>)}
           <div ref={(el) => { stripRef.current = el; if (el && oneRow) requestAnimationFrame(measureStrip); }} onScroll={oneRow ? measureStrip : undefined}
-            className={`${atelier ? "salon-strip salon-strip-float" : "salon-strip"}${oneRow ? " one-row" : ""}`} data-salon-fold={SALON_FOLD}>
+            className={`${atelier ? "salon-strip salon-strip-float" : "salon-strip"}${oneRow ? " one-row" : ""}`} data-salon-fold={SALON_FOLD} data-salon-late={atelier && startedEmpty ? "" : undefined}>
             {shown.map(s => {
               const acc = s.accent_color || accent;
               // Zelfde leesbaarheid als op de boekingspagina (27-08): tekst in
@@ -868,12 +834,12 @@ function SalonFinder({ lang, t, c, goToSlug, navigate, hideHeader, accent = ACCE
                       volle omslagfoto's (tot ~390 KB) laden zo pas als de
                       zoeker in beeld komt, niet al bij de eerste verf. */}
                   <div style={{ height: 66, position: "relative", overflow: "hidden", background: s.cover_image_url ? c.bgCard : `linear-gradient(120deg, ${acc}55, ${acc}18 60%, transparent), linear-gradient(160deg, ${acc}22, transparent)` }}>
-                    {s.cover_image_url && <img src={s.cover_image_url} alt={lang === "nl" ? `Foto van ${s.business_name}` : lang === "es" ? `Foto de ${s.business_name}` : `${s.business_name} photo`} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block" }} />}
+                    {s.cover_image_url && <img className={atelier ? "salon-img-fade" : undefined} onLoad={atelier ? (e) => e.currentTarget.classList.add("ok") : undefined} src={s.cover_image_url} alt={lang === "nl" ? `Foto van ${s.business_name}` : lang === "es" ? `Foto de ${s.business_name}` : `${s.business_name} photo`} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block" }} />}
                   </div>
                   <div style={{ padding: "0 14px 14px", position: "relative" }}>
                     <div style={{ display: "flex", alignItems: "flex-end", marginTop: -17 }}>
                       {s.logo_url
-                        ? <img src={s.logo_url} alt={lang === "nl" ? `Logo van ${s.business_name}` : lang === "es" ? `Logo de ${s.business_name}` : `${s.business_name} logo`} loading="lazy" decoding="async" style={{ width: 40, height: 40, borderRadius: 13, objectFit: "cover", border: `2.5px solid ${c.bgCard}`, background: c.bgCard, flexShrink: 0 }} />
+                        ? <img className={atelier ? "salon-img-fade" : undefined} onLoad={atelier ? (e) => e.currentTarget.classList.add("ok") : undefined} src={s.logo_url} alt={lang === "nl" ? `Logo van ${s.business_name}` : lang === "es" ? `Logo de ${s.business_name}` : `${s.business_name} logo`} loading="lazy" decoding="async" style={{ width: 40, height: 40, borderRadius: 13, objectFit: "cover", border: `2.5px solid ${c.bgCard}`, background: c.bgCard, flexShrink: 0 }} />
                         : <div style={{ width: 40, height: 40, borderRadius: 13, background: `linear-gradient(135deg, ${acc}, ${acc}88)`, border: `2.5px solid ${c.bgCard}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 16, color: "#1a1713", flexShrink: 0 }}>{(s.business_name || "?").trim().slice(0, 1).toUpperCase()}</div>}
                     </div>
                     <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 21.5, marginTop: 8, color: c.text, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.business_name}</div>
