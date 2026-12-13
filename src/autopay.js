@@ -27,8 +27,12 @@ export const AUTOPAY_MONTHLY = { starter: 19, professional: 35 };
 // afschreef binnen een paar dagen af (past_due zonder abonnement).
 export const AUTOPAY_FIRST_CHARGE_GRACE_MS = 14 * 86400000;
 
-// Lopend betaald abonnement: 3 dagen speling (zie planIsActive).
-export const RENEWAL_GRACE_MS = 3 * 86400000;
+// Lopend betaald abonnement: 4 dagen speling (zie planIsActive). Was 3;
+// 13-12-2026 naar 4 (Faisal: "change it to 4 days so it covers the
+// weekends"): een SEPA-incasso die op vrijdag start, wordt pas maandag(avond)
+// door de bank bevestigd. TTB 11-12: incasso vr 04:57, plan_expires_at
+// vr 18:28, met 3 dagen dicht op ma 18:28 UTC terwijl de betaling nog liep.
+export const RENEWAL_GRACE_MS = 4 * 86400000;
 
 const AMS = "Europe/Amsterdam";
 // Eén formatter per tijdzone: een nieuwe Intl.DateTimeFormat per aanroep is
@@ -117,7 +121,7 @@ export function autopayPhase(p, now = new Date()) {
 // toekomst (een datum zonder tijd geldt tot het EINDE van die dag).
 //
 // Verlengingscoulance (sinds 2026-08-22): voor een LOPEND betaald abonnement
-// (subscription_status 'active' + Mollie-abonnement) geldt 3 dagen speling ná
+// (subscription_status 'active' + Mollie-abonnement) geldt 4 dagen speling ná
 // plan_expires_at. Mollie incasseert de verlenging op zijn eigen moment en pas
 // de webhook (recurring.paid) schuift plan_expires_at op; komt die webhook te
 // laat of even niet aan, dan stond een betalende salon tot nu toe op de minuut

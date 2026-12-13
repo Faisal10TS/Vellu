@@ -119,12 +119,12 @@ test("planIsActive: proef mét automatisch betalen = 14 dagen speling", () => {
   assert.equal(planIsActive({ ...base, plan_expires_at: fifteenDays }, NOW), false);
 });
 
-test("planIsActive: actief abonnement houdt 3 dagen speling", () => {
-  const twoDays = new Date(NOW.getTime() - 2 * 86400000).toISOString();
-  const fourDays = new Date(NOW.getTime() - 4 * 86400000).toISOString();
+test("planIsActive: actief abonnement houdt 4 dagen speling (dekt een weekend)", () => {
+  const threeAndHalf = new Date(NOW.getTime() - 3.5 * 86400000).toISOString();
+  const fiveDays = new Date(NOW.getTime() - 5 * 86400000).toISOString();
   const base = { plan: "professional", subscription_status: "active", mollie_subscription_id: "sub_1" };
-  assert.equal(planIsActive({ ...base, plan_expires_at: twoDays }, NOW), true);
-  assert.equal(planIsActive({ ...base, plan_expires_at: fourDays }, NOW), false);
+  assert.equal(planIsActive({ ...base, plan_expires_at: threeAndHalf }, NOW), true);
+  assert.equal(planIsActive({ ...base, plan_expires_at: fiveDays }, NOW), false);
 });
 
 test("planIsActive: past_due = geen speling", () => {
