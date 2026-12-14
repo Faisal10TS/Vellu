@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { sameCssValue } from "./appFonts.js";
 import { supabase } from "./supabase.js";
 import { salonJsonLd, jsonLdText } from "./salonSchema.js";
+import { igHandle } from "./instagram.js";
 import { chipRows, servicesForFilter } from "./categoryGroups.js";
 import { cropImgStyle, cropThumbSize, isCropped } from "./photoCrop.js";
 import {
@@ -1173,15 +1174,10 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     return `${s.duration} ${t.min}`;
   };
 
-  // Security: salon_instagram is owner-controlled text. Before interpolating it into an
-  // href, strip to the charset Instagram allows for handles (alphanumeric, ., _). This
-  // prevents the owner from injecting `javascript:` URLs or path traversal against their
-  // own customers.
-  const igHandle = (raw) => {
-    if (!raw || typeof raw !== "string") return "";
-    const stripped = raw.replace(/^@/, "").match(/^[a-zA-Z0-9._]{1,30}/);
-    return stripped ? stripped[0] : "";
-  };
+  // salon_instagram is tekst van de eigenaar: igHandle (src/instagram.js) geeft
+  // alleen een geldige gebruikersnaam terug (letters, cijfers, punt,
+  // underscore), anders "". Zo kan er niets anders in de href belanden, en
+  // linkt "Lashes by Andria" niet meer naar instagram.com/Lashes.
 
 
 
@@ -4290,12 +4286,12 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     const wa = String(initialSalon.whatsapp_number || "").trim();
     const tel = String(initialSalon.salon_phone || "").replace(/[^\d+]/g, "");
     const mail = String(initialSalon.salon_email || "").trim();
-    const ig = String(initialSalon.salon_instagram || "").trim();
+    const ig = igHandle(initialSalon.salon_instagram);
     const href = wa
       ? getWhatsAppUrl(wa, lang === "nl" ? `Hoi ${name}, ik wil graag een afspraak eerder dan ik online kan boeken. Is er nog plek?` : lang === "es" ? `Hola ${name}, quiero una cita antes de lo que puedo reservar online. ¿Tienen un hueco?` : `Hi ${name}, I'd like an appointment sooner than I can book online. Do you have a spot?`, initialSalon.country_code)
       : tel.replace(/\D/g, "").length >= 6 ? `tel:${tel}`
       : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? `mailto:${mail}`
-      : ig ? `https://instagram.com/${igHandle(ig)}` : null;
+      : ig ? `https://instagram.com/${ig}` : null;
     const external = !!href && /^https:/.test(href);
     return (
       <div data-soon-note style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, lineHeight: 1.5, color: c.textSub, margin: `${mt}px 0 20px` }}>
@@ -4855,7 +4851,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   </div>
                 </div>
                 {/* Contact details */}
-                {((initialSalon.salon_email) || initialSalon.salon_phone || initialSalon.whatsapp_number || initialSalon.salon_instagram || effectivePolicy) && (
+                {((initialSalon.salon_email) || initialSalon.salon_phone || initialSalon.whatsapp_number || String(initialSalon.salon_instagram || "").trim() || effectivePolicy) && (
                   <div className="profile-contact-card">
                     <h3 style={{ fontSize: 14, fontWeight: 600, color: c.text, margin: "0 0 6px" }}>{t.contactUs}</h3>
                     {(initialSalon.salon_email) && (
@@ -4865,12 +4861,18 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       </div>
                     )}
                     <PhoneContact salon={initialSalon} lang={lang} c={c} />
-                    {initialSalon.salon_instagram && (
+                    {String(initialSalon.salon_instagram || "").trim() && (
                       <div className="profile-contact-row">
                         <NavIcon name="camera" size={14} color={c.textSub} />
-                        <a href={`https://instagram.com/${igHandle(initialSalon.salon_instagram)}`} target="_blank" rel="noopener noreferrer" style={{ color: c.textSub, textDecoration: "none" }}>
-                          {initialSalon.salon_instagram.startsWith("@") ? initialSalon.salon_instagram : "@" + initialSalon.salon_instagram}
-                        </a>
+                        {igHandle(initialSalon.salon_instagram) ? (
+                          <a href={`https://instagram.com/${igHandle(initialSalon.salon_instagram)}`} target="_blank" rel="noopener noreferrer" style={{ color: c.textSub, textDecoration: "none" }}>
+                            @{igHandle(initialSalon.salon_instagram)}
+                          </a>
+                        ) : (
+                          // Geen gebruikersnaam (bijv. "Lashes by Andria"): als tekst tonen,
+                          // zodat een klant zelf kan zoeken, maar geen link naar een gok.
+                          <span style={{ color: c.textSub }}>{String(initialSalon.salon_instagram).trim()}</span>
+                        )}
                       </div>
                     )}
 
@@ -5074,7 +5076,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
               )}
 
               {/* Contact us */}
-              {((initialSalon.salon_email) || initialSalon.salon_phone || initialSalon.whatsapp_number || initialSalon.salon_instagram) && (
+              {((initialSalon.salon_email) || initialSalon.salon_phone || initialSalon.whatsapp_number || String(initialSalon.salon_instagram || "").trim()) && (
                 <div style={{ marginTop: 4 }}>
                   <div className="profile-sidebar-contact-toggle" role="button" tabIndex={0} onClick={() => scrollToProfileSection("contact")} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); scrollToProfileSection("contact"); } }}>
                     {t.contactUs} <FlowGlyph name="down" size={11} />
@@ -5087,12 +5089,18 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         <a href={`mailto:${initialSalon.salon_email}`} style={{ color: c.textSub, textDecoration: "none", fontSize: 11 }}>{initialSalon.salon_email}</a>
                       </div>
                     )}
-                    {initialSalon.salon_instagram && (
+                    {String(initialSalon.salon_instagram || "").trim() && (
                       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", color: c.textSub }}>
                         <NavIcon name="camera" size={13} color={c.textSub} />
-                        <a href={`https://instagram.com/${igHandle(initialSalon.salon_instagram)}`} target="_blank" rel="noopener noreferrer" style={{ color: c.textSub, textDecoration: "none" }}>
-                          {initialSalon.salon_instagram.startsWith("@") ? initialSalon.salon_instagram : "@" + initialSalon.salon_instagram}
-                        </a>
+                        {igHandle(initialSalon.salon_instagram) ? (
+                          <a href={`https://instagram.com/${igHandle(initialSalon.salon_instagram)}`} target="_blank" rel="noopener noreferrer" style={{ color: c.textSub, textDecoration: "none" }}>
+                            @{igHandle(initialSalon.salon_instagram)}
+                          </a>
+                        ) : (
+                          // Geen gebruikersnaam (bijv. "Lashes by Andria"): als tekst tonen,
+                          // zodat een klant zelf kan zoeken, maar geen link naar een gok.
+                          <span style={{ color: c.textSub }}>{String(initialSalon.salon_instagram).trim()}</span>
+                        )}
                       </div>
                     )}
                   </div>

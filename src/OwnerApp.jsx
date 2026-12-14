@@ -29,6 +29,7 @@ import {
   selRing,
 } from "./shared.jsx";
 import { useAppFonts } from "./appFonts.js";
+import { igHandle } from "./instagram.js";
 import Kasboek from "./Kasboek.jsx";
 import AfsprakenImport from "./AfsprakenImport.jsx";
 import { readTableBytes, findHeaderRow, ImportError } from "./afsprakenImport.js";
@@ -20890,6 +20891,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             {lang === "nl" ? "Zelfde als telefoon" : lang === "es" ? "Igual que el teléfono" : "Same as phone"}
                           </SetButton>
                         )}
+                        {/* 14-12-2026: "Lashes by Andria" (weergavenaam met spaties) gaf op
+                            de boekingspagina een link naar een vreemd account. Nu geen
+                            link meer (src/instagram.js); hier zegt de app waarom. */}
+                        {field.key === "salon_instagram" && (
+                          <IgHandleHint value={field.value} color={c.warning}
+                            text={T3("Dit is geen Instagram-gebruikersnaam, dus klanten komen niet op je profiel. Vul de naam achter instagram.com/ in, zonder spaties, bijv. @jouwsalon.",
+                              "This isn't an Instagram username, so clients can't reach your profile. Enter the name after instagram.com/, without spaces, e.g. @yoursalon.",
+                              "Esto no es un nombre de usuario de Instagram, así que tus clientes no llegan a tu perfil. Escribe el nombre que va después de instagram.com/, sin espacios, p. ej. @tusalon.")} />
+                        )}
                       </div>
                     ))}
                   </SetGrid>
@@ -28757,3 +28767,18 @@ function noShowPctsInPolicy(text) {
 
 export { OwnerApp, PlanSelection, OnboardingWizard, VariantAdder, ExtraAdder, StaffAdder, LocationAdder, RevenueReportBlock, autoFillTranslations, verouderdeVertalingenWissen, hertaalNaBewerken };
 export default OwnerApp;
+
+// Waarschuwing onder het Instagram-veld (14-12-2026, zie src/instagram.js).
+// Pas als het veld even stilstaat (zoals EmailTypoHint), anders flitst hij bij
+// elke toetsaanslag, al bij het eerste "@" uit de voorbeeldtekst.
+function IgHandleHint({ value, color, text }) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => { const id = setTimeout(() => setSettled(value), 800); return () => clearTimeout(id); }, [value]);
+  const v = String(value || "").trim();
+  if (settled !== value || !v || v === "@" || igHandle(v)) return null;
+  return (
+    <div role="status" data-ig-hint style={{ fontSize: 12, lineHeight: 1.45, color, margin: "6px 0 2px", overflowWrap: "anywhere" }}>
+      {text}
+    </div>
+  );
+}

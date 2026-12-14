@@ -9,7 +9,10 @@
 // Google): de bouwer krijgt de uren zoals de urenkaart ze toont, de prijzen
 // zoals de dienstenlijst ze toont, enzovoort.
 //
-// Geen JSX en geen imports: ook te gebruiken (en te testen) buiten React.
+// Geen JSX en geen React: ook te gebruiken (en te testen) buiten React. Enige
+// import: igHandle (gewone JS), zodat sameAs altijd dezelfde Instagram-naam
+// heeft als de link op de pagina.
+import { igHandle } from "./instagram.js";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -112,8 +115,8 @@ export function salonJsonLd({ salon, weekly, rating, priceRange }) {
       worstRating: 1,
     };
   }
-  const ig = clean(s.instagram).replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/\/.*$/, "");
-  if (/^[A-Za-z0-9._]{1,30}$/.test(ig)) out.sameAs = [`https://www.instagram.com/${ig}`];
+  const ig = igHandle(s.instagram);
+  if (ig) out.sameAs = [`https://www.instagram.com/${ig}`];
   return out;
 }
 
