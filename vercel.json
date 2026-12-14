@@ -62,7 +62,7 @@
       ]
     },
     {
-      "source": "/(icon-192\\.png|icon-512\\.png|favicon\\.svg|favicon-16\\.png|favicon-32\\.png|og-image\\.png|og-image-v2\\.png|og-image-v3\\.png|og-image-v4\\.png|og-image-v4-nl\\.png)",
+      "source": "/(icon-192\\.png|icon-512\\.png|favicon\\.svg|favicon-16\\.png|favicon-32\\.png|icon-192-v2\\.png|icon-512-v2\\.png|icon-maskable-512-v2\\.png|apple-touch-icon-v2\\.png|favicon-v2\\.svg|favicon-16-v2\\.png|favicon-32-v2\\.png|badge-96-v2\\.png|og-image\\.png|og-image-v2\\.png|og-image-v3\\.png|og-image-v4\\.png|og-image-v4-nl\\.png)",
       "headers": [
         {
           "key": "Cache-Control",

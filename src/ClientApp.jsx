@@ -1130,9 +1130,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
       theme_color: initialSalon.accent || "#0d0b0a",
       orientation: "portrait",
       icons: [
-        { src: `${o}/icon-192.png`, sizes: "192x192", type: "image/png" },
-        { src: `${o}/icon-512.png`, sizes: "512x512", type: "image/png" },
-        { src: `${o}/icon-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" },
+        { src: `${o}/icon-192-v2.png`, sizes: "192x192", type: "image/png" },
+        { src: `${o}/icon-512-v2.png`, sizes: "512x512", type: "image/png" },
+        { src: `${o}/icon-maskable-512-v2.png`, sizes: "512x512", type: "image/png", purpose: "maskable" },
       ],
     };
     const blob = new Blob([JSON.stringify(dynamicManifest)], { type: "application/json" });

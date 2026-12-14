@@ -158,7 +158,7 @@ export default function InstallAppPrompt({
         display: "flex", alignItems: "center", gap: 12,
       }}>
         <img
-          src="/icon-192.png" alt=""
+          src="/icon-192-v2.png" alt=""
           style={{ width: 40, height: 40, borderRadius: 9, flexShrink: 0, border: `1px solid ${c.border}` }}
           onError={e => { e.target.style.display = "none"; }}
         />
@@ -214,7 +214,7 @@ export default function InstallAppPrompt({
             <div style={{ width: 36, height: 4, borderRadius: 2, background: c.border, margin: "0 auto 20px" }} />
             <div style={{ textAlign: "center", marginBottom: 8 }}>
               <img
-                src="/icon-192.png" alt=""
+                src="/icon-192-v2.png" alt=""
                 style={{ width: 56, height: 56, borderRadius: 13, border: `1px solid ${c.border}`, marginBottom: 12 }}
                 onError={e => { e.target.style.display = "none"; }}
               />

@@ -26,8 +26,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Vellu';
   const options = {
     body: data.body || '',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: '/icon-192-v2.png',
+    badge: '/badge-96-v2.png',   // alleen de transparantie telt (Android-statusbalk)
     tag: data.tag || undefined,          // zelfde tag = melding vervangen i.p.v. stapelen
     renotify: !!data.tag,
     data: { url: data.url || '/owner' },
