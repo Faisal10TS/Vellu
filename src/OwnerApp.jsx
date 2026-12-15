@@ -20872,7 +20872,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {[
                       { icon: "phone", label: T3("Telefoon", "Phone", "Teléfono"), placeholder: "", value: salonData.salon_phone, key: "salon_phone" },
                       { icon: "whatsapp", label: "WhatsApp", placeholder: "", value: salonData.whatsapp_number, key: "whatsapp_number" },
-                      { icon: "camera", label: "Instagram", placeholder: T3("@jouwnaam", "@yourname", "@tunombre"), value: salonData.salon_instagram, key: "salon_instagram" },
+                      { icon: "instagram", label: "Instagram", placeholder: T3("@jouwnaam", "@yourname", "@tunombre"), value: salonData.salon_instagram, key: "salon_instagram" },
                       { icon: "mail", label: T3("E-mail", "Email", "Correo"), placeholder: "", value: salonData.salon_email, key: "salon_email" },
                     ].map(field => (
                       <div key={field.key} style={{ minWidth: 0 }}>
@@ -24710,7 +24710,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   het veld de Spaanse tekst en maakt Opslaan NL en EN daaruit;
                   in de NL/EN-interface is de Spaanse versie een vertaling die
                   Opslaan bijhoudt. ── */}
-              <SetSection id="voorwaarden" icon="clipboard" title={T3("Boekingsvoorwaarden", "Booking policy", "Política de reservas")}
+              <SetSection id="voorwaarden" icon="clipboardText" title={T3("Boekingsvoorwaarden", "Booking policy", "Política de reservas")}
                 sub={T3("Klanten gaan hiermee akkoord voordat ze boeken.", "Clients agree to this before they book.", "Tus clientes la aceptan antes de reservar.")} pad>
                 <AutoTranslateField
                   nlValue={salonData.booking_policy || ""}

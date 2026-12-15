@@ -3831,7 +3831,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     if (ig) {
       return (
         <a href={`https://instagram.com/${ig}`} target="_blank" rel="noopener noreferrer" className="btn-ghost" data-ks-contact="instagram" style={btn}>
-          Instagram
+          <NavIcon name="instagram" size={14} color="currentColor" /> Instagram
         </a>
       );
     }
@@ -4863,7 +4863,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     <PhoneContact salon={initialSalon} lang={lang} c={c} />
                     {String(initialSalon.salon_instagram || "").trim() && (
                       <div className="profile-contact-row">
-                        <NavIcon name="camera" size={14} color={c.textSub} />
+                        <NavIcon name="instagram" size={14} color={c.textSub} />
                         {igHandle(initialSalon.salon_instagram) ? (
                           <a href={`https://instagram.com/${igHandle(initialSalon.salon_instagram)}`} target="_blank" rel="noopener noreferrer" style={{ color: c.textSub, textDecoration: "none" }}>
                             @{igHandle(initialSalon.salon_instagram)}
@@ -4883,7 +4883,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     <div className="profile-contact-row" style={{ cursor: "pointer" }} role="button" tabIndex={0} aria-expanded={expandedPolicy}
                       onClick={() => setExpandedPolicy(!expandedPolicy)}
                       onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setExpandedPolicy(!expandedPolicy); } }}>
-                      <NavIcon name="clipboard" size={14} color={c.textSub} />
+                      <NavIcon name="clipboardText" size={14} color={c.textSub} />
                       <span style={{ flex: 1 }}>{t.bookingPolicy}</span>
                       <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke={c.textMuted} strokeWidth="2" strokeLinecap="round"
                         style={{ transition: "transform 0.2s", transform: expandedPolicy ? "rotate(180deg)" : "none" }}><path d="M5 8l5 5 5-5" /></svg>
@@ -5091,7 +5091,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     )}
                     {String(initialSalon.salon_instagram || "").trim() && (
                       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", color: c.textSub }}>
-                        <NavIcon name="camera" size={13} color={c.textSub} />
+                        <NavIcon name="instagram" size={13} color={c.textSub} />
                         {igHandle(initialSalon.salon_instagram) ? (
                           <a href={`https://instagram.com/${igHandle(initialSalon.salon_instagram)}`} target="_blank" rel="noopener noreferrer" style={{ color: c.textSub, textDecoration: "none" }}>
                             @{igHandle(initialSalon.salon_instagram)}
