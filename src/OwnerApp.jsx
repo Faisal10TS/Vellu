@@ -11912,6 +11912,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const isTeam = salonData.account_type === "team";
     const dow = new Date(`${date}T12:00:00`).getDay();
     const span = (wins) => wins.map(x => `${fmtTime(x.open)}–${fmtTime(x.close)}`).join(", ");
+    // De dag zoals de eigenaar hem kent ("do 17 dec") en minuten als "HH:MM",
+    // voor de roostermelding per medewerker hieronder.
+    const dayLabel = parseDate(date).toLocaleDateString(dateLocale(lang), { weekday: "short", day: "numeric", month: "short" });
+    const hm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
     // Werktijden en pauze per gekozen medewerker (09-12-2026).
     //
     // WAAROM: een team-salon is open zodra één medewerker werkt, maar dat
@@ -11938,18 +11942,26 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       for (const r of salonData.staff_exceptions || []) {
         if (r.date === date && r.block_time_start && r.block_time_end && (!r.staff_id || r.staff_id === id)) exc.push({ open: r.block_time_start, close: r.block_time_end });
       }
-      const outside = (wins) => {
+      // De melding zegt wat Vellu van haar weet: op welke dag ze van hoe laat
+      // tot hoe laat ingeroosterd staat, of dat een afwijkende dag is (dan
+      // staat het bij Instellingen → Afwijkende dagen), en wanneer haar deel
+      // van deze afspraak valt. "Dit valt buiten de werktijden van Esther
+      // (10:30–12:45)" las als een fout als ze die dag wél werkt maar haar
+      // rooster niet is bijgewerkt (TTNB 16-12: een extra dag van 10:30–12:45
+      // uit november, en om 15:00 nam ze een klant van Lady over).
+      const ownSpan = `${fmtTime(hm(Math.min(...mine.map(v => v.s))))}–${fmtTime(hm(Math.max(...mine.map(v => v.e))))}`;
+      const outside = (wins, special) => {
         staffHoursHit = true;
-        staffW.push(lang === "nl" ? `dit valt buiten de werktijden van ${m.name} (${span(wins)})`
-          : lang === "es" ? `queda fuera del horario de ${m.name} (${span(wins)})`
-          : `this falls outside ${m.name}'s working hours (${span(wins)})`);
+        staffW.push(lang === "nl" ? `${m.name} staat op ${dayLabel} ingeroosterd van ${span(wins)}${special ? " (afwijkende dag)" : ""} en deze afspraak is ${ownSpan}`
+          : lang === "es" ? `${m.name} tiene horario el ${dayLabel} de ${span(wins)}${special ? " (día especial)" : ""} y esta cita es de ${ownSpan}`
+          : `${m.name} is scheduled ${span(wins)} on ${dayLabel}${special ? " (special day)" : ""} and this appointment is ${ownSpan}`);
       };
       // Uitzonderingsdag voor haar: geen weekrooster en geen pauze. (Een
       // JSON-uitzondering zonder tijden telt mee voor het overslaan van de
       // pauze, zoals altijd, maar geeft geen venster om tegen te toetsen.)
       const hasExc = exc.length > 0 || (ovD?.type === "exception" && (!ovD.staff_id || ovD.staff_id === id));
       if (hasExc) {
-        if (isTeam && exc.length && !mine.every(v => exc.some(x => v.s >= toMinutes(x.open) && v.e <= toMinutes(x.close)))) outside(exc);
+        if (isTeam && exc.length && !mine.every(v => exc.some(x => v.s >= toMinutes(x.open) && v.e <= toMinutes(x.close)))) outside(exc, true);
         continue;
       }
       const wd = m.working_hours?.[dow];
@@ -11957,7 +11969,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         const day = wd || hoursForDate(date, { salonOnly: true });
         if (!day || day.closed) {
           staffHoursHit = true;
-          staffW.push(lang === "nl" ? `${m.name} werkt die dag niet` : lang === "es" ? `${m.name} no trabaja ese día` : `${m.name} doesn't work that day`);
+          staffW.push(lang === "nl" ? `${m.name} staat op ${dayLabel} niet ingeroosterd` : lang === "es" ? `${m.name} no tiene horario el ${dayLabel}` : `${m.name} isn't scheduled on ${dayLabel}`);
           continue;
         }
         const win = { open: day.open || h.open, close: day.close || h.close };
@@ -28379,7 +28391,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     });
                     if (warnings.length) {
                       const vraag = lang === "nl" ? "Toch boeken?" : lang === "es" ? "¿Reservar de todos modos?" : "Book anyway?";
-                      const ok = await showConfirm(`${warnings.join(" · ")} — ${vraag}`, {
+                      // De meldingen zijn zinsdelen in kleine letters; de eerste
+                      // begint de zin, dus met een hoofdletter.
+                      const msg = warnings.join(" · ");
+                      const ok = await showConfirm(`${msg.charAt(0).toUpperCase()}${msg.slice(1)} — ${vraag}`, {
                         tone: "primary",
                         confirmText: lang === "nl" ? "Toch boeken" : lang === "es" ? "Reservar igual" : "Book anyway",
                       });
