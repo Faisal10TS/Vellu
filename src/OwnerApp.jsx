@@ -11915,7 +11915,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // De dag zoals de eigenaar hem kent ("do 17 dec") en minuten als "HH:MM",
     // voor de roostermelding per medewerker hieronder.
     const dayLabel = parseDate(date).toLocaleDateString(dateLocale(lang), { weekday: "short", day: "numeric", month: "short" });
-    const hm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+    // Na middernacht weer vanaf 00:00 (een afspraak van 23:30 tot 01:00, niet "25:00").
+    const hm = (min) => { const x = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
     // Werktijden en pauze per gekozen medewerker (09-12-2026).
     //
     // WAAROM: een team-salon is open zodra één medewerker werkt, maar dat
@@ -11949,12 +11950,16 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // (10:30–12:45)" las als een fout als ze die dag wél werkt maar haar
       // rooster niet is bijgewerkt (TTNB 16-12: een extra dag van 10:30–12:45
       // uit november, en om 15:00 nam ze een klant van Lady over).
-      const ownSpan = `${fmtTime(hm(Math.min(...mine.map(v => v.s))))}–${fmtTime(hm(Math.max(...mine.map(v => v.e))))}`;
+      const ownS = Math.min(...mine.map(v => v.s)), ownE = Math.max(...mine.map(v => v.e));
+      const ownSpan = `${fmtTime(hm(ownS))}–${fmtTime(hm(ownE))}`;
+      // Deelt ze de afspraak met een collega (elke dienst een eigen teamlid),
+      // dan gaat de tijd over haar deel, niet over de hele afspraak.
+      const partial = ownS > start || ownE < end;
       const outside = (wins, special) => {
         staffHoursHit = true;
-        staffW.push(lang === "nl" ? `${m.name} staat op ${dayLabel} ingeroosterd van ${span(wins)}${special ? " (afwijkende dag)" : ""} en deze afspraak is ${ownSpan}`
-          : lang === "es" ? `${m.name} tiene horario el ${dayLabel} de ${span(wins)}${special ? " (día especial)" : ""} y esta cita es de ${ownSpan}`
-          : `${m.name} is scheduled ${span(wins)} on ${dayLabel}${special ? " (special day)" : ""} and this appointment is ${ownSpan}`);
+        staffW.push(lang === "nl" ? `${m.name} staat op ${dayLabel} ingeroosterd van ${span(wins)}${special ? " (afwijkende dag)" : ""} en ${partial ? `het deel van ${m.name}` : "deze afspraak"} is ${ownSpan}`
+          : lang === "es" ? `${m.name} tiene horario el ${dayLabel} de ${span(wins)}${special ? " (día especial)" : ""} y ${partial ? `la parte de ${m.name}` : "esta cita"} es de ${ownSpan}`
+          : `${m.name} is scheduled ${span(wins)} on ${dayLabel}${special ? " (special day)" : ""} and ${partial ? `${m.name}'s part of this appointment` : "this appointment"} is ${ownSpan}`);
       };
       // Uitzonderingsdag voor haar: geen weekrooster en geen pauze. (Een
       // JSON-uitzondering zonder tijden telt mee voor het overslaan van de
@@ -18525,7 +18530,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   </div>
                                   <div style={{ fontSize: 11, color: c.textMuted, maxWidth: 320, lineHeight: 1.4 }}>
                                     {lang === "nl"
-                                      ? "Volgens de ingestelde werkuren. Pas ze aan in Team of Salon-instellingen als dit klopt niet."
+                                      ? "Volgens de ingestelde werkuren. Pas ze aan in Team of Salon-instellingen als dit niet klopt."
                                       : lang === "es"
                                       ? "Según el horario de trabajo configurado. Cámbialo en Equipo o en los ajustes del salón si no es correcto."
                                       : "Based on the current working hours. Change them in Team or Salon settings if this is wrong."}
