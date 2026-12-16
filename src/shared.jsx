@@ -754,7 +754,8 @@ async function createCancellationToken(appointmentId, date, time, salon) {
 // so callers can safely fire this alongside sendEmails without duplicating
 // the gate logic here. Errors are logged and swallowed — a failed SMS never
 // blocks the flow, because the email path is already covering the essential
-// notification.
+// notification. + Afspraak (OwnerApp) waits at most 4 s for the answer, only
+// to say on the success screen whether the client got it (data.sent === true).
 async function sendSMS(type, booking) {
   try {
     const { data, error } = await supabase.functions.invoke("send-sms", {
@@ -769,6 +770,27 @@ async function sendSMS(type, booking) {
     console.error("SMS error:", e);
     return { success: false, error: e };
   }
+}
+
+// Regel onder "Afspraak toegevoegd!" (+ Afspraak in de eigenaar- en
+// medewerkers-app): wat de klant werkelijk kreeg. Er stond altijd "Bevestiging
+// verstuurd", ook zonder e-mailadres of met het vinkje "klant informeren" uit
+// (16-12-2026). `conf.status`: "sent" (to = adres en/of nummer dat hem kreeg),
+// "off" (uitgevinkt), "no_contact" (geen e-mailadres en geen sms verstuurd) of
+// "failed" (versturen mislukt).
+function confirmStatusLine(lang, conf) {
+  const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const st = conf?.status;
+  if (st === "sent") {
+    const to = (conf.to || []).filter(Boolean);
+    const lijst = to.length > 1 ? `${to.slice(0, -1).join(", ")} ${L("en", "and", "y")} ${to[to.length - 1]}` : to[0] || "";
+    return lijst ? L(`Bevestiging verstuurd naar ${lijst}.`, `Confirmation sent to ${lijst}.`, `Confirmación enviada a ${lijst}.`)
+      : L("Bevestiging verstuurd.", "Confirmation sent.", "Confirmación enviada.");
+  }
+  if (st === "off") return L("Er is geen bevestiging naar de klant gestuurd.", "No confirmation was sent to the client.", "No se envió ninguna confirmación al cliente.");
+  if (st === "no_contact") return L("Geen bevestiging verstuurd: deze klant heeft geen e-mailadres.", "No confirmation sent: this client has no email address.", "No se envió confirmación: este cliente no tiene correo electrónico.");
+  if (st === "failed") return L("De bevestiging kon niet worden verstuurd.", "The confirmation couldn't be sent.", "No se pudo enviar la confirmación.");
+  return "";
 }
 
 const ACCENT = "#c9a96e";
@@ -1738,7 +1760,7 @@ const _T_RAW = {
     saveChanges:"Wijzigingen opslaan", cancelEdit:"Annuleren",
     addAppointment:"+ Afspraak toevoegen", addAppointmentDesc:"Voeg handmatig een afspraak toe",
     selectServiceFor:"Kies een dienst", selectDateFor:"Kies datum en tijd", clientDetails:"Klantgegevens",
-    appointmentAdded:"Afspraak toegevoegd! Bevestiging verstuurd.",
+    appointmentAdded:"Afspraak toegevoegd!",
     // Exception days & vacation
     exceptionDays:"Uitzonderingsdagen", addException:"+ Uitzonderingsdag",
     exceptionDesc:"Eenmalig open op een dag die normaal dicht is",
@@ -2043,7 +2065,7 @@ const _T_RAW = {
     saveChanges:"Save changes", cancelEdit:"Cancel",
     addAppointment:"+ Add appointment", addAppointmentDesc:"Manually add an appointment",
     selectServiceFor:"Choose a service", selectDateFor:"Choose date and time", clientDetails:"Client details",
-    appointmentAdded:"Appointment added! Confirmation sent.",
+    appointmentAdded:"Appointment added!",
     // Exception days & vacation
     exceptionDays:"Exception days", addException:"+ Exception day",
     exceptionDesc:"One-time open on a day that is normally closed",
@@ -2348,7 +2370,7 @@ const _T_RAW = {
     saveChanges:"Guardar cambios", cancelEdit:"Cancelar",
     addAppointment:"+ Agregar cita", addAppointmentDesc:"Agregar una cita manualmente",
     selectServiceFor:"Elige un servicio", selectDateFor:"Elige fecha y hora", clientDetails:"Datos del cliente",
-    appointmentAdded:"¡Cita agregada! Confirmación enviada.",
+    appointmentAdded:"¡Cita agregada!",
     // Exception days & vacation
     exceptionDays:"Días de excepción", addException:"+ Día de excepción",
     exceptionDesc:"Abrir por única vez en un día que normalmente está cerrado",
@@ -4683,7 +4705,7 @@ export {
   useToast, ToastContainer,
   useConfirm, ConfirmModal,
   useFocusTrap, useSEO, useDashboardScrollbars,
-  compressImage, uploadErrorText, sendEmails, sendSMS, createCancellationToken, VAPID_PUBLIC_KEY,
+  compressImage, uploadErrorText, sendEmails, sendSMS, confirmStatusLine, createCancellationToken, VAPID_PUBLIC_KEY,
   AT, AT_COLORS, AT_RADIUS, AtelierSkin,
   rememberRef, storedRef, useReferralPromo, rewardLabel, promoEndLabel,
   REFERRAL_NEW_SALON_DAYS, referralNewSalonDays, referralReferrerDays, newSalonRewardLabel,

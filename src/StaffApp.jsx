@@ -4,7 +4,7 @@ import { supabase, supabaseUrl } from "./supabase.js";
 import {
   useTheme, useToast, ToastContainer, useConfirm, ConfirmModal,
   Skeleton, DashboardSkeleton,
-  compressImage, uploadErrorText, sendEmails, createCancellationToken, ACCENT,
+  compressImage, uploadErrorText, sendEmails, confirmStatusLine, createCancellationToken, ACCENT,
   getGoogleCalUrl, getWhatsAppUrl, getWhatsAppBookingMsg, getWhatsAppReminderMsg,
   getPaymentLinkWithAmount,
   fmt, parseDate, getDays,
@@ -310,6 +310,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   const [addApptForm, setAddApptForm] = useState(() => ({ service_id: "", variant_id: "", date: fmt(salonToday()), time: "", client_name: "", client_email: "", client_phone: "", client_birthday: "", notify_client: true, lang: salonLangOf(salonProfile) }));
   const [addApptLoading, setAddApptLoading] = useState(false);
   const [addApptDone, setAddApptDone] = useState(false);
+  // Wat de klant kreeg na + Afspraak (zie confirmStatusLine in shared.jsx).
+  const [addApptConf, setAddApptConf] = useState(null);
   const [newSvc, setNewSvc] = useState({ name_nl: "", name_en: "", price: "", duration: "60" });
   const [svcError, setSvcError] = useState("");
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -4386,10 +4388,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     setAppointments(a => [stripRow(apptRow), ...a]);
                     // Client confirmation — skipped when "notify client" is
                     // unticked (e.g. back-filling a phone booking).
+                    let conf = { status: "off" };
                     if (addApptForm.notify_client !== false) {
                       const cancelUrl = serverToken ? null
                         : await createCancellationToken(appt.id, addApptForm.date, addApptForm.time, salonProfile);
-                      await sendEmails("booking_confirmation", {
+                      const mailRes = await sendEmails("booking_confirmation", {
                         appointment_id: appt.id,
                         client_name: addApptForm.client_name, client_email: email,
                         service_name: svcLabel, date: addApptForm.date, time: addApptForm.time,
@@ -4399,6 +4402,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                         // Zelfde termijn als cancel-appointment handhaaft.
                         cancel_deadline_hours: salonProfile.cancel_deadline_hours ?? 0
                       });
+                      // Het e-mailadres is hier verplicht (zie de knop), dus geen "no_contact".
+                      conf = mailRes?.success ? { status: "sent", to: [email] } : { status: "failed" };
                     }
                     // Notify owner about new booking. Geen owner_email meer: het
                     // adres van de eigenaar vult send-emails zelf in (en
@@ -4412,6 +4417,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                       salon_accent: salonProfile.accent_color || "", salon_logo: salonProfile.logo_url || "", lang, currency: cur,
                       owner_lang: salonLangOf(salonProfile)
                     });
+                    setAddApptConf(conf);
                     setAddApptDone(true);
                     setAddApptLoading(false);
                   }}>
@@ -4422,6 +4428,9 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                 <div style={{ textAlign: "center", padding: "20px 0" }}>
                   <div style={{ marginBottom: 16 }}><NavIcon name="check" size={48} color={c.success} /></div>
                   <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{t.appointmentAdded}</div>
+                  {confirmStatusLine(lang, addApptConf) && (
+                    <div style={{ fontSize: 13, lineHeight: 1.5, color: addApptConf?.status === "failed" ? c.danger : c.textMuted, overflowWrap: "anywhere" }}>{confirmStatusLine(lang, addApptConf)}</div>
+                  )}
                   <button className="btn-primary" style={{ marginTop: 16 }} onClick={() => setShowAddAppt(false)}>{t.close}</button>
                 </div>
               )}

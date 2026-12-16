@@ -12,7 +12,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   useTheme, useSEO, useToast, ToastContainer, useConfirm, ConfirmModal, useFocusTrap,
   Skeleton, DashboardSkeleton,
-  compressImage, uploadErrorText, sendEmails, sendSMS, createCancellationToken, ACCENT,
+  compressImage, uploadErrorText, sendEmails, sendSMS, confirmStatusLine, createCancellationToken, ACCENT,
   getGoogleCalUrl, getWhatsAppUrl, getWhatsAppBookingMsg, getWhatsAppReminderMsg, getWhatsAppPaymentMsg,
   getPaymentLinkWithAmount,
   getToday, fmt, parseDate, getDays,
@@ -8705,6 +8705,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [addApptForm, setAddApptForm] = useState({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], variant_qty: 1, extra_qtys: {}, staff_id: "" }], date: fmt(getToday()), time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true });
   const [addApptLoading, setAddApptLoading] = useState(false);
   const [addApptDone, setAddApptDone] = useState(false);
+  // Wat de klant kreeg na + Afspraak, voor de regel onder "Afspraak toegevoegd!"
+  // (zie confirmStatusLine).
+  const [addApptConf, setAddApptConf] = useState(null);
   const [clientList, setClientList] = useState([]);
   // Welke rij in de kiezer aangevinkt staat. Niet op e-mail vergelijken: een
   // klant zonder e-mailadres zou dan samen met alle andere e-mailloze klanten
@@ -28526,6 +28529,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     // booking). The cancellation token only feeds the email's
                     // cancel button, so it's skipped along with it; the owner can
                     // always cancel from the dashboard.
+                    let conf = { status: "off" };
                     if (addApptForm.notify_client !== false) {
                       // Levert altijd een token, ook voor een afspraak van
                       // morgen; alleen bij een mislukte insert is het null en
@@ -28555,8 +28559,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       // hem naar een leeg adres te sturen (dat faalt en levert
                       // de eigenaar een foutmelding op bij een afspraak die
                       // gewoon goed staat). De SMS gaat wel gewoon door.
-                      if (email) await sendEmails("booking_confirmation", bookingConfirmPayload);
-                      if (addApptForm.client_phone) sendSMS("booking_confirmation", bookingConfirmPayload).catch(() => { /* logged in helper */ });
+                      // De sms loopt tegelijk met de mail; we wachten alleen om te
+                      // weten of hij echt verstuurd is (send-sms geeft sent:false
+                      // zolang er geen sms-dienst is gekozen, reden dry_run). Hooguit
+                      // 4 seconden: een trage sms houdt het scherm niet vast en telt
+                      // dan als niet verstuurd (de sms zelf loopt gewoon door).
+                      const smsP = addApptForm.client_phone
+                        ? sendSMS("booking_confirmation", bookingConfirmPayload).catch(() => null)
+                        : Promise.resolve(null);
+                      const mailRes = email ? await sendEmails("booking_confirmation", bookingConfirmPayload) : null;
+                      const smsRes = await Promise.race([smsP, new Promise(r => setTimeout(() => r(null), 4000))]);
+                      const to = [];
+                      if (mailRes?.success) to.push(email);
+                      if (smsRes?.success && smsRes.data?.sent === true) to.push(addApptForm.client_phone.trim());
+                      conf = to.length ? { status: "sent", to } : email ? { status: "failed" } : { status: "no_contact" };
                     }
                     // Notify every assigned staff — combined bookings can have
                     // more than one, dedupe on email so nobody gets it twice.
@@ -28574,6 +28590,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         owner_lang: salonLangOf(salonData)
                       });
                     }
+                    setAddApptConf(conf);
                     setAddApptDone(true);
                     setAddApptLoading(false);
                   }}>
@@ -28584,6 +28601,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <div style={{ textAlign: "center", padding: "20px 0" }}>
                   <div style={{ marginBottom: 16 }}><NavIcon name="check" size={48} color={c.success} /></div>
                   <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 8 }}>{t.appointmentAdded}</div>
+                  {confirmStatusLine(lang, addApptConf) && (
+                    <div style={{ fontSize: 13, lineHeight: 1.5, color: addApptConf?.status === "failed" ? c.danger : c.textMuted, overflowWrap: "anywhere" }}>{confirmStatusLine(lang, addApptConf)}</div>
+                  )}
                   <button className="btn-primary" style={{ marginTop: 16 }} onClick={() => setShowAddAppt(false)}>{t.close}</button>
                 </div>
               )}
