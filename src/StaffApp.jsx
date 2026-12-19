@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { supabase, supabaseUrl } from "./supabase.js";
+import { supabase, supabaseUrl, catalogWriteBusy, sessionUserId } from "./supabase.js";
+import { staleEditors, editClosedMessage, STAFF_EDIT_FIELDS, tieByPrevious } from "./catalogSync.js";
 import {
   useTheme, useToast, ToastContainer, useConfirm, ConfirmModal,
   Skeleton, DashboardSkeleton,
@@ -40,6 +41,51 @@ function readStaffViewMemory() {
     const m = JSON.parse(sessionStorage.getItem(STAFF_VIEW_MEMORY) || "null");
     return m && typeof m === "object" ? m : {};
   } catch { return {}; }
+}
+
+// Diensten zoals de medewerkers-app ze in het geheugen houdt. De hoofdlading en
+// de prijslijst-inhaalslag (zie "Prijslijst bijwerken bij terugkeer")
+// gebruiken allebei deze ene vorm, zodat ze niet uit elkaar groeien.
+const STAFF_SERVICES_SELECT = "*, service_variants(*), service_extras(*, staff_extra_exclusions(staff_id)), service_photos(*)";
+function shapeStaffServices(svcs, prev, ownPrev) {
+  // Vaste volgorde, dezelfde als bij de eigenaar (sleepvolgorde, dan
+  // aanmaakdatum). De vraag heeft geen ORDER BY: zonder deze sortering kon een
+  // dienst na een wijziging bij het bijwerken van plek verspringen. prev: de
+  // vorige volledige lijst (shareCat), ownPrev: haar eigen lijst in beeld. Bij
+  // gelijke stand houden diensten hun plek uit prev; foto's, opties en extra's
+  // die uit haar eigen lijst (daar komen haar eigen nieuwe foto's in).
+  const tie = tieByPrevious(prev);
+  const prevById = new Map([...(prev || []), ...(ownPrev || [])].map(s => [s.id, s]));
+  return (svcs || []).slice().sort((a, b) => {
+    const pa = a.position ?? 9999;
+    const pb = b.position ?? 9999;
+    if (pa !== pb) return pa - pb;
+    const ca = a.created_at || "", cb = b.created_at || "";
+    if (ca !== cb) return ca < cb ? -1 : 1;
+    return tie(a, b);
+  }).map(({ service_variants, service_extras, service_photos, ...s }) => {
+    // De ruwe ingebedde lijsten gaan eruit (niemand leest ze; in
+    // databasevolgorde zouden ze bij elke verversing als wijziging tellen).
+    const was = prevById.get(s.id);
+    const tieVar = tieByPrevious(was?.variants);
+    const tieExtra = tieByPrevious(was?.extras);
+    return {
+      ...s, name_nl: s.name_nl || s.name || "", name_en: s.name_en || "",
+      variants: (service_variants || []).slice().sort((a, b) => ((a.position || 0) - (b.position || 0)) || tieVar(a, b)),
+      extras: (service_extras || []).slice().sort((a, b) => ((a.position || 0) - (b.position || 0)) || tieExtra(a, b)).map(({ staff_extra_exclusions, ...e }) => ({ ...e, excluded_staff_ids: (staff_extra_exclusions || []).map(x => x.staff_id).sort() })),
+      photos: (service_photos || []).slice().sort(tieByPrevious(was?.photos)).map(p => ({ id: p.id, url: p.storage_path }))
+    };
+  });
+}
+// Teamprijzen per medewerker, in de vorm die staffShareOf/partPricesOf lezen.
+function staffOverridesOf(rows) {
+  const perStaff = {};
+  // Vaste volgorde: de database levert deze rijen zonder ORDER BY, en een
+  // andere volgorde mag bij het bijwerken niet als wijziging tellen.
+  const keyOf = o => `${o.staff_id}|${o.service_id}|${o.variant_id || ""}`;
+  const sorted = (rows || []).slice().sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+  for (const o of sorted) (perStaff[o.staff_id] = perStaff[o.staff_id] || []).push({ service_id: o.service_id, variant_id: o.variant_id, price: o.price });
+  return Object.entries(perStaff).map(([id, price_overrides]) => ({ id, price_overrides }));
 }
 
 function StaffApp({ staffUser, lang, setLang, onLogout }) {
@@ -424,7 +470,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           // 1000 rijen en een drukke salon met teamzicht zit daar snel boven.
           fetchAllRows(() => supabase.rpc("staff_list_appointments", { p_from: windowStartFor(salonProfile) }))
             .then(r => ({ data: (r.data || []).sort((a, b) => String(b.date).localeCompare(String(a.date))), error: r.error })),
-          supabase.from("services").select("*, service_variants(*), service_extras(*, staff_extra_exclusions(staff_id)), service_photos(*)").eq("owner_id", salonProfile.id),
+          supabase.from("services").select(STAFF_SERVICES_SELECT).eq("owner_id", salonProfile.id),
           fetchAllRows(() => supabase.from("manual_clients").select("email, notes").eq("owner_id", salonProfile.id).not("notes", "is", null).order("id")),
           supabase.from("staff_day_overrides").select("*").eq("staff_id", staffMember.id).order("date"),
           // Team roster for the filter chips — only needed when the feature is on.
@@ -473,12 +519,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
         setClientNotes(notesMap);
         // Geen koppelingen = alle diensten (zelfde regel als de boekingspagina).
         const mySvcIds = (myLinks || []).map(r => r.service_id);
-        const mapped = (svcs || []).map(s => ({
-          ...s, name_nl: s.name_nl || s.name || "", name_en: s.name_en || "",
-          variants: (s.service_variants || []).sort((a,b) => (a.position||0) - (b.position||0)),
-          extras: (s.service_extras || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map(e => ({ ...e, excluded_staff_ids: (e.staff_extra_exclusions || []).map(x => x.staff_id) })),
-          photos: (s.service_photos || []).map(p => ({ id: p.id, url: p.storage_path }))
-        }));
+        const mapped = shapeStaffServices(svcs);
         setServices(mapped.filter(s => mySvcIds.length === 0 || mySvcIds.includes(s.id)));
         setSvcCategories(svcCats || []);
         setMyReviews(Array.isArray(myRevRows) ? myRevRows : []);
@@ -491,9 +532,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           if (ids.length) {
             const { data: ov } = await supabase.from("staff_service_prices").select("staff_id, service_id, variant_id, price").in("service_id", ids);
             if (cancelled) return;
-            const perStaff = {};
-            for (const o of ov || []) (perStaff[o.staff_id] = perStaff[o.staff_id] || []).push({ service_id: o.service_id, variant_id: o.variant_id, price: o.price });
-            setShareCat({ services: mapped, staff: Object.entries(perStaff).map(([id, price_overrides]) => ({ id, price_overrides })) });
+            setShareCat({ services: mapped, staff: staffOverridesOf(ov) });
           }
         } catch (e) { console.error("Teamprijzen laden mislukt:", e); }
       } catch (e) {
@@ -585,6 +624,11 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     let alive = true;
     let busy = false;
     let lastSync = Date.now(); // eerste SUBSCRIBED volgt vlak op het laden
+    // Wie er bij het openen ingelogd was; logt in een ander tabblad iemand
+    // anders in, dan niet met diens sessie deze agenda vullen.
+    let firstApptUid = null;
+    sessionUserId().then(u => { if (!firstApptUid) firstApptUid = u; });
+    let missedNoSession = false; // overgeslagen zonder sessie: inhalen zodra die terug is
     const isMine = (a) => {
       if (a.staff_id === staffMember.id) return true;
       if (Object.values(a.staff_assignments || {}).includes(staffMember.id)) return true;
@@ -595,6 +639,12 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
       if (!alive || busy || document.visibilityState !== "visible") return;
       if (Date.now() - lastSync < 10000) return;
       busy = true;
+      // Zonder sessie (verversen mislukt na het wakker worden) geen vraag met
+      // de publieke sleutel: die gaf een lege lijst en dan liep de agenda leeg.
+      const uid = await sessionUserId();
+      if (!alive || !uid) { missedNoSession = true; busy = false; return; }
+      if (!firstApptUid) firstApptUid = uid;
+      if (uid !== firstApptUid) { busy = false; return; }
       // Zelfde RPC en venster als de hoofdlading — die stript serverzijde de
       // velden die deze medewerker niet mag zien. Ook gepagineerd.
       const { data, error } = await fetchAllRows(() => supabase.rpc("staff_list_appointments", {
@@ -611,13 +661,179 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     const onVisible = () => { if (document.visibilityState === "visible") resync(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", resync);
+    // Sessie weer terug na een mislukte verversing (tablet die nooit de focus
+    // verliest; met geld/contact in beeld is het kanaal de enige andere
+    // aanleiding): inhalen wat zonder sessie is overgeslagen. Alleen dan:
+    // auth-js meldt SIGNED_IN ook bij elke terugkeer naar het tabblad.
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if ((event !== "TOKEN_REFRESHED" && event !== "SIGNED_IN") || !missedNoSession) return;
+      missedNoSession = false;
+      setTimeout(() => resync(), 0);
+    });
     return () => {
       alive = false;
       resyncApptsRef.current = null;
+      authSub?.subscription?.unsubscribe();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", resync);
     };
   }, [staffMember.id, staffMember.user_id, salonProfile.id, salonProfile.country_code, seeAll]);
+
+  // ── Prijslijst bijwerken bij terugkeer (18-12-2026) ──────────
+  // Zelfde gat als in OwnerApp (daar uitgebreid toegelicht): de diensten, de
+  // categorieën en de teamprijzen worden bij het openen één keer geladen. Stond
+  // deze app open terwijl de eigenaar (of wij, in de database) de prijzen
+  // aanpaste, dan rekende "+ Afspraak" met de oude prijs en schreef het
+  // bewaren van een dienst hier de oude prijs terug. Opnieuw ophalen bij
+  // terugkeer naar het scherm (hooguit eens per 30 s), elke 10 minuten zolang
+  // het scherm in beeld is, en bij het openen van "+ Afspraak". Per onderdeel
+  // alleen overnemen als het echt anders is én hier intussen niet lokaal is
+  // gewijzigd (nog dezelfde array als toen de vraag vertrok); niet zolang een
+  // eigen schrijfactie op deze tabellen loopt of net klaar is, en niet zolang
+  // een bewerkvenster van een dienst, optie of extra open én in beeld is (een
+  // venster dat open bleef staan terwijl ze naar de agenda ging, hield de
+  // inhaalslag anders voorgoed tegen; "+ Afspraak" opent nooit vanuit
+  // Instellingen). Bleef zo'n venster buiten beeld open en veranderde precies
+  // die rij, dan gaat het dicht met een melding (catalogSync.js).
+  // Overgeslagen of mislukt = de volgende aanleiding probeert het opnieuw.
+  const catalogNowRef = useRef(null);
+  catalogNowRef.current = { services, svcCategories, shareCat };
+  const catalogEditOpenRef = useRef(false);
+  // Optie- en extra-vensters staan in het uitgeklapte dienstblok: alleen als
+  // dat blok open is staan ze in beeld. Een venster dat zo buiten beeld is
+  // blijft open met wat er getypt is, maar houdt de inhaalslag niet op;
+  // veranderde juist die rij, dan gaat het dicht.
+  const expandedStaffRow = expandedStaffSvc ? services.find(sv => sv.id === expandedStaffSvc) : null;
+  const subEditorOnScreen = !!expandedStaffRow && (
+    (!!editingVar && (expandedStaffRow.variants || []).some(v => v.id === editingVar)) ||
+    (!!editingExtra && (expandedStaffRow.extras || []).some(e => e.id === editingExtra)));
+  catalogEditOpenRef.current = view === "instellingen" && staffSettingsTab === "diensten" && !!(editingSvc || subEditorOnScreen);
+  const catalogUiRef = useRef(null);
+  catalogUiRef.current = { toast, lang, editing: { service: editingSvc, variant: editingVar, extra: editingExtra } };
+  const resyncCatalogRef = useRef(null);
+  useEffect(() => {
+    if (!staffMember.id || !salonProfile.id) return;
+    let alive = true;
+    let busy = false;
+    let lastSync = Date.now(); // de lijst is net geladen
+    let firstUid = null; // wie er bij het openen ingelogd was
+    sessionUserId().then(u => { if (!firstUid) firstUid = u; });
+    let missedNoSession = false; // overgeslagen zonder sessie: inhalen zodra die terug is
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    // Een vraag die nooit antwoordt mag de inhaalslag niet voorgoed op "bezig"
+    // laten staan (supabase-js heeft zelf geen time-out). AbortSignal.timeout
+    // ontbreekt op oudere iPhones (iOS < 16), dan zelf afbreken.
+    const timed = (q) => {
+      if (typeof AbortController === "undefined") return q;
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 20000);
+      return q.abortSignal(ac.signal);
+    };
+    const holdOff = () => catalogWriteBusy() || catalogEditOpenRef.current;
+    const resync = async (minGap = 30000) => {
+      if (!alive || busy || document.visibilityState !== "visible") return;
+      if (Date.now() - lastSync < minGap || holdOff()) return;
+      busy = true;
+      try {
+        // Zonder sessie zou de vraag met de publieke sleutel gaan en een
+        // andere (kleinere) lijst teruggeven; een andere gebruiker (ander
+        // tabblad) hoort niet bij dit teamlid.
+        const uid = await sessionUserId();
+        if (!alive || !uid) { missedNoSession = true; return; }
+        if (!firstUid) firstUid = uid;
+        if (uid !== firstUid) return;
+        const snap = catalogNowRef.current || {};
+        const [svcRes, linkRes, catRes] = await Promise.all([
+          timed(supabase.from("services").select(STAFF_SERVICES_SELECT).eq("owner_id", salonProfile.id)),
+          timed(supabase.from("staff_services").select("service_id").eq("staff_id", staffMember.id)),
+          timed(supabase.from("service_categories").select("id, name_nl, name_en, name_es").eq("owner_id", salonProfile.id)),
+        ]);
+        const ids = !svcRes.error && Array.isArray(svcRes.data) ? svcRes.data.map(s => s.id) : [];
+        const ovRes = ids.length
+          ? await timed(supabase.from("staff_service_prices").select("staff_id, service_id, variant_id, price").in("service_id", ids))
+          : { data: [], error: null };
+        if (!alive || holdOff()) return;
+        const mapped = !svcRes.error && Array.isArray(svcRes.data) ? shapeStaffServices(svcRes.data, snap.shareCat?.services?.length ? snap.shareCat.services : snap.services, snap.services) : null;
+        // Geen koppelingen = alle diensten (zelfde regel als de hoofdlading). Een
+        // MISLUKTE vraag is iets anders dan "geen koppelingen": dan dezelfde
+        // diensten als nu houden, wel met de nieuwe prijzen.
+        const mySvcIds = !linkRes.error && Array.isArray(linkRes.data)
+          ? linkRes.data.map(r => r.service_id)
+          : null;
+        const nowIds = new Set((snap.services || []).map(s => s.id));
+        const mine = mapped
+          ? mapped.filter(s => (mySvcIds ? (mySvcIds.length === 0 || mySvcIds.includes(s.id)) : nowIds.has(s.id)))
+          : null;
+        const cats = !catRes.error && Array.isArray(catRes.data) ? catRes.data : null;
+        const share = mapped
+          ? { services: mapped, staff: !ovRes.error && Array.isArray(ovRes.data) ? staffOverridesOf(ovRes.data) : (snap.shareCat?.staff || []) }
+          : null;
+        // Is de eigen lijst intussen lokaal gewijzigd (bewaarde dienst), dan
+        // ook de teamprijzen-kopie niet overnemen: die kan van vóór die
+        // wijziging zijn. De volgende beurt haalt hem bij.
+        const svcLocalEdit = (catalogNowRef.current || {}).services !== snap.services;
+        // supabase-js gooit niet bij netwerkfouten of een time-out maar geeft
+        // { error }. Alleen een volledig geslaagde én overgenomen beurt telt
+        // voor de 30 s-grens: mislukte de dienstenvraag, of ging een eigen
+        // wijziging voor, dan moet de volgende terugkeer (of "+ Afspraak") het
+        // meteen opnieuw proberen.
+        if (mapped && cats && !linkRes.error && !ovRes.error && !svcLocalEdit) lastSync = Date.now();
+        const svcApply = !!mine && !same(mine, snap.services || []) && !svcLocalEdit;
+        // Bewerkvenster buiten beeld waarvan precies die rij elders veranderde
+        // of verdween: dicht, met een melding (zie catalogSync.js).
+        if (svcApply) {
+          const ui = catalogUiRef.current || {};
+          const hits = staleEditors(snap.services, mine, ui.editing, STAFF_EDIT_FIELDS);
+          if (hits.length) {
+            if (hits.some(h => h.kind === "service")) setEditingSvc(null);
+            if (hits.some(h => h.kind === "variant")) setEditingVar(null);
+            if (hits.some(h => h.kind === "extra")) setEditingExtra(null);
+            ui.toast?.show(editClosedMessage(hits[0], ui.lang, { ownList: true }), "info");
+          }
+        }
+        if (svcApply) setServices(prev => (prev === snap.services ? mine : prev));
+        // Categorieën worden alleen op id opgezocht: een andere volgorde uit de
+        // database is geen wijziging.
+        const byId = list => (list || []).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        if (cats && !same(byId(cats), byId(snap.svcCategories))) setSvcCategories(prev => (prev === snap.svcCategories ? cats : prev));
+        if (share && !svcLocalEdit && !same(share, snap.shareCat || {})) setShareCat(prev => (prev === snap.shareCat ? share : prev));
+      } catch {
+        // Onverwachte fout: de volgende aanleiding probeert het opnieuw.
+      } finally {
+        busy = false;
+      }
+    };
+    resyncCatalogRef.current = resync;
+    const onVisible = () => { if (document.visibilityState === "visible") resync(); };
+    const onFocus = () => resync();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    const every = setInterval(() => resync(), 10 * 60 * 1000);
+    // Sessie weer terug na een mislukte verversing: de prijslijst inhalen die
+    // zonder sessie is overgeslagen (de afspraken hebben een eigen luisteraar).
+    // Die beurt kan van "+ Afspraak" zijn (10 s-grens): eenmalig zonder wachttijd.
+    // Alleen als er zonder sessie is overgeslagen: auth-js meldt SIGNED_IN ook
+    // bij elke terugkeer naar het tabblad, en TOKEN_REFRESHED bij elke verlenging.
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if ((event !== "TOKEN_REFRESHED" && event !== "SIGNED_IN") || !missedNoSession) return;
+      missedNoSession = false;
+      setTimeout(() => resync(0), 0);
+    });
+    return () => {
+      alive = false;
+      resyncCatalogRef.current = null;
+      clearInterval(every);
+      authSub?.subscription?.unsubscribe();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [staffMember.id, salonProfile.id]);
+
+  // "+ Afspraak" open: eerst de prijslijst bijwerken (al na 10 s), precies
+  // waar de prijs telt.
+  useEffect(() => {
+    if (showAddAppt) resyncCatalogRef.current?.(10000);
+  }, [showAddAppt]);
 
   // Does appointment `a` involve staff member `id` (primary, assignment map or
   // any breakdown part)? Same rule the owner agenda/dashboard use.
@@ -4340,6 +4556,18 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                     setAddApptLoading(true);
                     const svc = services.find(s => s.id === addApptForm.service_id);
                     const variant = svc?.variants?.find(v => v.id === addApptForm.variant_id);
+                    // De prijslijst ververst ook terwijl dit venster open is. Is
+                    // de gekozen dienst of optie intussen verwijderd, dan niet
+                    // boeken met een prijs van 0 of zonder optie: opnieuw laten kiezen.
+                    if (!svc || (addApptForm.variant_id && !variant)) {
+                      toast.show(lang === "nl" ? "De gekozen dienst of optie staat niet meer in je lijst. Kies opnieuw." : lang === "es" ? "El servicio u opción elegido ya no está en tu lista. Vuelve a elegir." : "The chosen service or option is no longer in your list. Please choose again.", "error");
+                      // De verdwenen keuze uit het formulier halen, zodat het
+                      // scherm toont wat opnieuw gekozen moet worden (geen dienst
+                      // = knop uit tot er een gekozen is).
+                      setAddApptForm(f => (svc ? { ...f, variant_id: "" } : { ...f, service_id: "", variant_id: "" }));
+                      setAddApptLoading(false);
+                      return;
+                    }
                     const svcLabel = svc ? svcNameOf(svc) + (variant ? " — " + variant.name_nl : "") + ` (${myStaff.name})` : "";
                     // Haar teamprijs als de eigenaar die heeft ingesteld (S1-14).
                     const price = svc ? myPriceOf(svc, variant) : 0;

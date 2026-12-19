@@ -12,7 +12,56 @@ const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_KEY || 'sb_publishable_9a56u0
 // iCal calendar-feed subscription link shown in owner settings).
 export const supabaseUrl = SUPABASE_URL
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY)
+// ─── Schrijfacties op de prijslijst bijhouden (18-12-2026) ───
+// OwnerApp en StaffApp halen de prijslijst (diensten, opties, extra's,
+// categorieën, teamprijzen) opnieuw op als je terugkeert naar het scherm. Een
+// eigen wijziging die op dat moment nog onderweg is (sleepvolgorde, net
+// toegevoegde dienst) mag daar niet door overschreven of verdubbeld worden:
+// het antwoord van de inhaalslag kan van vóór die schrijfactie zijn. Daarom
+// houdt deze fetch de lopende schrijfacties op die tabellen bij; zolang er
+// één loopt, of er net één klaar is, slaat de inhaalslag een beurt over. Een
+// schrijfactie die na een minuut nog niet terug is telt niet meer mee: een
+// verbinding die blijft hangen mag het bijwerken niet de hele dag tegenhouden.
+const CATALOG_WRITE_RE = /\/rest\/v1\/(services|service_variants|service_extras|service_photos|service_categories|service_category_groups|staff_services|staff_service_prices|staff_extra_exclusions)(\?|$)/
+const CATALOG_WRITE_STALE_MS = 60000
+const catalogWritesOpen = new Map() // volgnummer -> starttijd
+let catalogWriteSeq = 0
+let catalogWriteEndedAt = 0
+export function catalogWriteBusy(graceMs = 2000) {
+  const now = Date.now()
+  for (const startedAt of catalogWritesOpen.values()) {
+    if (now - startedAt < CATALOG_WRITE_STALE_MS) return true
+  }
+  return now - catalogWriteEndedAt < graceMs
+}
+function trackedFetch(input, init) {
+  const method = String(init?.method || (typeof input === 'object' && input?.method) || 'GET').toUpperCase()
+  const url = typeof input === 'string' ? input : (input?.url || String(input))
+  if (method === 'GET' || method === 'HEAD' || !CATALOG_WRITE_RE.test(url)) return fetch(input, init)
+  const id = ++catalogWriteSeq
+  catalogWritesOpen.set(id, Date.now())
+  return fetch(input, init).finally(() => {
+    catalogWritesOpen.delete(id)
+    catalogWriteEndedAt = Date.now()
+  })
+}
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: trackedFetch } })
+
+// Id van de ingelogde gebruiker, of null zonder (geldige) sessie. getSession
+// kan op een vergrendeling wachten (verversen na het wakker worden): na
+// timeoutMs geeft dit null, dan slaat de inhaalslag een beurt over in plaats
+// van te blijven hangen. Gebruikt door de inhaalslagen in OwnerApp/StaffApp:
+// zonder sessie zou hun vraag met de publieke sleutel gaan (andere, kleinere
+// antwoorden), en logt in een ander tabblad iemand anders in, dan hoort het
+// antwoord niet bij deze salon.
+export async function sessionUserId(timeoutMs = 10000) {
+  const auth = await Promise.race([
+    supabase.auth.getSession().then(r => r.data, () => null),
+    new Promise(resolve => setTimeout(() => resolve(null), timeoutMs)),
+  ])
+  return auth?.session?.user?.id || null
+}
 
 // ─── TEAMLID-UITNODIGING (R-02) ──────────────────────────────
 // De eigenaar mailt een stylist een link: vellu.cc/owner?invite=<token>. Het

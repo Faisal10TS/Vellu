@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { supabase, supabaseUrl, requestPasswordReset } from "./supabase.js";
+import { supabase, supabaseUrl, requestPasswordReset, catalogWriteBusy, sessionUserId } from "./supabase.js";
+import { staleEditors, editClosedMessage, tieByPrevious, centsOf } from "./catalogSync.js";
 import InstallAppPrompt from "./InstallAppPrompt.jsx";
 import AppTour from "./AppTour.jsx";
 import SupportChat from "./SupportChat.jsx";
@@ -7898,6 +7899,47 @@ function ShowAllToggle({ expanded, onToggle, moreLabel, lessLabel, accent, ...re
 
 const PLANNING_LIST_PREVIEW = 5;
 
+// Dienstenlijst zoals het dashboard hem in het geheugen houdt. De hoofdlading
+// en de prijslijst-inhaalslag (zie "Prijslijst bijwerken bij terugkeer")
+// gebruiken allebei deze ene vorm, zodat ze niet uit elkaar groeien.
+const OWNER_SERVICES_SELECT = "*, service_variants(*), service_extras(*, staff_extra_exclusions(staff_id)), service_photos(*)";
+// prev: de lijst die al in beeld staat (bij een verversing). Bij gelijke
+// sorteerwaarde houden rijen dan hun plek (tieByPrevious in catalogSync.js).
+function shapeOwnerServices(rows, prev) {
+  const tie = tieByPrevious(prev);
+  const prevById = new Map((prev || []).map(s => [s.id, s]));
+  return (rows || [])
+    .slice()
+    // Sort by position first (drag-drop order); fall back to created_at
+    // for salons that predate the position column (rows with position=null).
+    .sort((a, b) => {
+      const pa = a.position ?? 9999;
+      const pb = b.position ?? 9999;
+      if (pa !== pb) return pa - pb;
+      const ca = a.created_at || "", cb = b.created_at || "";
+      if (ca !== cb) return ca < cb ? -1 : 1;
+      return tie(a, b);
+    })
+    // De ruwe ingebedde lijsten (service_variants, service_extras,
+    // service_photos, staff_extra_exclusions) gaan er hier uit: niemand leest
+    // ze, en ze staan in databasevolgorde. Zouden ze blijven, dan zag de
+    // verversing een "wijziging" zodra alleen die volgorde anders was.
+    .map(({ service_variants, service_extras, service_photos, ...s }) => {
+      const was = prevById.get(s.id);
+      const tieVar = tieByPrevious(was?.variants);
+      const tieExtra = tieByPrevious(was?.extras);
+      return {
+        ...s,
+        name_nl: s.name_nl || s.name || "",
+        name_en: s.name_en || s.name || "",
+        photos: (service_photos || []).slice().sort(tieByPrevious(was?.photos)).map(p => ({ id: p.id, url: p.storage_path, focal_x: p.focal_x ?? 50, focal_y: p.focal_y ?? 50, zoom: p.zoom ?? null })),
+        variants: (service_variants || []).slice().sort((a, b) => ((a.position || 0) - (b.position || 0)) || tieVar(a, b)),
+        // excluded_staff_ids: wie deze extra NIET uitvoert (leeg = iedereen).
+        extras: (service_extras || []).slice().sort((a, b) => ((a.position || 0) - (b.position || 0)) || tieExtra(a, b)).map(({ staff_extra_exclusions, ...e }) => ({ ...e, excluded_staff_ids: (staff_extra_exclusions || []).map(x => x.staff_id).sort() }))
+      };
+    });
+}
+
 // ─── OWNER DASHBOARD ─────────────────────────────────────────
 function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate }) {
   useAppFonts();
@@ -8976,7 +9018,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   useEffect(() => {
     const load = async () => {
       try {
-      const { data, error: profileError } = await supabase.from("profiles").select("*, services(*, service_variants(*), service_extras(*, staff_extra_exclusions(staff_id)), service_photos(*)), products(*)").eq("slug", user.slug).single();
+      const { data, error: profileError } = await supabase.from("profiles").select(`*, services(${OWNER_SERVICES_SELECT}), products(*)`).eq("slug", user.slug).single();
       if (profileError) { console.error("Profile load error:", profileError); setDataLoaded(true); return; }
       if (data) {
         // Load all related data in parallel for faster dashboard load
@@ -9174,25 +9216,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           referral_count: referralCount || 0,
           plan: data.plan || null,
           plan_expires_at: data.plan_expires_at || null,
-          services: (data.services || [])
-            .slice()
-            // Sort by position first (drag-drop order); fall back to created_at
-            // for salons that predate the position column (rows with position=null).
-            .sort((a, b) => {
-              const pa = a.position ?? 9999;
-              const pb = b.position ?? 9999;
-              if (pa !== pb) return pa - pb;
-              return (a.created_at || "") < (b.created_at || "") ? -1 : 1;
-            })
-            .map(s => ({
-              ...s,
-              name_nl: s.name_nl || s.name || "",
-              name_en: s.name_en || s.name || "",
-              photos: (s.service_photos || []).map(p => ({ id: p.id, url: p.storage_path, focal_x: p.focal_x ?? 50, focal_y: p.focal_y ?? 50, zoom: p.zoom ?? null })),
-              variants: (s.service_variants || []).sort((a,b) => (a.position||0) - (b.position||0)),
-              // excluded_staff_ids: wie deze extra NIET uitvoert (leeg = iedereen).
-              extras: (s.service_extras || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map(e => ({ ...e, excluded_staff_ids: (e.staff_extra_exclusions || []).map(x => x.staff_id) }))
-            })),
+          services: shapeOwnerServices(data.services),
           // Retail products (Professional) — the owner's RLS policy also
           // returns inactive rows, so the dashboard can manage the full list.
           products: (data.products || [])
@@ -9330,10 +9354,22 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // Start op "nu": het kanaal meldt vlak na het laden zijn eerste SUBSCRIBED,
     // en die hoeft de zojuist geladen lijst niet meteen nog eens op te halen.
     let lastSync = Date.now();
+    // Wie er bij het openen ingelogd was; logt in een ander tabblad iemand
+    // anders in, dan niet met diens sessie de agenda van deze salon vullen.
+    let firstUid = null;
+    sessionUserId().then(u => { if (!firstUid) firstUid = u; });
+    let missedNoSession = false; // overgeslagen zonder sessie: inhalen zodra die terug is
     const resync = async () => {
       if (!alive || busy || document.visibilityState !== "visible") return;
       if (Date.now() - lastSync < 10000) return;
       busy = true;
+      // Zonder sessie (verversen mislukt na het wakker worden) ging de vraag
+      // met de publieke sleutel en kwam er een LEGE lijst terug — dan liep de
+      // agenda hieronder leeg. Dan nu niets doen (18-12-2026).
+      const uid = await sessionUserId();
+      if (!alive || !uid) { missedNoSession = true; busy = false; return; }
+      if (!firstUid) firstUid = uid;
+      if (uid !== firstUid) { busy = false; return; }
       // Alle pagina's, vaste volgorde (zie de hoofdlading): een afgekapt
       // antwoord zou hieronder rijen laten "verdwijnen" die er gewoon zijn.
       const { data, error } = await fetchAllRows(() => supabase
@@ -9370,14 +9406,240 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const onVisible = () => { if (document.visibilityState === "visible") resync(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", resync);
+    // Sessie weer terug na een mislukte verversing (saloncomputer die nooit de
+    // focus verliest): dan meteen inhalen wat zonder sessie is overgeslagen.
+    // Alleen dan: auth-js meldt SIGNED_IN ook bij elke terugkeer naar het
+    // tabblad, en TOKEN_REFRESHED bij elke verlenging.
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if ((event !== "TOKEN_REFRESHED" && event !== "SIGNED_IN") || !missedNoSession) return;
+      missedNoSession = false;
+      setTimeout(() => resync(), 0);
+    });
     return () => {
       alive = false;
       resyncApptsRef.current = null;
+      authSub?.subscription?.unsubscribe();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", resync);
     };
     // Zelfde reden als bij het kanaal hierboven: `update` bestaat pas verderop
     // in de component, dus hij mag hier niet in de dependency-array staan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salonData.owner_id]);
+
+  // ── Prijslijst bijwerken bij terugkeer (18-12-2026) ──────────
+  // Diensten (met opties, extra's en foto's), categorieën en teamprijzen
+  // worden bij het openen één keer geladen. Bleef het dashboard daarna open
+  // (saloncomputer die de hele dag aanstaat, telefoon in de tas) terwijl de
+  // prijzen elders veranderden — op een ander apparaat, of rechtstreeks in de
+  // database zoals de +5,9% voor een salon op Bonaire (16-12-2026) — dan hield
+  // dit scherm de oude lijst vast. "+ Afspraak" rekende dan met de oude prijs,
+  // en wie hier een dienst, optie of extra bewaarde (ook alleen om de naam of
+  // duur aan te passen) schreef de oude prijs terug.
+  //
+  // Daarom opnieuw ophalen: bij terugkeer naar het scherm (hooguit eens per
+  // 30 s), elke 10 minuten zolang het scherm in beeld is (de saloncomputer
+  // verliest nooit de focus), en bij het openen van "+ Afspraak".
+  //
+  // Overnemen alleen als er echt iets anders is (anders geen nieuwe staat en
+  // geen onSalonUpdate), en nooit over een eigen wijziging heen:
+  // - diensten, categorieën en hoofdcategorieën gaan samen of niet (een
+  //   categorie die naar een onbekende hoofdcategorie wijst zou bij de
+  //   volgende sleepactie die indeling in de database wissen);
+  // - alleen als die lijsten nog dezelfde arrays zijn als toen de vraag
+  //   vertrok (elke eigen bewerking maakt een nieuwe array);
+  // - niet zolang een eigen schrijfactie op deze tabellen loopt of net klaar
+  //   is (catalogWriteBusy): het antwoord kan van vóór die wijziging zijn;
+  // - niet zolang een bewerkvenster van een dienst, optie of extra open én in
+  //   beeld is (dat vergelijkt bij het bewaren met de lijst van toen het
+  //   openging). Alleen in beeld: een venster dat open bleef staan terwijl de
+  //   eigenaar naar de agenda ging, hield de inhaalslag anders voorgoed tegen
+  //   ("+ Afspraak" opent nooit vanuit Instellingen, dus houdt hij dit niet op).
+  //   Een venster dat buiten beeld open bleef: is precies die rij elders
+  //   gewijzigd of verwijderd, dan gaat het dicht met een melding (bewaren zou
+  //   de oude waarden terugschrijven); anders blijft het open (catalogSync.js).
+  // Overgeslagen of mislukt = lastSync blijft staan, de volgende aanleiding
+  // probeert het opnieuw. Alleen een volledig geslaagde beurt telt.
+  const salonNowRef = useRef(salonData);
+  salonNowRef.current = salonData;
+  const catalogEditOpenRef = useRef(false);
+  // Optie- en extra-vensters staan in het uitgeklapte dienstblok, elk in een
+  // eigen segment (Prijzen / Extra's). Alleen als dat blok open is en dat
+  // segment gekozen, staat het venster echt in beeld. Een venster dat zo
+  // buiten beeld is blijft open met wat er getypt is (zoals altijd), maar
+  // houdt de inhaalslag niet op; veranderde juist die rij, dan gaat het dicht.
+  const expandedSvcRow = expandedServiceId ? (salonData.services || []).find(sv => sv.id === expandedServiceId) : null;
+  const subEditorOnScreen = !!expandedSvcRow && (
+    (!!editingVariant && svcSeg === "prijzen" && (expandedSvcRow.variants || []).some(v => v.id === editingVariant)) ||
+    (!!editingExtra && svcSeg === "extras" && (expandedSvcRow.extras || []).some(e => e.id === editingExtra)));
+  catalogEditOpenRef.current = view === "instellingen" && settingsTab === "diensten" && !!(editingService || subEditorOnScreen);
+  const catalogUiRef = useRef(null);
+  catalogUiRef.current = { toast, lang, editing: { service: editingService, variant: editingVariant, extra: editingExtra } };
+  const resyncCatalogRef = useRef(null);
+  useEffect(() => {
+    const ownerId = salonData.owner_id;
+    if (!ownerId) return;
+    let alive = true;
+    let busy = false;
+    let lastSync = Date.now(); // de lijst is net geladen
+    let firstUid = null; // wie er bij het openen ingelogd was
+    sessionUserId().then(u => { if (!firstUid) firstUid = u; });
+    let missedNoSession = false; // overgeslagen zonder sessie: inhalen zodra die terug is
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    // Een vraag die nooit antwoordt mag de inhaalslag niet voorgoed op "bezig"
+    // laten staan (supabase-js heeft zelf geen time-out). AbortSignal.timeout
+    // ontbreekt op oudere iPhones (iOS < 16), dan zelf afbreken.
+    const timed = (q) => {
+      if (typeof AbortController === "undefined") return q;
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 20000);
+      return q.abortSignal(ac.signal);
+    };
+    // Ook niet terwijl in een veld "Prijs per teamlid" iets getypt is dat nog
+    // niet bewaard is: die velden tekenen opnieuw zodra de opgeslagen prijs
+    // verandert, en dan was het getypte weg. Verlaat ze het veld (dan wordt
+    // het bewaard), dan haalt een opgehouden beurt zich daarna meteen in.
+    let heldByTeamField = false;
+    const teamFieldTyping = () => {
+      const f = document.activeElement?.closest?.("[data-team-price]");
+      return !!f && (f.value !== f.defaultValue || !!f.validity?.badInput);
+    };
+    const holdOff = () => {
+      if (catalogWriteBusy() || catalogEditOpenRef.current) return true;
+      if (teamFieldTyping()) { heldByTeamField = true; return true; }
+      return false;
+    };
+    const onTeamFieldOut = (e) => {
+      if (!heldByTeamField || !e.target?.closest?.("[data-team-price]")) return;
+      heldByTeamField = false;
+      // Na het bewaren (en de schrijfmarge van 2 s) eenmalig, zonder 30 s-grens.
+      // Loopt het bewaren nog (trage verbinding), dan elke seconde opnieuw
+      // kijken; catalogWriteBusy telt een schrijfactie hooguit 60 s mee. Is er
+      // intussen al een volledige verversing geweest, dan niet nog eens.
+      const heldSince = lastSync;
+      const catchUp = () => {
+        if (!alive || lastSync !== heldSince) return;
+        if (catalogWriteBusy()) { setTimeout(catchUp, 1000); return; }
+        resync(0);
+      };
+      setTimeout(catchUp, 2500);
+    };
+    const resync = async (minGap = 30000) => {
+      if (!alive || busy || document.visibilityState !== "visible") return;
+      if (Date.now() - lastSync < minGap || holdOff()) return;
+      busy = true;
+      try {
+        // Zonder sessie zou de vraag met de publieke sleutel gaan en alleen de
+        // zichtbare diensten teruggeven: verborgen diensten verdwenen dan.
+        // Een andere gebruiker (ander tabblad) hoort niet bij deze salon.
+        const uid = await sessionUserId();
+        if (!alive || !uid) { missedNoSession = true; return; }
+        if (!firstUid) firstUid = uid;
+        if (uid !== firstUid) return;
+        const now = salonNowRef.current || {};
+        const snap = { services: now.services, categories: now.categories, categoryGroups: now.categoryGroups, staff: now.staff };
+        const [svcRes, catRes, grpRes, staffRes] = await Promise.all([
+          timed(supabase.from("services").select(OWNER_SERVICES_SELECT).eq("owner_id", ownerId)),
+          timed(supabase.from("service_categories").select("*").eq("owner_id", ownerId).order("position")),
+          timed(supabase.from("service_category_groups").select("*").eq("owner_id", ownerId).order("position")),
+          timed(supabase.from("staff_members").select("id, staff_services(service_id), staff_service_prices(service_id, variant_id, price)").eq("owner_id", ownerId)),
+        ]);
+        if (!alive || holdOff()) return;
+        const ok = (r) => !r.error && Array.isArray(r.data);
+        // Categorieën en hoofdcategorieën komen uit twee losse vragen. Wijst een
+        // categorie naar een hoofdcategorie die (nog) niet in het antwoord zit,
+        // dan zat er net een wijziging tussen: deze beurt overslaan.
+        const groupsKnown = ok(catRes) && ok(grpRes) &&
+          catRes.data.every(cat => !cat.group_id || grpRes.data.some(g => g.id === cat.group_id));
+        const catalog = ok(svcRes) && groupsKnown
+          ? { services: shapeOwnerServices(svcRes.data, snap.services), categories: catRes.data, categoryGroups: grpRes.data }
+          : null;
+        const svcChanged = !!catalog && !same(catalog.services, snap.services || []);
+        const catChanged = !!catalog && !same(catalog.categories, snap.categories || []);
+        const grpChanged = !!catalog && !same(catalog.categoryGroups, snap.categoryGroups || []);
+        // Alleen de koppelingen en teamprijzen per teamlid; de rest van de
+        // teamgegevens (rooster, IBAN, …) blijft zoals hij is.
+        const links = ok(staffRes)
+          ? new Map(staffRes.data.map(m => [m.id, { service_ids: (m.staff_services || []).map(x => x.service_id), price_overrides: m.staff_service_prices || [] }]))
+          : null;
+        // Zelfde inhoud in een andere volgorde (de database levert die rijen
+        // zonder vaste volgorde): de huidige lijst houden, niets vervangen.
+        const sameSet = (a, b, key) => same((a || []).map(key).sort(), (b || []).map(key).sort());
+        const ovKey = o => `${o.service_id}|${o.variant_id || ""}|${o.price}`;
+        const staff = links ? (snap.staff || []).map(m => {
+          const l = links.get(m.id);
+          if (!l) return m;
+          const service_ids = sameSet(l.service_ids, m.service_ids, x => x) ? m.service_ids : l.service_ids;
+          const price_overrides = sameSet(l.price_overrides, m.price_overrides, ovKey) ? m.price_overrides : l.price_overrides;
+          return service_ids === m.service_ids && price_overrides === m.price_overrides ? m : { ...m, service_ids, price_overrides };
+        }) : null;
+        const staffChanged = !!staff && !same(staff, snap.staff || []);
+        // Is hier intussen iets lokaal gewijzigd, dan wordt (een deel van) dit
+        // antwoord hieronder niet overgenomen.
+        const cur = salonNowRef.current || {};
+        const catalogFresh = cur.services === snap.services && cur.categories === snap.categories && cur.categoryGroups === snap.categoryGroups;
+        // supabase-js gooit niet bij netwerkfouten of een time-out maar geeft
+        // { error }. Alleen een volledig geslaagde én overgenomen beurt telt
+        // voor de 30 s-grens: mislukte de dienstenvraag, of ging een eigen
+        // wijziging voor, dan moet de volgende terugkeer (of "+ Afspraak") het
+        // meteen opnieuw proberen.
+        if (catalog && links && catalogFresh && cur.staff === snap.staff) lastSync = Date.now();
+        if (!svcChanged && !catChanged && !grpChanged && !staffChanged) return;
+        // Bewerkvenster buiten beeld waarvan precies die rij elders veranderde
+        // of verdween: dicht, met een melding (zie catalogSync.js).
+        if (svcChanged && catalogFresh) {
+          const ui = catalogUiRef.current || {};
+          const hits = staleEditors(snap.services, catalog.services, ui.editing);
+          if (hits.length) {
+            if (hits.some(h => h.kind === "service")) setEditingService(null);
+            if (hits.some(h => h.kind === "variant")) setEditingVariant(null);
+            if (hits.some(h => h.kind === "extra")) setEditingExtra(null);
+            ui.toast?.show(editClosedMessage(hits[0], ui.lang), "info");
+          }
+        }
+        update(d => {
+          if ((svcChanged || catChanged || grpChanged) && d.services === snap.services && d.categories === snap.categories && d.categoryGroups === snap.categoryGroups) {
+            if (svcChanged) d.services = catalog.services;
+            if (catChanged) d.categories = catalog.categories;
+            if (grpChanged) d.categoryGroups = catalog.categoryGroups;
+          }
+          if (staffChanged && d.staff === snap.staff) d.staff = staff;
+          return d;
+        });
+      } catch {
+        // Onverwachte fout: de volgende aanleiding probeert het opnieuw.
+      } finally {
+        busy = false;
+      }
+    };
+    resyncCatalogRef.current = resync;
+    const onVisible = () => { if (document.visibilityState === "visible") resync(); };
+    const onFocus = () => resync();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("focusout", onTeamFieldOut);
+    const every = setInterval(() => resync(), 10 * 60 * 1000);
+    // Sessie weer terug na een mislukte verversing (saloncomputer die nooit
+    // de focus verliest): dan meteen de prijslijst inhalen, maar alleen als
+    // die zonder sessie is overgeslagen (auth-js meldt SIGNED_IN ook bij elke
+    // terugkeer naar het tabblad; de afspraken hebben een eigen luisteraar).
+    // De overgeslagen beurt kan van "+ Afspraak" zijn (10 s-grens): daarom
+    // eenmalig zonder wachttijd.
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if ((event !== "TOKEN_REFRESHED" && event !== "SIGNED_IN") || !missedNoSession) return;
+      missedNoSession = false;
+      setTimeout(() => resync(0), 0);
+    });
+    return () => {
+      alive = false;
+      resyncCatalogRef.current = null;
+      clearInterval(every);
+      authSub?.subscription?.unsubscribe();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("focusout", onTeamFieldOut);
+    };
+    // `update` bestaat pas verderop in de component (zie hierboven).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [salonData.owner_id]);
 
@@ -10196,6 +10458,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Load client list when add appointment modal opens
   useEffect(() => {
     if (showAddAppt && salonData.owner_id) {
+      // Prijslijst bijwerken vóór er geboekt wordt (zie "Prijslijst bijwerken
+      // bij terugkeer"); hier al na 10 s, het is precies waar de prijs telt.
+      resyncCatalogRef.current?.(10000);
       setSelectedClientKey("");
       (async () => {
         // Klanten uit de afspraken in het geheugen — dat zijn er maar 90 dagen,
@@ -14454,6 +14719,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // DELETE CASCADE); de lokale teamlijsten ook bijwerken. Bleef het id daar
     // staan, dan schreef "Opslaan" bij een stylist het weer mee, faalde de
     // hele insert op de foreign key en hield ze nul rijen over = alle diensten.
+    // Open bewerkvensters van deze dienst (de dienst zelf of een optie/extra
+    // in zijn blok) horen nergens meer bij.
+    const weg = (salonData.services || []).find(sv => sv.id === id);
+    setEditingService(cur => (cur === id ? null : cur));
+    setEditingVariant(cur => ((weg?.variants || []).some(v => v.id === cur) ? null : cur));
+    setEditingExtra(cur => ((weg?.extras || []).some(e => e.id === cur) ? null : cur));
     update(d => {
       d.services = d.services.filter(s => s.id !== id);
       d.staff = (d.staff || []).map(m => ({
@@ -21837,7 +22108,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               const svcNaamNl = filled.name_nl || filled.name_en || filled.name_es;
                               const { error } = await supabase.from("services").update({ name_nl: svcNaamNl, name_en: filled.name_en || null, name_es: filled.name_es || null, name: svcNaamNl, description_nl: filled.description_nl || null, description_en: filled.description_en || null, description_es: filled.description_es || null, price: sPrijs, duration: sDuur, category_id: newCatId }).eq("id", s.id);
                               if (error) { toast.show(t.somethingWrong, "error"); return; }
-                              update(d => { d.services = d.services.map(sv => sv.id === s.id ? {...sv, name_nl: svcNaamNl, name_en: filled.name_en || null, name_es: filled.name_es || null, description_nl: filled.description_nl || null, description_en: filled.description_en || null, description_es: filled.description_es || null, price: sPrijs, duration: sDuur, category_id: newCatId} : sv); return d; });
+                              update(d => { d.services = d.services.map(sv => sv.id === s.id ? {...sv, name: svcNaamNl, name_nl: svcNaamNl, name_en: filled.name_en || svcNaamNl, name_es: filled.name_es || null, description_nl: filled.description_nl || null, description_en: filled.description_en || null, description_es: filled.description_es || null, price: sPrijs, duration: sDuur, category_id: newCatId} : sv); return d; });
                               setEditingService(null);
                             }}>
                               <NavIcon name="check" size={12} color={c.btnOnDark} /> {t.saveChanges}
@@ -22142,10 +22413,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                         <div key={mm.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                                           <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mm.name}</div>
                                                           <input className="input-field" type="number" min="0" step="0.01"
-                                                            key={`${mm.id}:${v.id}:${ov ? ov.price : "std"}`}
+                                                            key={`${mm.id}:${v.id}:${ov ? ov.price : "std"}`} data-team-price=""
                                                             defaultValue={ov ? ov.price : ""}
                                                             placeholder={`${fmtAmt(cur, parseFloat(v.price || 0))}`}
                                                             onBlur={async ev2 => {
+                                                              // Iets wat de browser niet als getal leest ("12.", "-") geeft een lege
+                                                              // waarde: dat is geen "leeggemaakt" (dat zou de teamprijs wissen).
+                                                              if (ev2.target.validity?.badInput) { ev2.target.value = ev2.target.defaultValue; toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
                                                               const raw = ev2.target.value.trim();
                                                               const had = ov ? parseFloat(ov.price) : null;
                                                               if (raw === "") {
@@ -22156,9 +22430,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                                 toast.show(lang === "nl" ? `${mm.name} rekent weer de variantprijs` : lang === "es" ? `${mm.name} vuelve al precio de la variante` : `${mm.name} is back on the variant price`);
                                                                 return;
                                                               }
-                                                              const val = parseFloat(raw);
-                                                              if (!Number.isFinite(val) || val < 0) { toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
-                                                              if (had != null && Math.abs(val - had) < 0.005) return;
+                                                              const typed = parseFloat(raw);
+                                                              if (!Number.isFinite(typed) || typed < 0) { ev2.target.value = ev2.target.defaultValue; toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
+                                                              // Op centen afgerond, zoals de database: wat lokaal staat is dan gelijk
+                                                              // aan wat er bewaard is. Gelijk in centen aan de huidige prijs: niets doen.
+                                                              const val = centsOf(typed) / 100;
+                                                              if (had != null && centsOf(val) === centsOf(had)) return;
                                                               const { error } = await supabase.from("staff_service_prices").upsert(
                                                                 { staff_id: mm.id, service_id: s.id, variant_id: v.id, price: val },
                                                                 { onConflict: "staff_id,service_id,variant_id" }
@@ -22257,10 +22534,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${c.border}` }}>
                                             <div style={{ fontSize: 11, color: c.textSub }}>{lang === "nl" ? "Prijs" : lang === "es" ? "Precio" : "Price"}</div>
                                             <input className="input-field" type="number" min="0" step="0.01"
-                                              key={`${m.id}:${s.id}:${ovRow ? ovRow.price : "std"}`}
+                                              key={`${m.id}:${s.id}:${ovRow ? ovRow.price : "std"}`} data-team-price=""
                                               defaultValue={ovRow ? ovRow.price : ""}
                                               placeholder={`${fmtAmt(cur, parseFloat(s.price || 0))}`}
                                               onBlur={async ev => {
+                                                // Iets wat de browser niet als getal leest ("12.", "-") geeft een lege
+                                                // waarde: dat is geen "leeggemaakt" (dat zou de teamprijs wissen).
+                                                if (ev.target.validity?.badInput) { ev.target.value = ev.target.defaultValue; toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
                                                 const raw = ev.target.value.trim();
                                                 const had = ovRow ? parseFloat(ovRow.price) : null;
                                                 if (raw === "") {
@@ -22271,9 +22551,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                   toast.show(lang === "nl" ? `${m.name} rekent weer de standaardprijs` : lang === "es" ? `${m.name} vuelve al precio estándar` : `${m.name} is back on the default price`);
                                                   return;
                                                 }
-                                                const val = parseFloat(raw);
-                                                if (!Number.isFinite(val) || val < 0) { toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
-                                                if (had != null && Math.abs(val - had) < 0.005) return;
+                                                const typed = parseFloat(raw);
+                                                if (!Number.isFinite(typed) || typed < 0) { ev.target.value = ev.target.defaultValue; toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
+                                                // Op centen afgerond, zoals de database: wat lokaal staat is dan gelijk
+                                                // aan wat er bewaard is. Gelijk in centen aan de huidige prijs: niets doen.
+                                                const val = centsOf(typed) / 100;
+                                                if (had != null && centsOf(val) === centsOf(had)) return;
                                                 const { error } = await supabase.from("staff_service_prices").upsert(
                                                   { staff_id: m.id, service_id: s.id, variant_id: null, price: val },
                                                   { onConflict: "staff_id,service_id,variant_id" }
@@ -22297,10 +22580,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                 <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                                   <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: c.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{vNaam}</div>
                                                   <input className="input-field" type="number" min="0" step="0.01"
-                                                    key={`${m.id}:${v.id}:${vOv ? vOv.price : "std"}`}
+                                                    key={`${m.id}:${v.id}:${vOv ? vOv.price : "std"}`} data-team-price=""
                                                     defaultValue={vOv ? vOv.price : ""}
                                                     placeholder={`${fmtAmt(cur, parseFloat(v.price || 0))}`}
                                                     onBlur={async ev => {
+                                                      // Iets wat de browser niet als getal leest ("12.", "-") geeft een lege
+                                                      // waarde: dat is geen "leeggemaakt" (dat zou de teamprijs wissen).
+                                                      if (ev.target.validity?.badInput) { ev.target.value = ev.target.defaultValue; toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
                                                       const raw = ev.target.value.trim();
                                                       const had = vOv ? parseFloat(vOv.price) : null;
                                                       if (raw === "") {
@@ -22311,9 +22597,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                         toast.show(lang === "nl" ? `${m.name} rekent weer de variantprijs` : lang === "es" ? `${m.name} vuelve al precio de la variante` : `${m.name} is back on the variant price`);
                                                         return;
                                                       }
-                                                      const val = parseFloat(raw);
-                                                      if (!Number.isFinite(val) || val < 0) { toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
-                                                      if (had != null && Math.abs(val - had) < 0.005) return;
+                                                      const typed = parseFloat(raw);
+                                                      if (!Number.isFinite(typed) || typed < 0) { ev.target.value = ev.target.defaultValue; toast.show(lang === "nl" ? "Ongeldige prijs" : lang === "es" ? "Precio no válido" : "Invalid price", "error"); return; }
+                                                      // Op centen afgerond, zoals de database: wat lokaal staat is dan gelijk
+                                                      // aan wat er bewaard is. Gelijk in centen aan de huidige prijs: niets doen.
+                                                      const val = centsOf(typed) / 100;
+                                                      if (had != null && centsOf(val) === centsOf(had)) return;
                                                       const { error } = await supabase.from("staff_service_prices").upsert(
                                                         { staff_id: m.id, service_id: s.id, variant_id: v.id, price: val },
                                                         { onConflict: "staff_id,service_id,variant_id" }
@@ -28091,7 +28380,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         )}
                         {/* "Geen voorkeur" in een team: vooraf laten zien wie de
                             app kiest (zie autoPickStaff), of dat niemand vrij is. */}
-                        {autoPickOn && !row.staff_id && row.service_id && Object.prototype.hasOwnProperty.call(formPicks, row.id) && (() => {
+                        {/* Niet bij een dienst die intussen elders is verwijderd
+                            (prijslijst ververst): dan meldt "Afspraak toevoegen"
+                            dat hij opnieuw gekozen moet worden. */}
+                        {autoPickOn && !row.staff_id && row.service_id && salonData.services.some(s => s.id === row.service_id) && Object.prototype.hasOwnProperty.call(formPicks, row.id) && (() => {
                           const who = activeTeam.find(m => m.id === formPicks[row.id]);
                           return (
                             <div data-auto-staff={who ? who.id : "none"} style={{ fontSize: 11, lineHeight: 1.45, color: who ? c.textSub : c.danger, display: "flex", alignItems: "center", gap: 6 }}>
@@ -28313,6 +28605,40 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     // Engelse bevestiging uit met "Gellak handen + Nail art".
                     const apptLang = addApptForm.client_lang || defaultApptLang;
                     const nmIn = (x) => apptLang === "nl" ? x.name_nl : apptLang === "es" ? (x.name_es || x.name_en || x.name_nl) : (x.name_en || x.name_nl);
+                    // Bestaat alles wat gekozen is nog? De prijslijst ververst ook
+                    // terwijl dit venster open is (zie "Prijslijst bijwerken bij
+                    // terugkeer"). Is een gekozen dienst, optie of extra intussen
+                    // elders verwijderd, dan niet boeken (vroeger viel een dienst
+                    // stil weg en een optie werd de basisprijs), maar opnieuw laten
+                    // kiezen. Vóór autoPickStaff: anders gaf "Geen voorkeur" bij
+                    // een verwijderde dienst eerst "Niemand van het team is vrij".
+                    const choiceGone = (addApptForm.services || []).some(r => {
+                      const svc = salonData.services.find(s => s.id === r.service_id);
+                      if (!svc) return true;
+                      if (r.variant_id && !(svc.variants || []).some(v => v.id === r.variant_id)) return true;
+                      return [...new Set(r.extra_ids || [])].some(id => !(svc.extras || []).some(ex => ex.id === id));
+                    });
+                    if (choiceGone) {
+                      toast.show(lang === "nl" ? "Een gekozen dienst, optie of extra bestaat niet meer. Kies hem opnieuw." : lang === "es" ? "Un servicio, opción o extra elegido ya no existe. Vuelve a elegirlo." : "A chosen service, option or add-on no longer exists. Please choose again.", "error");
+                      // Wat niet meer bestaat uit het formulier halen, zodat het
+                      // scherm laat zien wat opnieuw gekozen moet worden (anders
+                      // bleef de onzichtbare keuze staan en kwam deze melding bij
+                      // elke druk terug). Een weggevallen dienst = lege regel,
+                      // dan staat de knop uit tot er een gekozen is.
+                      setAddApptForm(f => ({ ...f, services: (f.services || []).map(row => {
+                        const s = salonData.services.find(x => x.id === row.service_id);
+                        if (!s) return { ...row, service_id: "", variant_id: "", extra_ids: [], variant_qty: 1, extra_qtys: {} };
+                        const keepVar = !row.variant_id || (s.variants || []).some(v => v.id === row.variant_id);
+                        return {
+                          ...row,
+                          variant_id: keepVar ? row.variant_id : "",
+                          variant_qty: keepVar ? row.variant_qty : 1,
+                          extra_ids: [...new Set(row.extra_ids || [])].filter(id => (s.extras || []).some(e => e.id === id)),
+                        };
+                      }) }));
+                      setAddApptLoading(false);
+                      return;
+                    }
                     // "Geen voorkeur" in een team: de vrije medewerker die het
                     // formulier al toonde (autoPickStaff). Niemand vrij → zelf
                     // kiezen; anders kwam er weer een afspraak zonder stylist.
@@ -28325,10 +28651,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     const rows = [];
                     for (const r of (addApptForm.services || [])) {
                       const svc = salonData.services.find(s => s.id === r.service_id);
-                      if (!svc) continue;
-                      const variant = svc.variants?.find(v => v.id === r.variant_id);
-                      const staff = (salonData.staff || []).find(m => m.id === (r.staff_id || picks[r.id]));
+                      const variant = svc?.variants?.find(v => v.id === r.variant_id);
+                      if (!svc) continue; // kan niet meer: hierboven al gecontroleerd
                       const extras = (svc.extras || []).filter(ex => (r.extra_ids || []).includes(ex.id));
+                      const staff = (salonData.staff || []).find(m => m.id === (r.staff_id || picks[r.id]));
                       // Per-unit quantity: variant × its qty, each extra × its qty (clamped).
                       const vQty = variant && variant.per_unit ? Math.max(1, Math.min(parseInt(r.variant_qty) || 1, variant.max_quantity || 10)) : 1;
                       const eQty = (ex) => ex.per_unit ? Math.max(1, Math.min(parseInt((r.extra_qtys || {})[ex.id]) || 1, ex.max_quantity || 10)) : 1;

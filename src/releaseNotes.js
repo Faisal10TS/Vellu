@@ -14,6 +14,50 @@
 
 export const RELEASES = [
   {
+    // 19-12-2026: prijslijst ververst zich in de eigenaar- en medewerkers-app
+    // (terug in de app, elke 10 min, bij het openen van "+ Afspraak"); open
+    // bewerkvensters blijven gespaard (src/catalogSync.js). "+ Afspraak"
+    // weigert een intussen verwijderde dienst/optie/extra. Medewerkers zien hun
+    // diensten in de sleepvolgorde van de salon. Teamprijs "12." wiste de prijs.
+    id: "2026-12-19",
+    date: "2026-12-19",
+    title: { nl: "Prijzen blijven bij", en: "Prices stay up to date", es: "Los precios se mantienen al día" },
+    items: [
+      {
+        kind: "improved", audience: ["owner", "staff"],
+        text: {
+          nl: "Is een prijs of dienst aangepast op een ander apparaat? Kom je terug in de app, dan zie je de nieuwe prijs zonder te herladen, ook als je zelf een afspraak inplant. Wat je aan het bewerken bent blijft staan; alleen als juist dat elders is gewijzigd, sluit het met een melding.",
+          en: "Price or service changed on another device? When you come back to the app you see the new price without reloading, also when you book an appointment yourself. Whatever you are editing stays open; only if that exact item was changed elsewhere does it close, with a message.",
+          es: "¿Se ha cambiado un precio o un servicio en otro dispositivo? Al volver a la app ves el precio nuevo sin recargar, también al crear tú una cita. Lo que estás editando sigue abierto; solo si justo eso se cambió en otro lugar, se cierra con un aviso.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner", "staff"],
+        text: {
+          nl: "Plan je zelf een afspraak in met een dienst, optie of extra die intussen is verwijderd? De app zegt dat nu meteen en je kiest opnieuw.",
+          en: "Booking an appointment yourself with a service, option or extra that has since been deleted? The app now tells you right away and you pick again.",
+          es: "¿Creas tú una cita con un servicio, opción o extra que ya se ha eliminado? Ahora la app te avisa enseguida y eliges de nuevo.",
+        },
+      },
+      {
+        kind: "improved", audience: ["staff"],
+        text: {
+          nl: "Je diensten staan in dezelfde volgorde als bij de salon.",
+          en: "Your services are listed in the same order as the salon's.",
+          es: "Tus servicios aparecen en el mismo orden que en el salón.",
+        },
+      },
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Een onvolledige teamprijs (zoals '12.') wist de prijs van dat teamlid niet meer. Je ziet 'Ongeldige prijs' en de bewaarde prijs blijft staan.",
+          en: "An incomplete team price (such as '12.') no longer deletes that team member's price. You see 'Invalid price' and the saved price stays.",
+          es: "Un precio de equipo incompleto (como '12.') ya no borra el precio de esa persona. Ves 'Precio no válido' y el precio guardado se mantiene.",
+        },
+      },
+    ],
+  },
+  {
     // 12-12-2026 (verzoek Get Niq'd Up): stempelkaart voor de klant
     // (vellu.cc/card/<token>, knop in de klantmails en deelknop op de
     // klantkaart), stempels met de hand (+1/-1, papieren kaart) en de
