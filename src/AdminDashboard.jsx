@@ -141,6 +141,23 @@ function downloadInvoicesCsv(invoices, fileKey) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }) : "—";
+// Wat er naast "done" en "upcoming" nog in het afsprakentotaal zit, zodat de
+// regel optelt (admin_salons_list, 19-12-2026): geannuleerd, no-show, en
+// voorbije afspraken die nog op bevestigd staan. Een rest die daar niet in
+// past (nieuwe status) komt als "other". Leeg als er niets bij hoeft.
+const apptRestOf = (s) => {
+  const parts = [
+    [s.cancelled_count || 0, "cancelled"],
+    [s.no_show_count || 0, "no-show"],
+    [s.past_open_count || 0, "not marked"],
+  ];
+  const counted = (s.completed_count || 0) + (s.upcoming_count || 0) + parts.reduce((t, [n]) => t + n, 0);
+  const other = (s.appt_count || 0) - counted;
+  if (other > 0) parts.push([other, "other"]);
+  // Getal en woord aan elkaar (harde spatie): de regel breekt nooit tussen "1" en "no-show".
+  return parts.filter(([n]) => n > 0).map(([n, label]) => `${n}\u00a0${label}`).join(" · ");
+};
+const APPT_REST_TITLE = "not marked = past appointments still on confirmed (not marked done or no-show)";
 const fmtDateTime = (iso) => iso ? new Date(iso).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 // `base`: waartegen "geleden" gerekend wordt (standaard nu; de cron-tab geeft
 // het ophaalmoment mee). Nooit negatief bij een paar seconden klokverschil.
@@ -1601,7 +1618,10 @@ export default function AdminDashboard({ onLogout }) {
                         <td style={{ padding: "12px 14px", color: c.textSub }}>{s.staff_count}</td>
                         <td style={{ padding: "12px 14px", color: c.textSub }}>
                           {s.appt_count}
-                          <div style={{ fontSize: 9, color: c.textMuted }}>{s.completed_count} done · {s.upcoming_count} upcoming</div>
+                          <div style={{ fontSize: 9, color: c.textMuted }}>{`${s.completed_count}\u00a0done · ${s.upcoming_count}\u00a0upcoming`}</div>
+                          {apptRestOf(s) && (
+                            <div data-appt-rest style={{ fontSize: 9, color: c.textMuted }} title={APPT_REST_TITLE}>{apptRestOf(s)}</div>
+                          )}
                         </td>
                         <td data-salon-revenue-cell style={{ padding: "12px 14px", color: accent, fontFamily: "'Cormorant Garamond',serif", fontSize: 15, whiteSpace: "nowrap" }}>{fmtCur(s.country_code, s.total_revenue)}</td>
                         <td data-last-seen style={{ padding: "12px 14px", color: c.textSub, fontSize: 11, whiteSpace: "nowrap" }} title={s.last_seen ? fmtDateTime(s.last_seen) : undefined}>
@@ -2046,7 +2066,7 @@ export default function AdminDashboard({ onLogout }) {
           ["Country", s.country_code || "—"],
           ["Plan", [s.plan, sub?.billing_interval].filter(Boolean).join(" · ") || "—"],
           ["MRR", fmtEur(sub?.mrr_eur)],
-          ["Appointments", `${s.appt_count} · ${s.completed_count} done · ${s.upcoming_count} upcoming`],
+          ["Appointments", `${s.appt_count} · ${s.completed_count}\u00a0done · ${s.upcoming_count}\u00a0upcoming${apptRestOf(s) ? ` · ${apptRestOf(s)}` : ""}`],
           ["Revenue", fmtCur(s.country_code, s.total_revenue)],
           ["Services on booking page", ob ? `${ob.visible_services}${ob.services !== ob.visible_services ? ` (of ${ob.services})` : ""}` : "—"],
           ["Staff accounts", s.staff_count],
