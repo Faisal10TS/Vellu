@@ -37,6 +37,14 @@ import {
   ParallaxLayer, ScrollProgress, glowMove,
 } from "./LandingScreen.jsx";
 import { loadFinderSalons } from "./salonFinderData.js";
+// Alle tekst die ook in de HTML voor crawlers staat (api/og.js?home=1,
+// 20-12-2026) komt uit landingCopy.js en homeSchema.js: één bron, dus een
+// crawler leest precies wat een bezoeker hier ziet.
+import {
+  homeSeoOf, heroOf, marqueeOf, showcaseOf, stepsOf, themesOf, PLANS, yearlyTotalOf, yearlyPerMonthOf,
+  pricingOf, faqsOf, faqContactOf, freeChipOf, reassureOf, footerOf,
+} from "./landingCopy.js";
+import { homeJsonLd } from "./homeSchema.js";
 
 // Eén bron van waarheid: het palet leeft in shared.jsx (AT/AT_COLORS), zodat
 // de login-, wachtwoord- en planschermen exact dezelfde huid dragen.
@@ -237,7 +245,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
         </div>
         <div style={{ position: "absolute", left: 24, right: 24, bottom: 20 }}>
           <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{nums(L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00"))}</div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 11, color: sub, marginTop: 9 }}><NavIcon name="mail" size={12} color={sub} />{L("De factuur gaat per mail naar Naomi", "The invoice is emailed to Naomi", "La factura se envía a Naomi por correo")}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 11, color: sub, marginTop: 9 }}><NavIcon name="mail" size={12} color={sub} />{L("Factuur klaar om naar Naomi te mailen", "Invoice ready to email to Naomi", "Factura lista para enviar a Naomi")}</div>
         </div>
       </div>
     );
@@ -418,40 +426,8 @@ function AtStepVisual({ n, lang }) {
 
 function AtFeatureThemes({ lang }) {
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
-  const themes = [
-    { id: "book", title: L("Geboekt worden", "Get booked", "Recibe reservas"),
-      lead: L("Je eigen boekingspagina, dag en nacht open.", "Your own booking page, open day and night.", "Tu propia página de reservas, abierta día y noche."),
-      points: [
-        L("Jouw naam, logo, kleuren en foto's van je werk op vellu.cc/jouw-naam", "Your name, logo, colours and photos of your work at vellu.cc/your-name", "Tu nombre, logo, colores y fotos de tu trabajo en vellu.cc/tu-nombre"),
-        L("Klanten kiezen zelf behandeling, medewerker en tijd, in het Nederlands, Engels of Spaans", "Clients pick the treatment, staff member and time themselves, in English, Dutch or Spanish", "Tus clientes eligen tratamiento, profesional y hora, en español, inglés o neerlandés"),
-        L("Een wachtlijst voor als je vol zit", "A waiting list for when you're fully booked", "Lista de espera para cuando no quede sitio"),
-        L("Vooruitbetalen of een no-show-vergoeding, als je dat wilt", "Prepayment or a no-show fee, if you want one", "Pago por adelantado o cargo por no presentarse, si lo quieres"),
-      ] },
-    { id: "paid", title: L("Betaald worden", "Get paid", "Cobra"),
-      lead: L("0% commissie: wat je klant betaalt, is van jou.", "0% commission: what your client pays is yours.", "0% de comisión: lo que paga tu cliente es tuyo."),
-      points: [
-        L("Een vast bedrag per maand, geen percentage per boeking", "One fixed monthly price, no cut per booking", "Una cuota fija al mes, sin porcentaje por reserva"),
-        L("Afrekenen met pin, contant, overschrijving of op rekening", "Check out by card, cash, bank transfer or on account", "Cobra con tarjeta, efectivo, transferencia o a cuenta"),
-        L("De factuur gaat automatisch per mail naar je klant", "The invoice is emailed to your client automatically", "La factura se envía automáticamente por correo a tu cliente"),
-        L("Omzet en rapporten, ook als Excel voor je boekhouder", "Revenue and reports, also as Excel for your accountant", "Ingresos e informes, también en Excel para tu gestor"),
-      ] },
-    { id: "keep", title: L("Klanten terug laten komen", "Keep clients coming back", "Haz que vuelvan"),
-      lead: L("Vellu onthoudt alles en verstuurt de berichten.", "Vellu remembers everything and sends the messages.", "Vellu lo recuerda todo y envía los mensajes."),
-      points: [
-        L("Bevestiging, herinnering en follow-up gaan vanzelf per mail", "Confirmation, reminder and follow-up go out by email on their own", "Confirmación, recordatorio y seguimiento se envían solos por correo"),
-        L("Na elk bezoek een verzoek om een review", "A review request after every visit", "Una solicitud de reseña después de cada visita"),
-        L("Stempelkaart en verjaardagscodes", "Loyalty card and birthday codes", "Tarjeta de fidelidad y códigos de cumpleaños"),
-        L("Per klant notities en advies van elk bezoek", "Notes and advice from every visit, per client", "Notas y consejos de cada visita, por cliente"),
-      ] },
-    { id: "run", title: L("Je salon runnen", "Run your salon", "Gestiona tu salón"),
-      lead: L("Agenda, team en cijfers op één plek.", "Calendar, team and numbers in one place.", "Agenda, equipo y cifras en un solo lugar."),
-      points: [
-        L("Elke medewerker een eigen login, agenda en diensten", "Each staff member gets their own login, calendar and services", "Cada profesional con su propio acceso, agenda y servicios"),
-        L("Werkt als app op je telefoon, en je afspraken staan ook in je eigen agenda", "Works as an app on your phone, and your appointments show up in your own calendar too", "Funciona como app en tu móvil, y tus citas aparecen también en tu propio calendario"),
-        L("Klanten en afspraken overzetten uit je oude systeem", "Bring your clients and appointments over from your old system", "Pasa tus clientes y citas desde tu sistema anterior"),
-        L("Kassa, voorraad en kortingscodes", "Till, stock and discount codes", "Caja, inventario y códigos de descuento"),
-      ] },
-  ];
+  // Tekst in landingCopy.js (ook in de HTML voor crawlers).
+  const themes = themesOf(lang);
   const [active, setActive] = useState(0);
   // Het vorige beeld krijgt .out, zodat het eigen uitgang-animatie speelt
   // terwijl het nieuwe binnenkomt (Faisal 12-11: "smoother en cinematic").
@@ -547,9 +523,20 @@ function AtFeatureThemes({ lang }) {
 // salons, geen keurmerken zonder bron, geen regio's als grens (Faisal 11-11).
 // Interne links zijn echte <a href> (vindbaar), met een klik die soepel
 // scrollt of binnen de app navigeert.
-function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onFinderPrefetch, onNavigate, onOpenFaq }) {
-  const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+function AtFooter({ lang, maxW, pad, onScrollTo, onFinder, onFinderPrefetch, onNavigate, onOpenFaq }) {
+  // Tekst en links in landingCopy.js (ook in de HTML voor crawlers); hier
+  // alleen de klik: soepel scrollen of binnen de app navigeren.
+  const f = footerOf(lang);
   const go = (fn) => (e) => { e.preventDefault(); fn(); };
+  const clicks = {
+    pricing: { onClick: go(() => onScrollTo("pricing")) },
+    howItWorks: { onClick: go(() => onScrollTo("how-it-works")) },
+    example: { onClick: go(() => onNavigate("/bloomstudio")) },
+    switching: { onClick: go(onOpenFaq) },
+    signIn: { onClick: go(() => onNavigate("/owner")) },
+    finder: { onClick: go(onFinder), onPointerEnter: onFinderPrefetch, onFocus: onFinderPrefetch },
+    faq: { onClick: go(() => onScrollTo("faq")) },
+  };
   return (
     <footer className="at-footer" style={{ borderTop: `1px solid ${BONE}22`, position: "relative" }}>
       {/* Onderrand via .at-footer-inner: op de telefoon extra ruimte zodat de
@@ -557,50 +544,26 @@ function AtFooter({ lang, t, maxW, pad, onScrollTo, onFinder, onFinderPrefetch, 
       <div className="at-footer-inner" style={{ maxWidth: maxW, margin: "0 auto", paddingTop: "clamp(30px, 5vw, 48px)", paddingLeft: pad, paddingRight: pad }}>
         <div className="at-foot-grid">
           <div className="at-foot-brand">
-            <div className="at-foot-h">{L("Over Vellu", "About Vellu", "Sobre Vellu")}</div>
-            <p className="at-foot-text">{L(
-              "Je eigen boekingspagina, voor elke beautyprofessional: nail techs, lash artists, kappers en meer. Zonder commissie.",
-              "Your own booking page, for every beauty professional: nail techs, lash artists, hairdressers and more. No commission.",
-              "Tu propia página de reservas, para cada profesional de la belleza: manicuristas, lash artists, peluqueros y más. Sin comisiones.")}</p>
+            <div className="at-foot-h">{f.about.title}</div>
+            <p className="at-foot-text">{f.about.text}</p>
             <p className="at-foot-text">
-              {L("Gemaakt door", "Made by", "Creado por")} <a href="https://mirahventures.com" target="_blank" rel="noopener noreferrer" className="at-foot-inline">Mirah Ventures</a>.
+              {f.about.madeBy} <a href={f.about.maker.href} target="_blank" rel="noopener noreferrer" className="at-foot-inline">{f.about.maker.name}</a>.
             </p>
-            <a href="mailto:mirahventures@vellu.cc" className="at-foot-mail"><NavIcon name="mail" size={14} color="currentColor" />mirahventures@vellu.cc</a>
+            <a href={`mailto:${f.about.email}`} className="at-foot-mail"><NavIcon name="mail" size={14} color="currentColor" />{f.about.email}</a>
           </div>
-          <nav aria-label={L("Voor salons", "For salons", "Para salones")}>
-            <div className="at-foot-h">{L("Voor salons", "For salons", "Para salones")}</div>
-            <ul className="at-foot-links">
-              <li><a href="#pricing" onClick={go(() => onScrollTo("pricing"))}>{L("Prijzen", "Pricing", "Precios")}</a></li>
-              <li><a href="#how-it-works" onClick={go(() => onScrollTo("how-it-works"))}>{L("Hoe werkt het", "How it works", "Cómo funciona")}</a></li>
-              <li><a href="/bloomstudio" onClick={go(() => onNavigate("/bloomstudio"))}>{L("Bekijk een voorbeeldpagina", "See an example page", "Ver una página de ejemplo")}</a></li>
-              <li><a href="#faq" onClick={go(onOpenFaq)}>{L("Overstappen? Neem je klanten mee", "Switching? Bring your clients", "¿Te cambias? Trae a tus clientes")}</a></li>
-              <li><a href="/owner" onClick={go(() => onNavigate("/owner"))}>{L("Inloggen", "Sign in", "Iniciar sesión")}</a></li>
-            </ul>
-          </nav>
-          <nav aria-label={L("Voor klanten", "For clients", "Para clientes")}>
-            <div className="at-foot-h">{L("Voor klanten", "For clients", "Para clientes")}</div>
-            <ul className="at-foot-links">
-              <li><a href="#find-salon-section" onClick={go(onFinder)} onPointerEnter={onFinderPrefetch} onFocus={onFinderPrefetch}>{L("Zoek een salon", "Find a salon", "Buscar un salón")}</a></li>
-            </ul>
-            <p className="at-foot-note">{L(
-              "Afspraak annuleren? Gebruik de link in je bevestigingsmail.",
-              "Need to cancel? Use the link in your confirmation email.",
-              "¿Necesitas cancelar? Usa el enlace de tu correo de confirmación.")}</p>
-          </nav>
-          <nav aria-label={L("Hulp en info", "Help and info", "Ayuda e información")}>
-            <div className="at-foot-h">{L("Hulp & info", "Help & info", "Ayuda e info")}</div>
-            <ul className="at-foot-links">
-              <li><a href="/contact">Contact</a></li>
-              <li><a href="#faq" onClick={go(() => onScrollTo("faq"))}>{L("Veelgestelde vragen", "FAQ", "Preguntas frecuentes")}</a></li>
-              <li><a href="/privacy">Privacy</a></li>
-              <li><a href="/terms">{t.terms}</a></li>
-              <li><a href="/dpa">{t.dpa}</a></li>
-            </ul>
-          </nav>
+          {f.columns.map((col) => (
+            <nav key={col.id} aria-label={col.aria}>
+              <div className="at-foot-h">{col.title}</div>
+              <ul className="at-foot-links">
+                {col.links.map((l) => <li key={l.id}><a href={l.href} {...clicks[l.id]}>{l.label}</a></li>)}
+              </ul>
+              {col.note && <p className="at-foot-note">{col.note}</p>}
+            </nav>
+          ))}
         </div>
         <div className="at-foot-bottom">
           <span>© {new Date().getFullYear()} Vellu</span>
-          <span>Mirah Ventures · KVK 42045867 · BTW NL005453873B29</span>
+          <span>{f.company}</span>
         </div>
       </div>
     </footer>
@@ -1018,14 +981,15 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   const startLabel = !invited ? t.startFree
     : refLonger ? (lang === "nl" ? `Probeer ${refReward} gratis` : lang === "es" ? `Prueba ${refReward} gratis` : `Try ${refReward} free`)
     : (lang === "nl" ? "Start je gratis maand" : lang === "es" ? "Empieza tu mes gratis" : "Start your free month");
-  const freeChip = !invited ? (lang === "nl" ? "14 dagen gratis" : lang === "es" ? "14 días gratis" : "14 days free")
+  const freeChip = !invited ? freeChipOf(lang)
     : refLonger ? (lang === "nl" ? `${refReward} gratis` : lang === "es" ? `${refReward} gratis` : `${refReward} free`)
     : (lang === "nl" ? "1e maand gratis" : lang === "es" ? "primer mes gratis" : "1st month free");
-  useSEO({
-    title: lang === "nl" ? "Vellu - Beauty Booking Platform | 0% Commissie" : lang === "es" ? "Vellu - Plataforma de reservas de belleza | 0% de comisión" : "Vellu - Beauty Booking Platform | 0% Commission",
-    description: lang === "nl" ? "Je eigen boekingspagina met jouw naam, jouw kleuren en jouw diensten. Vast tarief, 0% commissie." : lang === "es" ? "Tu propia página de reservas con tu nombre, tus colores y tus servicios. Precio fijo, 0% de comisión." : "Your own booking page with your name, your colors and your services. Fixed price, 0% commission.",
-    url: "https://www.vellu.cc/"
-  });
+  useSEO(homeSeoOf(lang));
+  // Teksten van de homepage, ook in de HTML voor crawlers (landingCopy.js).
+  const hero = heroOf(lang);
+  const showcase = showcaseOf(lang);
+  const pricing = pricingOf(lang);
+  const faqContact = faqContactOf(lang);
   const [faqOpen, setFaqOpen] = useState(null);
   // Alle salons zoeken: klapt open onder de uitgelichte salons (11-11-2026);
   // de zoeker laadt pas dan (scheelt de omslagfoto's van alle salons).
@@ -1194,99 +1158,25 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
     window.open("/" + clean, "_blank", "noopener");
   };
 
-  const marqueeWords = lang === "nl"
-    ? ["Nagelstylistes", "Lash artists", "Brow studio's", "Kappers", "Barbers", "PMU-specialisten", "Huidtherapeuten", "Make-up artists"]
-    : lang === "es"
-      ? ["Manicuristas", "Artistas de pestañas", "Estudios de cejas", "Peluquerías", "Barberos", "Especialistas en PMU", "Esteticistas", "Maquilladoras"]
-      : ["Nail artists", "Lash techs", "Brow studios", "Hairdressers", "Barbers", "PMU artists", "Skin therapists", "Makeup artists"];
+  const marqueeWords = marqueeOf(lang);
 
   // Zelfde inhoud als de andere richting; alleen de vorm verschilt.
-  const steps = [
-    { n: "1", title: t.step1, desc: t.step1d },
-    { n: "2", title: t.step2, desc: t.step2d },
-    { n: "3", title: t.step3, desc: t.step3d },
-  ];
+  const steps = stepsOf(lang);
 
-  // Zes vragen i.p.v. tien (Faisal 15-09: "te veel vragen, voeg samen"):
-  // wat+voor wie, kosten+commissie+verschil met platformen, proberen, team,
-  // herinneringen+annuleren, klanten meenemen. In drie talen (Spaans viel
-  // eerst terug op Engels, L3-09).
-  // Volgorde (11-11-2026): de overstap-vraag blijft de LAATSTE, de footerlink
-  // "Overstappen?" opent faqs.length - 1. Opzeggen = knop "Abonnement
-  // opzeggen" in het dashboard, toegang tot het einde van de betaalde periode
-  // (voorwaarden + OwnerApp); klanten boeken zonder account (book-appointment
-  // krijgt alleen naam/e-mail/telefoon, ClientApp kent geen login).
-  const faqs = lang === "es" ? [
-    ["¿Qué es Vellu y para quién es?", "Vellu te da tu propia página de reservas en vellu.cc/tu-nombre. Los clientes reservan directamente contigo, sin intermediarios, y tú gestionas todo desde tu panel. Hecho para profesionales independientes de la belleza: manicuristas, artistas de pestañas, especialistas en cejas, peluquerías y salones, solos o con equipo."],
-    ["¿Cuánto cuesta y por qué sin comisión?", "Starter cuesta €19 al mes y Professional €35 al mes. Precio fijo, 0% de comisión, sin costes ocultos: nunca pagas por reserva ni por cliente nuevo, y con Professional todo tu equipo está incluido. Además tienes tu propia página con tu marca en lugar de un perfil en un buscador: tus clientes siguen siendo tus clientes. Los precios de Vellu son en euros; en tu página de reservas tus clientes ven tus precios en la moneda de tu país."],
-    ["¿Puedo probarlo primero, y qué pasa después?", "Sí. Cada salón nuevo empieza con 14 días de prueba gratis, o un mes si otro salón te ha invitado. Configura tu página, recibe reservas y después decide si sigues con Starter o Professional. Recibes un recordatorio tres días antes del final y otro el último día. Si no eliges nada, la prueba termina sin más; después aún puedes elegir un plan."],
-    ["¿Puedo cancelar cuando quiera?", "Sí, directamente desde tu panel. No se te vuelve a cobrar y tu plan sigue activo hasta el final del periodo que ya has pagado."],
-    ["¿Puede mi equipo gestionar su propia agenda?", "Sí. Con el plan Professional cada miembro del equipo tiene su propio acceso. Solo ve sus propias citas y gestiona sus propios servicios y horarios."],
-    ["¿Reciben recordatorios los clientes y cómo cancelan?", "Sí, automáticamente: una confirmación al reservar, un recordatorio 24 horas antes y, después de la visita, un seguimiento que pide una reseña. Cancelan con el enlace de su correo de confirmación; tú decides hasta cuándo se puede."],
-    ["¿Mis clientes necesitan una app o una cuenta?", "No. Tus clientes reservan en tu página desde su propio navegador, en el móvil o el ordenador. Rellenan su nombre y sus datos de contacto y reciben la confirmación por correo. Nada que descargar, ninguna cuenta que crear."],
-    ["¿Puedo traer mis clientes y citas de otro sistema?", "Sí. Exporta tus clientes y próximas citas de tu sistema actual como Excel o CSV e impórtalos en tu panel. Lo ves todo antes de guardar y tus clientes no reciben una segunda confirmación. ¿No lo consigues? Contáctanos y te ayudamos gratis."],
-  ] : lang === "nl" ? [
-    ["Wat is Vellu, en voor wie is het?", "Vellu geeft jou je eigen boekingspagina op vellu.cc/jouw-naam. Klanten boeken direct bij jou, zonder tussenpartij, en jij beheert alles vanuit je dashboard. Gemaakt voor onafhankelijke beauty professionals: nail techs, lash artists, brow specialists, kappers en salons, solo of met een team."],
-    ["Wat kost het, en waarom geen commissie?", "Starter is €19 per maand, Professional €35 per maand. Vast tarief, 0% commissie, geen verborgen kosten: je betaalt nooit per boeking of per nieuwe klant, en bij Professional is je hele team inbegrepen. Bovendien krijg je je eigen merkpagina in plaats van een profiel in een zoekplatform: jouw klanten blijven jouw klanten. De prijzen van Vellu zijn in euro's; op je boekingspagina zien je klanten jouw prijzen in de valuta van je land."],
-    ["Kan ik het eerst uitproberen, en wat gebeurt er daarna?", "Ja. Elke nieuwe salon start met 14 dagen gratis proberen, of een maand als een andere salon je heeft uitgenodigd. Zet je pagina op, ontvang boekingen en kies daarna of je doorgaat met Starter of Professional. Drie dagen voor het einde en op de laatste dag krijg je een herinnering. Kies je niets, dan stopt de proef vanzelf; je kunt daarna alsnog een abonnement kiezen."],
-    ["Kan ik op elk moment opzeggen?", "Ja, gewoon vanuit je dashboard. Je wordt daarna niet meer afgeschreven en je abonnement blijft actief tot het einde van de periode die je al hebt betaald."],
-    ["Kunnen mijn medewerkers hun eigen agenda beheren?", "Ja. Met het Professional-plan krijgt elke medewerker een eigen login. Ze zien alleen hun eigen afspraken en beheren hun eigen diensten en werktijden."],
-    ["Krijgen klanten herinneringen, en hoe annuleren ze?", "Ja, automatisch: een bevestiging bij het boeken, een herinnering 24 uur van tevoren en na het bezoek een follow-up voor een review. Annuleren gaat via de link in hun bevestigingsmail; jij bepaalt tot wanneer dat kan."],
-    ["Hebben mijn klanten een app of account nodig?", "Nee. Klanten boeken op jouw pagina in hun eigen browser, op hun telefoon of computer. Ze vullen hun naam en contactgegevens in en krijgen de bevestiging per mail. Niets downloaden, geen account aanmaken."],
-    ["Kan ik mijn klanten en afspraken meenemen van een ander systeem?", "Ja. Exporteer je klanten en komende afspraken uit je huidige systeem als Excel of CSV en importeer ze in je dashboard. Je ziet alles voordat het wordt opgeslagen, en je klanten krijgen geen tweede bevestiging. Lukt het niet? Neem contact op en we helpen je gratis."],
-  ] : [
-    ["What is Vellu, and who is it for?", "Vellu gives you your own booking page at vellu.cc/your-name. Clients book directly with you, no middleman, and you manage everything from your dashboard. Built for independent beauty professionals: nail techs, lash artists, brow specialists, hairdressers and salons, solo or with a team."],
-    ["What does it cost, and why no commission?", "Starter is €19 a month, Professional €35 a month. Fixed price, 0% commission, no hidden fees: you never pay per booking or per new client, and on Professional your whole team is included. And you get your own branded page instead of a profile in a marketplace: your clients stay your clients. Vellu's prices are in euros; on your booking page your clients see your prices in your country's currency."],
-    ["Can I try it first, and what happens after?", "Yes. Every new salon starts with a 14-day free trial, or a month if another salon invited you. Set up your page, take bookings and then decide whether to continue with Starter or Professional. You get a reminder three days before the end and on the last day. If you don't choose, the trial simply stops; you can still pick a plan later."],
-    ["Can I cancel anytime?", "Yes, straight from your dashboard. You won't be charged again, and your plan stays active until the end of the period you've already paid for."],
-    ["Can my staff manage their own agenda?", "Yes. With the Professional plan, each staff member gets their own login. They only see their own appointments and manage their own services and hours."],
-    ["Do clients get reminders, and how do they cancel?", "Yes, automatically: a confirmation when they book, a reminder 24 hours before, and a follow-up after the visit asking for a review. Cancelling goes through the link in their confirmation email; you set the cancellation deadline."],
-    ["Do my clients need an app or an account?", "No. Clients book on your page in their own browser, on their phone or computer. They fill in their name and contact details and get the confirmation by email. Nothing to download, no account to create."],
-    ["Can I bring my clients and appointments from another system?", "Yes. Export your clients and upcoming appointments from your current system as Excel or CSV and import them in your dashboard. You see everything before it's saved, and your clients don't get a second confirmation. Stuck? Contact us and we'll help for free."],
-  ];
+  // De vragen staan in landingCopy.js (ook in de HTML voor crawlers en in
+  // het JSON-LD-blok). De overstap-vraag blijft de LAATSTE: de footerlink
+  // "Overstappen?" opent faqs.length - 1.
+  const faqs = faqsOf(lang);
 
-  const plans = [
-    // Volledige lijsten (11-11-2026): Starter noemde maar zes dingen terwijl
-    // stempelkaart, verjaardagscodes, aanbetaling, no-show-vergoeding,
-    // wachtlijst, facturen en importeren ook in Starter zitten. Pro-only volgens
-    // de code (isStarter/UpgradeCard): kassa en producten, analytics,
-    // kortingscodes, nieuwsbrief, locaties, eigen login per
-    // medewerker, meer dan 3 medewerkers, eigen lettertype. Wijzigt de
-    // afscherming in OwnerApp, dan deze lijsten mee.
-    // 30-11-2026: "Aanbetaling" klopte niet (alleen het hele bedrag vooraf,
-    // geen deel) en Vellu int de no-show-vergoeding niet, die legt het vast.
-    // "Facturen automatisch verstuurd" klopte ook niet: Vellu maakt de factuur,
-    // de salon verstuurt hem zelf.
-    { name: "Starter", price: 19, popular: false, features: {
-      nl: ["Eigen boekingspagina in NL, EN en ES", "Bevestigingen en herinneringen per mail", "Reviews na elk bezoek", "Facturen automatisch aangemaakt", "Stempelkaart en verjaardagscodes", "Vooruitbetalen en no-showbeleid", "Wachtlijst", "Eigen branding & logo", "Tot 3 medewerkers", "Klanten en afspraken importeren", "Klantenlijst exporteren"],
-      en: ["Your own booking page in EN, NL and ES", "Email confirmations and reminders", "Reviews after every visit", "Invoices created automatically", "Stamp card and birthday codes", "Prepayment and no-show policy", "Waitlist", "Custom branding & logo", "Up to 3 staff members", "Import clients and appointments", "Export your client list"],
-      es: ["Tu página de reservas en ES, NL y EN", "Confirmaciones y recordatorios por correo", "Reseñas después de cada visita", "Facturas creadas automáticamente", "Tarjeta de sellos y códigos de cumpleaños", "Pago por adelantado y política de no-show", "Lista de espera", "Tu propia marca y logo", "Hasta 3 miembros del equipo", "Importa clientes y citas", "Exporta tu lista de clientes"] } },
-    { name: "Professional", price: 35, popular: true, features: {
-      nl: ["Alles van Starter +", "Onbeperkt medewerkers", "Eigen login per medewerker", "Kassa, productverkoop en voorraad", "Analytics-dashboard", "Kortingscodes", "Nieuwsbrief naar al je klanten", "Meerdere locaties", "Eigen lettertype op je pagina", "Prioriteit support"],
-      en: ["Everything in Starter +", "Unlimited staff members", "Own login for each staff member", "Till, product sales and stock", "Analytics dashboard", "Discount codes", "Newsletter to all your clients", "Multiple locations", "Your own font on your page", "Priority support"],
-      es: ["Todo lo de Starter +", "Miembros del equipo ilimitados", "Acceso propio para cada miembro", "Caja, venta de productos e inventario", "Panel de analíticas", "Códigos de descuento", "Boletín para todos tus clientes", "Varias ubicaciones", "Tu propia tipografía en tu página", "Soporte prioritario"] } },
-  ];
+  // Abonnementen en hun lijsten: landingCopy.js (ook in de HTML voor
+  // crawlers en in het JSON-LD-blok). Wijzigt de afscherming in OwnerApp,
+  // dan die lijsten mee.
+  const plans = PLANS;
 
-  // Gestructureerde gegevens voor zoekmachines (11-11-2026): wie Vellu is,
-  // het product met de twee prijzen, en de veelgestelde vragen zoals ze op de
-  // pagina staan (in de taal van de bezoeker). Alleen op de homepage — de
-  // salonpagina's delen index.html, dus dit hoort niet statisch daarin. Geen
-  // beoordelingen of aantallen: die zouden we niet kunnen onderbouwen.
+  // Gestructureerde gegevens voor zoekmachines (11-11-2026), in de taal van
+  // de bezoeker: homeSchema.js (zelfde blok als in de HTML voor crawlers).
   useEffect(() => {
-    const data = {
-      "@context": "https://schema.org",
-      "@graph": [
-        { "@type": "Organization", "@id": "https://www.vellu.cc/#org", name: "Vellu", url: "https://www.vellu.cc/", logo: "https://www.vellu.cc/icon-512-v2.png", email: "mirahventures@vellu.cc",
-          parentOrganization: { "@type": "Organization", name: "Mirah Ventures" } },
-        { "@type": "WebSite", "@id": "https://www.vellu.cc/#site", url: "https://www.vellu.cc/", name: "Vellu", inLanguage: lang, publisher: { "@id": "https://www.vellu.cc/#org" } },
-        { "@type": "SoftwareApplication", name: "Vellu", applicationCategory: "BusinessApplication", operatingSystem: "Web, iOS, Android",
-          description: lang === "nl" ? "Boekingssysteem voor salons: eigen boekingspagina, herinneringen, kassa en facturen. Vast tarief, 0% commissie." : lang === "es" ? "Sistema de reservas para salones: página de reservas propia, recordatorios, caja y facturas. Precio fijo, 0% de comisión." : "Booking system for salons: your own booking page, reminders, till and invoices. Fixed price, 0% commission.",
-          publisher: { "@id": "https://www.vellu.cc/#org" },
-          offers: plans.map((p) => ({ "@type": "Offer", name: p.name, price: String(p.price), priceCurrency: "EUR", category: "subscription",
-            priceSpecification: { "@type": "UnitPriceSpecification", price: String(p.price), priceCurrency: "EUR", unitText: "MONTH" } })) },
-        { "@type": "FAQPage", mainEntity: faqs.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
-      ],
-    };
+    const data = homeJsonLd(lang);
     const el = document.createElement("script");
     el.type = "application/ld+json";
     el.id = "vellu-ld";
@@ -1294,7 +1184,6 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
     document.getElementById("vellu-ld")?.remove();
     document.head.appendChild(el);
     return () => el.remove();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang]);
 
   const maxW = 1080;
@@ -1689,23 +1578,17 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
               </HeroEnter>
               <HeroEnter ready={heroReady} delay={840}>
                 <div className="at-stats" style={{ marginTop: 30 }}>
-                  {[
-                    { num: "0%", nl: "Commissie", en: "Commission", es: "Comisión" },
-                    { num: "24/7", nl: "Online boekbaar", en: "Bookable online", es: "Reservas online" },
-                    { num: "€19", nl: "Vast per maand", en: "Fixed per month", es: "Fijo al mes" },
-                  ].map((s, i) => (
+                  {hero.stats.map((s, i) => (
                     <div key={i} style={{ padding: "0 min(30px, max(min(14px, calc(10px + (100vw - 320px) * 0.2)), 2.6vw))", borderLeft: i === 0 ? "none" : `1px solid ${PUTTY}`, opacity: heroReady ? 1 : 0, transform: heroReady ? "none" : "translateY(10px)", transition: `opacity 0.6s ease ${860 + i * 110}ms, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${860 + i * 110}ms` }}>
                       <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(34px, 4.1vw, 46px)", fontWeight: 300, color: INK, lineHeight: 1 }}>{s.num}</div>
-                      <div style={{ fontSize: 9.5, color: EARTH, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 6 }}>{lang === "nl" ? s.nl : lang === "es" ? s.es : s.en}</div>
+                      <div style={{ fontSize: 9.5, color: EARTH, letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 6 }}>{s.label}</div>
                     </div>
                   ))}
                 </div>
               </HeroEnter>
               <HeroEnter ready={heroReady} delay={1080}>
                 <div data-hero-usedby style={{ marginTop: 16, fontSize: 11, color: EARTH, letterSpacing: "0.05em", textAlign: "center" }}>
-                  {lang === "nl" ? "Gebruikt door verschillende soorten beautyprofessionals"
-                    : lang === "es" ? "Usado por distintos tipos de profesionales de la belleza"
-                    : "Used by different types of beauty professionals"}
+                  {hero.usedBy}
                 </div>
               </HeroEnter>
               <HeroEnter ready={heroReady} delay={1160}>
@@ -1720,7 +1603,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                 <div style={{ textAlign: "center", marginTop: 2 }}>
                   <button onClick={() => navigate("/bloomstudio")}
                     style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, padding: "6px 2px" }}>
-                    {lang === "nl" ? "Bekijk een live voorbeeldpagina" : lang === "es" ? "Ver una página de ejemplo en vivo" : "See a live example page"} <ArrowIcon size={11} />
+                    {hero.exampleLink} <ArrowIcon size={11} />
                   </button>
                 </div>
               </ParallaxLayer>
@@ -1751,18 +1634,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                 waardoor een eigenaar dit bewijs oversloeg. De salons blijven
                 in het licht staan (naam, specialiteit, boekknop), zonder op te
                 scheppen over aantallen. */}
-            <AtHead title={lang === "nl" ? "Echte salons, echte pagina's" : lang === "es" ? "Salones reales, páginas reales" : "Real salons, real pages"} accent={lang === "nl" ? "echte pagina's" : lang === "es" ? "páginas reales" : "real pages"}
-              sub={lang === "nl" ? "Zo ziet jouw pagina eruit: je eigen naam, kleuren, foto's en behandelingen. Neem een kijkje bij deze salons, of boek meteen bij ze." : lang === "es" ? "Así se ve tu página: tu nombre, tus colores, tus fotos y tus tratamientos. Echa un vistazo a estos salones o reserva con ellos al momento." : "This is what your page looks like: your own name, colours, photos and treatments. Take a look at these salons, or book with them right away."} tone="putty" />
+            <AtHead title={showcase.title} accent={showcase.accent}
+              sub={showcase.sub} tone="putty" />
             <div className="at-show-row">
-              {[
-                // bar = kleur van de bovenrand van de screenshot (de statusbalk
-                // loopt daarin door; gemeten 11-11-2026, bij een nieuwe
-                // screenshot opnieuw meten).
-                // Beauty By Eydy i.p.v. Brilliant Beauty (Faisal 11-11).
-                { slug: "beautybyeydy", bar: "#faf9f7", name: "Beauty By Eydy", place: "Kralendijk · Bonaire", what: { nl: "Polygel · BIAB · Manicure & pedicure", en: "Polygel · BIAB · Manicure & pedicure", es: "Polygel · BIAB · Manicura y pedicura" } },
-                { slug: "ttnbdenhaag", bar: "#faf9f7", name: "TTNB Den Haag", place: lang === "en" ? "The Hague · Netherlands" : lang === "es" ? "La Haya · Países Bajos" : "Den Haag · Nederland", what: { nl: "Acryl & polygel · BIAB · Pedicures", en: "Acrylic & polygel · BIAB · Pedicures", es: "Acrílico y polygel · BIAB · Pedicuras" } },
-                { slug: "mywhimsandmorebv", bar: "#faf9f7", name: "My Whims and More", place: "Kralendijk · Bonaire", what: { nl: "Gezichtsbehandelingen · Massage · Nagels", en: "Facials · Massage · Nails", es: "Faciales · Masaje · Uñas" } },
-              ].map((s, i) => (
+              {showcase.salons.map((s, i) => (
                 <Reveal key={s.slug} delay={i * 120}>
                   <div className={`at-show-item${i === 1 ? " mid" : ""}`}>
                     {/* Nieuw tabblad (Faisal 11-11): de bezoeker blijft op vellu.cc. */}
@@ -1778,16 +1653,16 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                               <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 1.5 }}>{[3, 5, 7, 9].map((h) => <span key={h} style={{ width: 2.2, height: h, borderRadius: 1, background: ink }} />)}<span style={{ width: 15, height: 8, borderRadius: 2.5, border: `1px solid ${ink}`, marginLeft: 4, padding: 1, boxSizing: "border-box", display: "inline-block" }}><span style={{ display: "block", width: "70%", height: "100%", borderRadius: 1, background: ink }} /></span></span>
                             </div>
                           ); })()}
-                          <img src={`/showcase/${s.slug}.jpg`} alt={lang === "nl" ? `Boekingspagina van ${s.name}` : lang === "es" ? `Página de reservas de ${s.name}` : `${s.name} booking page`} loading="lazy" decoding="async" width="546" height="1181" />
+                          <img src={`/showcase/${s.slug}.jpg`} alt={s.alt} loading="lazy" decoding="async" width="546" height="1181" />
                         </div>
                       </div>
                     </a>
                     <div style={{ textAlign: "center", marginTop: 16, maxWidth: 230, marginLeft: "auto", marginRight: "auto" }}>
                       <div style={{ fontFamily: OSW, fontSize: 27.5, color: INK }}>{s.name}</div>
                       <div style={{ fontSize: 11, color: EARTH, letterSpacing: "0.08em", marginTop: 2 }}>{s.place}</div>
-                      <div data-show-what style={{ fontSize: 12.5, color: P.textSub, marginTop: 8, lineHeight: 1.45 }}>{lang === "nl" ? s.what.nl : lang === "es" ? s.what.es : s.what.en}</div>
+                      <div data-show-what style={{ fontSize: 12.5, color: P.textSub, marginTop: 8, lineHeight: 1.45 }}>{s.what}</div>
                       <a href={`/${s.slug}`} target="_blank" rel="noopener" data-show-book style={{ marginTop: 14, padding: "11px 20px", borderRadius: R, border: `1px solid ${INK}`, background: "transparent", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 10.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: INK, display: "inline-flex", alignItems: "center", gap: 7, textDecoration: "none" }}>
-                        {lang === "nl" ? "Bekijk & boek" : lang === "es" ? "Ver y reservar" : "View & book"} <ArrowIcon size={10} />
+                        {showcase.book} <ArrowIcon size={10} />
                       </a>
                     </div>
                   </div>
@@ -1909,7 +1784,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           </Reveal>
           <div className="at-price-grid">
             {plans.map((plan, i) => {
-              const yearlyTotal = plan.price * 10;
+              const yearlyTotal = yearlyTotalOf(plan.price);
               const displayPrice = billingCycle === "yearly" ? yearlyTotal : plan.price;
               const displaySuffix = billingCycle === "yearly" ? t.perYear : t.perMonth;
               const dark = plan.popular;
@@ -1928,7 +1803,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     <div className={`at-yearline${billingCycle === "yearly" ? " open" : ""}`} aria-hidden={billingCycle !== "yearly"}>
                       <div>
                         <div style={{ fontSize: 11, paddingTop: 6, color: dark ? `${BONE}99` : P.textSub }}>
-                          {nums(t.yearlyEquivalent.replace("{m}", (yearlyTotal / 12).toFixed(2).replace(".", ",")))} · <span style={{ color: dark ? MUSHROOM : EARTH }}>{nums(t.twoMonthsFree)}</span>
+                          {nums(yearlyPerMonthOf(lang, plan.price))} · <span style={{ color: dark ? MUSHROOM : EARTH }}>{nums(t.twoMonthsFree)}</span>
                         </div>
                       </div>
                     </div>
@@ -1954,18 +1829,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           {/* De eerlijke vergelijking i.p.v. de oude rekensom: geen bedragen van
               andere platforms (die veranderen en verschillen per platform). */}
           <div data-pricing-honest style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: "clamp(18px, 2.4vw, 22px)", color: INK, marginTop: 26, lineHeight: 1.4, maxWidth: 640, marginLeft: "auto", marginRight: "auto", textAlign: "center" }}>
-            {lang === "nl"
-              ? "Je betaalt nooit per boeking of per nieuwe klant. Bij Professional is je hele team inbegrepen, voor één prijs."
-              : lang === "es"
-              ? "Nunca pagas por reserva ni por cliente nuevo. Con Professional todo tu equipo está incluido por un solo precio."
-              : "You never pay per booking or per new client. On Professional your whole team is included for one price."}
+            {pricing.honest}
           </div>
           <div style={{ fontSize: 11.5, color: ESPRESSO_DEEP, marginTop: 12, lineHeight: 1.6, maxWidth: 560, marginLeft: "auto", marginRight: "auto", textAlign: "center" }}>
-            {lang === "nl"
-              ? "Alle prijzen in euro's, incl. btw. Betaal je van buiten de eurozone? Je kaart rekent automatisch om."
-              : lang === "es"
-              ? "Todos los precios en euros, IVA incluido. ¿Pagas desde fuera de la zona euro? Tu tarjeta hace la conversión automáticamente."
-              : "All prices in euros, incl. VAT. Paying from outside the eurozone? Your card converts automatically."}
+            {pricing.note}
           </div>
           <AtPlanCompare lang={lang} yearly={billingCycle === "yearly"} onStart={() => ownerStart()} startLabel={startLabel} />
         </div>
@@ -2005,10 +1872,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           </Reveal>
           <Reveal delay={140}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 18, flexWrap: "wrap", padding: "26px 0 0", fontSize: 13, maxWidth: 760, margin: "0 auto", color: `${BONE}e6` }}>
-              <span>{lang === "nl" ? "Nog vragen? Stel ze in de chat linksonder, of mail ons —" : lang === "es" ? "¿Aún tienes preguntas? Pregunta en el chat abajo a la izquierda, o escríbenos —" : "Still have questions? Ask in the chat bottom-left, or email us —"}</span>
-              <a href="mailto:mirahventures@vellu.cc" style={{ color: BONE, borderBottom: `1px solid ${BONE}`, textDecoration: "none" }}>mirahventures@vellu.cc</a>
+              <span>{faqContact.lead}</span>
+              <a href={`mailto:${faqContact.email}`} style={{ color: BONE, borderBottom: `1px solid ${BONE}`, textDecoration: "none" }}>{faqContact.email}</a>
               <button className="btn-ghost" style={{ fontSize: 10, padding: "9px 18px", borderColor: BONE, color: BONE }} onClick={() => navigate("/contact")}>
-                {lang === "nl" ? "Neem contact op" : lang === "es" ? "Contáctanos" : "Contact us"}
+                {faqContact.button}
               </button>
             </div>
           </Reveal>
@@ -2043,18 +1910,13 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                 </button>
                 <button onClick={() => navigate("/bloomstudio")} data-finale-example
                   style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
-                  {lang === "nl" ? "Bekijk een live voorbeeldpagina" : lang === "es" ? "Ver una página de ejemplo en vivo" : "See a live example page"} <ArrowIcon size={11} />
+                  {hero.exampleLink} <ArrowIcon size={11} />
                 </button>
               </div>
             </Reveal>
             <Reveal delay={280}>
               <div data-finale-reassure style={{ marginTop: 26, fontSize: 12, color: MUSHROOM, letterSpacing: "0.04em", lineHeight: 1.8 }}>
-                {nums((lang === "nl"
-                  ? [freeChip, "0% commissie", "jouw klanten blijven jouw klanten"]
-                  : lang === "es"
-                    ? [freeChip, "0% de comisión", "tus clientes siguen siendo tuyos"]
-                    : [freeChip, "0% commission", "your clients stay yours"]
-                ).join("  ·  "))}
+                {nums(reassureOf(lang, freeChip))}
               </div>
             </Reveal>
           </div>
@@ -2082,7 +1944,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
             </div>
           </div>
           {/* Footer: wie er achter Vellu zit + links (AtFooter, 11-11-2026). */}
-          <AtFooter lang={lang} t={t} maxW={maxW} pad={pad}
+          <AtFooter lang={lang} maxW={maxW} pad={pad}
             onScrollTo={scrollToSection} onFinder={openFinder} onFinderPrefetch={prefetchFinder} onNavigate={navigate}
             onOpenFaq={() => { setFaqOpen(faqs.length - 1); setTimeout(() => scrollToSection("faq"), 60); }} />
         </div>

@@ -1,6 +1,15 @@
 import { useState, useEffect, useMemo, createContext, useContext, useRef, useId } from "react";
 import { supabase } from "./supabase.js";
-import { isUsCountry, dateLocaleFor, moneyLocaleFor, amountLabel, timeLabel, timesInText, numDateLabel } from "./regionFormat.js";
+import { isUsCountry, dateLocaleFor, amountLabel, timeLabel, timesInText, numDateLabel } from "./regionFormat.js";
+// Munten en bedragen, openingstijden en de vaste woorden van de boekingspagina:
+// gewone JS, gedeeld met api/og.js (de boekingspagina voor crawlers zonder
+// JavaScript, 20-12-2026). Ze worden hieronder nog steeds geëxporteerd.
+import { COUNTRIES, CURRENCIES, currencyForCountry, curSym, priceLabel, variantFromPrice } from "./money.js";
+import { DEFAULT_HOURS, DAY_FULL_NL, DAY_FULL_EN, DAY_FULL_ES } from "./salonHours.js";
+import { PAGE_TEXT } from "./salonPage.js";
+// De vaste woorden van de homepage (vellu.cc/): gewone JS, gedeeld met
+// api/og.js (de homepage als HTML voor crawlers zonder JavaScript, 20-12-2026).
+import { LANDING_TEXT } from "./landingText.js";
 
 // ─── THEME SYSTEM ─────────────────────────────────────────────
 const THEMES = {
@@ -1240,24 +1249,13 @@ const genTimes = (intervalMin = 30, startHour = 5, endHour = 23.5, anchor = null
 const SLOT_INTERVALS = [10, 15, 20, 30, 45, 60];
 const DAY_NL = ["zo","ma","di","wo","do","vr","za"];
 const DAY_EN = ["su","mo","tu","we","th","fr","sa"];
-const DAY_FULL_NL = ["Zondag","Maandag","Dinsdag","Woensdag","Donderdag","Vrijdag","Zaterdag"];
-const DAY_FULL_EN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+// DAY_FULL_NL / DAY_FULL_EN / DAY_FULL_ES staan in salonHours.js.
 const MON_NL = ["jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"];
 const MON_EN = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
 const DAY_ES = ["do","lu","ma","mi","ju","vi","sa"];
-const DAY_FULL_ES = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
 const MON_ES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 
-// Default business hours - all days 09:00-17:30, Sunday closed
-const DEFAULT_HOURS = {
-  0: { open: "09:00", close: "17:30", closed: true },  // Sunday
-  1: { open: "09:00", close: "17:30", closed: false }, // Monday
-  2: { open: "09:00", close: "17:30", closed: false }, // Tuesday
-  3: { open: "09:00", close: "17:30", closed: false }, // Wednesday
-  4: { open: "09:00", close: "17:30", closed: false }, // Thursday
-  5: { open: "09:00", close: "17:30", closed: false }, // Friday
-  6: { open: "09:00", close: "17:30", closed: true },  // Saturday
-};
+// Standaard openingstijden (DEFAULT_HOURS) staan in salonHours.js.
 
 // ─── LANGUAGE REGISTRY ───────────────────────────────────────
 // Add a new language in 2 steps:
@@ -1272,30 +1270,12 @@ const LANGUAGES = [
   { code: "es", label: "ES", name: "Español" },
 ];
 
-// ─── COUNTRY REGISTRY ────────────────────────────────────────
-// `defaultLang` is a suggestion used when the salon picks a country at
-// signup — they can still flip the language toggle. "launched" controls
-// whether a country shows up in the signup dropdown — flip to true as you
-// formally go live there. Tax lives in TAX_RULES below, never here: a rate
-// in two places is a rate that will disagree with itself.
-const COUNTRIES = [
-  { code: "NL", name: "Nederland / Netherlands", defaultLang: "nl", currency: "EUR", launched: true },
-  { code: "BE", name: "België / Belgium",        defaultLang: "nl", currency: "EUR", launched: true },
-  // Dutch Caribbean. `currency` IS read (see currencyForCountry / fmtMoney
-  // below) so prices show in the local currency.
-  { code: "AW", name: "Aruba",                   defaultLang: "nl", currency: "AWG", launched: true },
-  { code: "CW", name: "Curaçao",                 defaultLang: "nl", currency: "XCG", launched: true },
-  { code: "SX", name: "Sint Maarten",            defaultLang: "nl", currency: "XCG", launched: true },
-  { code: "BQ", name: "Bonaire, Saba, Sint Eustatius", defaultLang: "nl", currency: "USD", launched: true },
-  // Sinds 15-11-2026. Meerdere tijdzones: de salon kiest er een
-  // (US_TIMEZONES, profiles.timezone).
-  { code: "US", name: "United States",           defaultLang: "en", currency: "USD", launched: true },
-  { code: "DE", name: "Deutschland / Germany",   defaultLang: "en", currency: "EUR", launched: false },
-  { code: "FR", name: "France",                  defaultLang: "en", currency: "EUR", launched: false },
-  { code: "GB", name: "United Kingdom",          defaultLang: "en", currency: "GBP", launched: false },
-  { code: "ES", name: "España / Spain",          defaultLang: "en", currency: "EUR", launched: false },
-  { code: "IT", name: "Italia / Italy",          defaultLang: "en", currency: "EUR", launched: false },
-];
+// ─── COUNTRY REGISTRY + MUNTEN ───────────────────────────────
+// COUNTRIES, CURRENCIES, currencyForCountry, curSym en variantFromPrice staan
+// in money.js (gewone JS, 20-12-2026), net als de afrondregel van fmtPrice
+// (priceLabel): api/og.js bouwt er de boekingspagina voor crawlers mee en die
+// moet precies dezelfde bedragen tonen. Tax lives in TAX_RULES below, never in
+// the country registry.
 
 // ─── CURRENCY & TAX (per country) ────────────────────────────
 // One place that maps a salon's profiles.country_code to how money and tax are
@@ -1326,19 +1306,6 @@ const dateLocale = (lang) => dateLocaleFor(lang, FORMAT_REGION);
 // "2026-11-19" → "19-11-2026", VS "11/19/2026".
 const fmtNumDate = (d, withYear = true) => numDateLabel(d, FORMAT_REGION, withYear);
 
-const CURRENCIES = {
-  EUR: { code: "EUR", symbol: "€",     locale: "nl-NL" },
-  USD: { code: "USD", symbol: "$",     locale: "nl-NL" },
-  GBP: { code: "GBP", symbol: "£",     locale: "nl-NL" },
-  AWG: { code: "AWG", symbol: "Afl. ", locale: "nl-NL" }, // Aruban florin
-  // Caribische gulden — verving op 31 maart 2025 de Antilliaanse gulden (ANG)
-  // op Curaçao en Sint Maarten, 1:1. De centrale bank (CBCS) schrijft "Cg", maar
-  // Vellu toont bewust de ISO-code "XCG" (Faisal, 24-09-2026): eenduidig voor
-  // klanten, banken en boekhouders. Zelfde waarde in de edge functions
-  // (book-appointment, send-reminders, prepay-watch) — samen wijzigen.
-  XCG: { code: "XCG", symbol: "XCG ",  locale: "nl-NL" },
-};
-
 // The language the SALON OWNER receives system emails in, derived from the
 // salon's country (mirrors DUTCH_COUNTRIES/langFor in the edge functions):
 // NL/BE/AW/CW/BQ → nl, everything else → en. Distinct from the CLIENT's
@@ -1357,20 +1324,6 @@ const SALON_LANGS = ["nl", "en", "es"];
 function salonLangOf(profile) {
   const own = profile && profile.salon_lang;
   return SALON_LANGS.includes(own) ? own : ownerLangFor(profile && profile.country_code);
-}
-// Resolve a salon's currency from its country_code (fallback EUR for anything
-// unknown/missing, so existing behaviour is preserved).
-function currencyForCountry(countryCode) {
-  const country = COUNTRIES.find((c) => c.code === countryCode);
-  const cur = (country && CURRENCIES[country.currency]) || CURRENCIES.EUR;
-  // VS fase 2: een Amerikaanse salon schrijft $1,234.50 (ook in de PDF- en
-  // Excel-rapporten, die moneyLocale hieruit halen). Bonaire blijft nl-NL.
-  return isUsCountry(countryCode) ? { ...cur, locale: moneyLocaleFor(countryCode) } : cur;
-}
-// Just the currency symbol — the minimal swap for display spots that keep their
-// own number formatting (e.g. `${curSym(cc)}${price}` replacing `€${price}`).
-function curSym(countryCode) {
-  return currencyForCountry(countryCode).symbol;
 }
 // Full money format: symbol + locale-grouped number ($1,234.50 vs €1.234,50).
 // `decimals` defaults to 2; pass null to keep the number as-is (with grouping).
@@ -1395,21 +1348,9 @@ function fmtAmt(sym, n) {
 // rond bedrag zonder ",00" ("€38", "$1.250"), met centen precies als fmtAmt
 // ("€37,50"). Alleen voor wat de klant ziet; rapporten, facturen en de apps
 // van salon en team houden fmtAmt.
+// De regel zelf: priceLabel in money.js (gedeeld met api/og.js).
 function fmtPrice(sym, n) {
-  const s = fmtAmt(sym, n);
-  return s.endsWith(FORMAT_REGION === "US" ? ".00" : ",00") ? s.slice(0, -3) : s;
-}
-
-// "Vanaf"-prijs van een dienst met varianten: de laagste prijs, maar zonder
-// varianten van €0. Beauty By Eydy (11-11-2026) had bij drie diensten een
-// variant "Extra time" van €0, en de boekingspagina toonde "Vanaf $0,00"
-// terwijl de behandeling gewoon geld kost. Alleen als élke variant €0 is,
-// blijft het 0. Eén plek voor boekingspagina, eigenaars- en medewerkersapp.
-function variantFromPrice(variants) {
-  const prices = (variants || []).map((v) => parseFloat(v.price)).filter((p) => Number.isFinite(p));
-  if (!prices.length) return 0;
-  const paid = prices.filter((p) => p > 0);
-  return Math.min(...(paid.length ? paid : prices));
+  return priceLabel(sym, n, FORMAT_REGION);
 }
 
 // ─── TAX RULES (per jurisdictie) ─────────────────────────────
@@ -1575,7 +1516,7 @@ function ensurePageFontLoaded(key) {
 // so missing languages fall back to English instead of returning undefined.
 const _T_RAW = {
   nl: {
-    book:"Boeken", myAppts:"Afspraken", dashboard:"Dashboard", agenda:"Agenda", from:"Vanaf",
+    book:"Boeken", myAppts:"Afspraken", dashboard:"Dashboard", agenda:"Agenda", from:PAGE_TEXT.nl.from,
     invoices:"Facturen", settings:"Instellingen", selectService:"Kies een Behandeling",
     selectServiceSub:"Kies de behandeling die je wilt", selectDate:"Kies een Datum",
     selectDateSub:"Kies een datum en tijd", selectTime:"Kies een Tijd",
@@ -1601,10 +1542,10 @@ const _T_RAW = {
     signUp:"Registreren", signUpTitle:"Account Aanmaken",
     businessNameField:"Je salon (bijv. Studio Rosa)",
     slugField:"Jouw link (bijv. studio-rosa)",
-    createAccount:"Account Aanmaken", signIn:"Inloggen",
+    createAccount:"Account Aanmaken", signIn:LANDING_TEXT.nl.signIn,
     manageAppts:"Beheer je afspraken", earnings:"Inkomsten",
     appts:"afspraken", treatments:"behandelingen", sent:"Verstuurd", send:"Sturen",
-    min:"min", photos:"Foto's", addPhoto:"Foto toevoegen", noPhotos:"Nog geen foto's",
+    min:PAGE_TEXT.nl.min, photos:"Foto's", addPhoto:"Foto toevoegen", noPhotos:"Nog geen foto's",
     deletePhoto:"Verwijder", salonLink:"Jouw link", copyLink:"Kopieer",
     copied:"Gekopieerd!", serviceName:"Dienst naam (NL)", serviceNameEn:"Dienst naam (EN)",
     price:"Prijs (€)", duration:"Duur (min)", fillRequired:"Vul naam en prijs in",
@@ -1620,7 +1561,7 @@ const _T_RAW = {
     addToCalendar:"Toevoegen aan agenda", googleCalendar:"Google Agenda", appleCalendar:"Apple / Outlook",
     invoiceDetails:"Factuurgegevens", address:"Adres", kvkNumber:"KVK-nummer", btwId:"BTW-id", ibanNumber:"IBAN",
     invoicePrefix:"Factuur prefix", invoiceSettings:"Vul je factuurgegevens in om wettelijk correcte facturen te sturen",
-    reviews:"Reviews", writeReview:"Review schrijven", rating:"Beoordeling", reviewComment:"Hoe was je ervaring?",
+    reviews:PAGE_TEXT.nl.reviews, writeReview:"Review schrijven", rating:"Beoordeling", reviewComment:"Hoe was je ervaring?",
     submitReview:"Verstuur review", reviewSubmitted:"Bedankt voor je review!", noReviews:"Nog geen reviews",
     analytics:"Analytics", weeklyRevenue:"Omzet deze week", monthlyRevenue:"Omzet deze maand", yearlyRevenue:"Omzet dit jaar",
     totalRevenue:"Omzet (90 dagen)", totalAppts:"Afspraken (90 dagen)", avgRating:"Gem. beoordeling",
@@ -1785,25 +1726,25 @@ const _T_RAW = {
     minAdvance:"Minimaal van tevoren", maxAdvance:"Maximaal van tevoren",
     hours:"uur", days:"dagen",
     // Profile page
-    profileServices:"Diensten", profileTeam:"Team", profileGallery:"Galerij",
-    profileReviews:"Reviews", profileContact:"Contact",
+    profileServices:PAGE_TEXT.nl.profileServices, profileTeam:"Team", profileGallery:"Galerij",
+    profileReviews:"Reviews", profileContact:PAGE_TEXT.nl.profileContact,
     bookAppointment:"Boek een afspraak", bookNow:"Boek nu",
     openNow:"Open", closedNow:"Gesloten", closedToday:"Gesloten vandaag",
     closesAt:"Sluit om", opensAt:"Opent om",
-    viewOnMap:"Bekijk op kaart", contactUs:"Contact opnemen",
-    poweredBy:"Aangedreven door", noCommission:"0% commissie boekingsplatform",
+    viewOnMap:"Bekijk op kaart", contactUs:PAGE_TEXT.nl.contactUs,
+    poweredBy:PAGE_TEXT.nl.poweredBy, noCommission:"0% commissie boekingsplatform",
     writeAReview:"Schrijf een review", sortBy:"Sorteer op", highestRated:"Hoogst beoordeeld",
-    mostRecent:"Meest recent", openingHours:"Openingstijden",
+    mostRecent:"Meest recent", openingHours:PAGE_TEXT.nl.openingHours,
     backToProfile:"Terug naar profiel",
     nDaysAgo:"dagen geleden", nWeeksAgo:"weken geleden", nMonthsAgo:"maanden geleden",
     gallery:"Galerij", noGallery:"Nog geen foto's in de galerij",
     // Landing page
-    heroTag:"Voor nail techs, lash artists, kappers & meer",
-    heroTitle:"Jouw salon.", heroTitle2:"Jouw regels.", heroBrand:"Jouw omzet.",
-    heroSub:"Je eigen boekingspagina met jouw naam, jouw kleuren en jouw diensten. Vast tarief, 0% commissie. Live binnen 10 minuten.",
-    startFree:"Probeer 14 dagen gratis", howItWork:"Hoe werkt het?",
-    findSalonNav:"Klant? Vind een salon",
-    createPageNav:"Maak je pagina",
+    heroTag:LANDING_TEXT.nl.heroTag,
+    heroTitle:LANDING_TEXT.nl.heroTitle, heroTitle2:LANDING_TEXT.nl.heroTitle2, heroBrand:LANDING_TEXT.nl.heroBrand,
+    heroSub:LANDING_TEXT.nl.heroSub,
+    startFree:LANDING_TEXT.nl.startFree, howItWork:LANDING_TEXT.nl.howItWork,
+    findSalonNav:LANDING_TEXT.nl.findSalonNav,
+    createPageNav:LANDING_TEXT.nl.createPageNav,
     findSalonTitle:"Vind een salon of studio",
     findSalonSub:"Van nagelstudio tot kapper — zoek op naam, plaats of behandeling en boek direct online.",
     findSalonPh:"Zoek op naam, plaats of behandeling…",
@@ -1822,23 +1763,23 @@ const _T_RAW = {
     calcVelluCost:"Vellu (vast tarief)",
     calcSavingsYear:"Je houdt extra per jaar",
     calcFootnote:"Commissie-tarief is een marktindicatie (5–10%) van vergelijkbare booking platformen. Vellu = €19/maand of €15,83/maand bij jaarlijks. Geen verborgen kosten.",
-    yearlyEquivalent:"= €{m}/maand",
-    trustOrigin:"Gemaakt in Den Haag",
+    yearlyEquivalent:LANDING_TEXT.nl.yearlyEquivalent,
+    trustOrigin:"Gemaakt in Nederland",
     backToTop:"Naar boven",
-    liveIn3:"In 3 stappen live",
-    step1:"Maak je pagina", step1d:"Zet je behandelingen erin, of upload een foto of pdf van je prijslijst en Vellu leest hem voor je in. Kies je kleuren; je eigen link: vellu.cc/jouw-naam.",
-    step2:"Neem je klanten mee", step2d:"Zet je klanten en je komende afspraken over uit je oude systeem, met een CSV- of Excel-bestand. Niemand hoeft opnieuw te beginnen.",
-    step3:"Deel je link, ontvang boekingen", step3d:"Zet je link in je Instagram-bio, WhatsApp-status of op je visitekaartje. Klanten boeken direct bij jou; bevestigingen en herinneringen gaan vanzelf.",
-    everythingNeeded:"Alles wat je salon nodig heeft",
+    liveIn3:LANDING_TEXT.nl.liveIn3,
+    step1:LANDING_TEXT.nl.step1, step1d:LANDING_TEXT.nl.step1d,
+    step2:LANDING_TEXT.nl.step2, step2d:LANDING_TEXT.nl.step2d,
+    step3:LANDING_TEXT.nl.step3, step3d:LANDING_TEXT.nl.step3d,
+    everythingNeeded:LANDING_TEXT.nl.everythingNeeded,
     whatUsersSay:"Wat onze gebruikers zeggen",
-    simplePricing:"Simpele maandprijzen", simplePricingYearly:"Simpele jaarprijzen", perMonth:"/maand", perYear:"/jaar", getStarted:"Beginnen",
-    billingMonthly:"Maandelijks", billingYearly:"Jaarlijks", twoMonthsFree:"2 maanden gratis", billedYearly:"jaarlijks gefactureerd",
-    popular:"Populair", faqTitle:"Veelgestelde vragen",
-    ctaTitle:"Begin vandaag met je eigen boekingspagina",
-    ctaSub:"Live binnen 10 minuten. Geen commissie. Geen gedoe.",
-    closed:"gesloten",
+    simplePricing:LANDING_TEXT.nl.simplePricing, simplePricingYearly:"Simpele jaarprijzen", perMonth:LANDING_TEXT.nl.perMonth, perYear:LANDING_TEXT.nl.perYear, getStarted:LANDING_TEXT.nl.getStarted,
+    billingMonthly:LANDING_TEXT.nl.billingMonthly, billingYearly:LANDING_TEXT.nl.billingYearly, twoMonthsFree:LANDING_TEXT.nl.twoMonthsFree, billedYearly:"jaarlijks gefactureerd",
+    popular:LANDING_TEXT.nl.popular, faqTitle:LANDING_TEXT.nl.faqTitle,
+    ctaTitle:LANDING_TEXT.nl.ctaTitle,
+    ctaSub:LANDING_TEXT.nl.ctaSub,
+    closed:PAGE_TEXT.nl.closed,
     back:"Terug", close:"Sluiten", cancel:"Annuleren", delete:"Verwijderen",
-    terms:"Algemene voorwaarden", dpa:"Verwerkingsovereenkomst", privacy:"Privacy",
+    terms:LANDING_TEXT.nl.terms, dpa:LANDING_TEXT.nl.dpa, privacy:"Privacy",
     noTreatments:"Geen behandelingen beschikbaar", noTreatmentsCat:"Geen behandelingen in deze categorie",
     noTimesAvailable:"Geen beschikbare tijden op deze dag",
     forgotPassword:"Wachtwoord vergeten?", resetSent:"Reset link verstuurd! Check je inbox.",
@@ -1885,7 +1826,7 @@ const _T_RAW = {
     noTreatmentsCatYet:"Nog geen behandelingen beschikbaar",
   },
   en: {
-    book:"Book", myAppts:"Appointments", dashboard:"Dashboard", agenda:"Calendar", from:"From",
+    book:"Book", myAppts:"Appointments", dashboard:"Dashboard", agenda:"Calendar", from:PAGE_TEXT.en.from,
     invoices:"Invoices", settings:"Settings", selectService:"Select a Service",
     selectServiceSub:"Choose the treatment you'd like", selectDate:"Select a Date",
     selectDateSub:"Pick a date and time", selectTime:"Select a Time",
@@ -1911,10 +1852,10 @@ const _T_RAW = {
     signUp:"Sign Up", signUpTitle:"Create Account",
     businessNameField:"Your salon, e.g. Studio Rosa",
     slugField:"Your link (e.g. studio-rosa)",
-    createAccount:"Create Account", signIn:"Sign In",
+    createAccount:"Create Account", signIn:LANDING_TEXT.en.signIn,
     manageAppts:"Manage your appointments", earnings:"Earnings",
     appts:"appointments", treatments:"treatments", sent:"Sent", send:"Send",
-    min:"min", photos:"Photos", addPhoto:"Add photo", noPhotos:"No photos yet",
+    min:PAGE_TEXT.en.min, photos:"Photos", addPhoto:"Add photo", noPhotos:"No photos yet",
     deletePhoto:"Delete", salonLink:"Your link", copyLink:"Copy",
     copied:"Copied!", serviceName:"Service name (NL)", serviceNameEn:"Service name (EN)",
     price:"Price (€)", duration:"Duration (min)", fillRequired:"Fill in name and price",
@@ -1930,7 +1871,7 @@ const _T_RAW = {
     addToCalendar:"Add to calendar", googleCalendar:"Google Calendar", appleCalendar:"Apple / Outlook",
     invoiceDetails:"Invoice details", address:"Address", kvkNumber:"Chamber of Commerce", btwId:"VAT ID", ibanNumber:"IBAN",
     invoicePrefix:"Invoice prefix", invoiceSettings:"Fill in your invoice details to send legally compliant invoices",
-    reviews:"Reviews", writeReview:"Write a review", rating:"Rating", reviewComment:"How was your experience?",
+    reviews:PAGE_TEXT.en.reviews, writeReview:"Write a review", rating:"Rating", reviewComment:"How was your experience?",
     submitReview:"Submit review", reviewSubmitted:"Thank you for your review!", noReviews:"No reviews yet",
     analytics:"Analytics", weeklyRevenue:"Revenue this week", monthlyRevenue:"Revenue this month", yearlyRevenue:"Revenue this year",
     totalRevenue:"Revenue (90 days)", totalAppts:"Appointments (90 days)", avgRating:"Avg. rating",
@@ -2090,25 +2031,25 @@ const _T_RAW = {
     minAdvance:"Minimum in advance", maxAdvance:"Maximum in advance",
     hours:"hours", days:"days",
     // Profile page
-    profileServices:"Services", profileTeam:"Team", profileGallery:"Gallery",
-    profileReviews:"Reviews", profileContact:"Contact",
+    profileServices:PAGE_TEXT.en.profileServices, profileTeam:"Team", profileGallery:"Gallery",
+    profileReviews:"Reviews", profileContact:PAGE_TEXT.en.profileContact,
     bookAppointment:"Book an appointment", bookNow:"Book now",
     openNow:"Open", closedNow:"Closed", closedToday:"Closed today",
     closesAt:"Closes at", opensAt:"Opens at",
-    viewOnMap:"View on map", contactUs:"Contact us",
-    poweredBy:"Powered by", noCommission:"0% commission booking platform",
+    viewOnMap:"View on map", contactUs:PAGE_TEXT.en.contactUs,
+    poweredBy:PAGE_TEXT.en.poweredBy, noCommission:"0% commission booking platform",
     writeAReview:"Write a review", sortBy:"Sort by", highestRated:"Highest rated",
-    mostRecent:"Most recent", openingHours:"Opening hours",
+    mostRecent:"Most recent", openingHours:PAGE_TEXT.en.openingHours,
     backToProfile:"Back to profile",
     nDaysAgo:"days ago", nWeeksAgo:"weeks ago", nMonthsAgo:"months ago",
     gallery:"Gallery", noGallery:"No photos in gallery yet",
     // Landing page
-    heroTag:"For nail techs, lash artists, hairdressers & more",
-    heroTitle:"Your salon.", heroTitle2:"Your rules.", heroBrand:"Your revenue.",
-    heroSub:"Your own booking page with your name, your colors and your services. Fixed price, 0% commission. Live within 10 minutes.",
-    startFree:"Try 14 days free", howItWork:"How does it work?",
-    findSalonNav:"Customer? Find a salon",
-    createPageNav:"Create your page",
+    heroTag:LANDING_TEXT.en.heroTag,
+    heroTitle:LANDING_TEXT.en.heroTitle, heroTitle2:LANDING_TEXT.en.heroTitle2, heroBrand:LANDING_TEXT.en.heroBrand,
+    heroSub:LANDING_TEXT.en.heroSub,
+    startFree:LANDING_TEXT.en.startFree, howItWork:LANDING_TEXT.en.howItWork,
+    findSalonNav:LANDING_TEXT.en.findSalonNav,
+    createPageNav:LANDING_TEXT.en.createPageNav,
     findSalonTitle:"Find a salon or studio",
     findSalonSub:"From nail studio to hairdresser — search by name, city or treatment and book online.",
     findSalonPh:"Search by name, city or treatment…",
@@ -2127,23 +2068,23 @@ const _T_RAW = {
     calcVelluCost:"Vellu (flat fee)",
     calcSavingsYear:"You keep extra per year",
     calcFootnote:"Commission rate is a market indication (5–10%) of comparable booking platforms. Vellu = €19/month or €15,83/month billed yearly. No hidden fees.",
-    yearlyEquivalent:"= €{m}/month",
-    trustOrigin:"Made in The Hague",
+    yearlyEquivalent:LANDING_TEXT.en.yearlyEquivalent,
+    trustOrigin:"Made in the Netherlands",
     backToTop:"Back to top",
-    liveIn3:"Live in 3 steps",
-    step1:"Create your page", step1d:"Add your treatments, or upload a photo or PDF of your price list and Vellu reads it in for you. Choose your colours; your own link: vellu.cc/your-name.",
-    step2:"Bring your clients along", step2d:"Move your clients and upcoming appointments over from your old system with a CSV or Excel file. Nobody has to start from scratch.",
-    step3:"Share your link, get booked", step3d:"Put your link in your Instagram bio, WhatsApp status or on your business card. Clients book directly with you; confirmations and reminders go out on their own.",
-    everythingNeeded:"Everything your salon needs",
+    liveIn3:LANDING_TEXT.en.liveIn3,
+    step1:LANDING_TEXT.en.step1, step1d:LANDING_TEXT.en.step1d,
+    step2:LANDING_TEXT.en.step2, step2d:LANDING_TEXT.en.step2d,
+    step3:LANDING_TEXT.en.step3, step3d:LANDING_TEXT.en.step3d,
+    everythingNeeded:LANDING_TEXT.en.everythingNeeded,
     whatUsersSay:"What our users say",
-    simplePricing:"Simple monthly pricing", simplePricingYearly:"Simple yearly pricing", perMonth:"/month", perYear:"/year", getStarted:"Get started",
-    billingMonthly:"Monthly", billingYearly:"Yearly", twoMonthsFree:"2 months free", billedYearly:"billed yearly",
-    popular:"Popular", faqTitle:"Frequently asked questions",
-    ctaTitle:"Start your own booking page today",
-    ctaSub:"Live within 10 minutes. No commission. No hassle.",
-    closed:"closed",
+    simplePricing:LANDING_TEXT.en.simplePricing, simplePricingYearly:"Simple yearly pricing", perMonth:LANDING_TEXT.en.perMonth, perYear:LANDING_TEXT.en.perYear, getStarted:LANDING_TEXT.en.getStarted,
+    billingMonthly:LANDING_TEXT.en.billingMonthly, billingYearly:LANDING_TEXT.en.billingYearly, twoMonthsFree:LANDING_TEXT.en.twoMonthsFree, billedYearly:"billed yearly",
+    popular:LANDING_TEXT.en.popular, faqTitle:LANDING_TEXT.en.faqTitle,
+    ctaTitle:LANDING_TEXT.en.ctaTitle,
+    ctaSub:LANDING_TEXT.en.ctaSub,
+    closed:PAGE_TEXT.en.closed,
     back:"Back", close:"Close", cancel:"Cancel", delete:"Delete",
-    terms:"Terms & Conditions", dpa:"Data Processing Agreement", privacy:"Privacy",
+    terms:LANDING_TEXT.en.terms, dpa:LANDING_TEXT.en.dpa, privacy:"Privacy",
     noTreatments:"No treatments available", noTreatmentsCat:"No treatments in this category",
     noTimesAvailable:"No available times on this day",
     forgotPassword:"Forgot password?", resetSent:"Reset link sent! Check your inbox.",
@@ -2190,7 +2131,7 @@ const _T_RAW = {
     noTreatmentsCatYet:"No treatments available yet",
   },
   es: {
-    book:"Reservar", myAppts:"Citas", dashboard:"Panel", agenda:"Calendario", from:"Desde",
+    book:"Reservar", myAppts:"Citas", dashboard:"Panel", agenda:"Calendario", from:PAGE_TEXT.es.from,
     invoices:"Facturas", settings:"Ajustes", selectService:"Elige un servicio",
     selectServiceSub:"Elige el tratamiento que deseas", selectDate:"Elige una fecha",
     selectDateSub:"Elige fecha y hora", selectTime:"Elige una hora",
@@ -2216,10 +2157,10 @@ const _T_RAW = {
     signUp:"Registrarse", signUpTitle:"Crear cuenta",
     businessNameField:"Tu salón (ej. Studio Rosa)",
     slugField:"Tu enlace (p. ej. studio-rosa)",
-    createAccount:"Crear cuenta", signIn:"Iniciar sesión",
+    createAccount:"Crear cuenta", signIn:LANDING_TEXT.es.signIn,
     manageAppts:"Gestiona tus citas", earnings:"Ingresos",
     appts:"citas", treatments:"tratamientos", sent:"Enviado", send:"Enviar",
-    min:"min", photos:"Fotos", addPhoto:"Agregar foto", noPhotos:"Aún no hay fotos",
+    min:PAGE_TEXT.es.min, photos:"Fotos", addPhoto:"Agregar foto", noPhotos:"Aún no hay fotos",
     deletePhoto:"Eliminar", salonLink:"Tu enlace", copyLink:"Copiar",
     copied:"¡Copiado!", serviceName:"Nombre del servicio (NL)", serviceNameEn:"Nombre del servicio (EN)",
     price:"Precio (€)", duration:"Duración (min)", fillRequired:"Completa el nombre y el precio",
@@ -2235,7 +2176,7 @@ const _T_RAW = {
     addToCalendar:"Agregar al calendario", googleCalendar:"Google Calendar", appleCalendar:"Apple / Outlook",
     invoiceDetails:"Datos de facturación", address:"Dirección", kvkNumber:"Cámara de Comercio", btwId:"Núm. de IVA", ibanNumber:"IBAN",
     invoicePrefix:"Prefijo de factura", invoiceSettings:"Completa tus datos de facturación para enviar facturas legalmente válidas",
-    reviews:"Reseñas", writeReview:"Escribir una reseña", rating:"Calificación", reviewComment:"¿Cómo fue tu experiencia?",
+    reviews:PAGE_TEXT.es.reviews, writeReview:"Escribir una reseña", rating:"Calificación", reviewComment:"¿Cómo fue tu experiencia?",
     submitReview:"Enviar reseña", reviewSubmitted:"¡Gracias por tu reseña!", noReviews:"Aún no hay reseñas",
     analytics:"Estadísticas", weeklyRevenue:"Ingresos de esta semana", monthlyRevenue:"Ingresos de este mes", yearlyRevenue:"Ingresos de este año",
     totalRevenue:"Ingresos (90 días)", totalAppts:"Citas (90 días)", avgRating:"Calificación media",
@@ -2395,25 +2336,25 @@ const _T_RAW = {
     minAdvance:"Mínimo de anticipación", maxAdvance:"Máximo de anticipación",
     hours:"horas", days:"días",
     // Profile page
-    profileServices:"Servicios", profileTeam:"Equipo", profileGallery:"Galería",
-    profileReviews:"Reseñas", profileContact:"Contacto",
+    profileServices:PAGE_TEXT.es.profileServices, profileTeam:"Equipo", profileGallery:"Galería",
+    profileReviews:"Reseñas", profileContact:PAGE_TEXT.es.profileContact,
     bookAppointment:"Reservar una cita", bookNow:"Reservar ahora",
     openNow:"Abierto", closedNow:"Cerrado", closedToday:"Cerrado hoy",
     closesAt:"Cierra a las", opensAt:"Abre a las",
-    viewOnMap:"Ver en el mapa", contactUs:"Contáctanos",
-    poweredBy:"Con tecnología de", noCommission:"Plataforma de reservas con 0% de comisión",
+    viewOnMap:"Ver en el mapa", contactUs:PAGE_TEXT.es.contactUs,
+    poweredBy:PAGE_TEXT.es.poweredBy, noCommission:"Plataforma de reservas con 0% de comisión",
     writeAReview:"Escribir una reseña", sortBy:"Ordenar por", highestRated:"Mejor calificadas",
-    mostRecent:"Más recientes", openingHours:"Horario de apertura",
+    mostRecent:"Más recientes", openingHours:PAGE_TEXT.es.openingHours,
     backToProfile:"Volver al perfil",
     nDaysAgo:"días atrás", nWeeksAgo:"semanas atrás", nMonthsAgo:"meses atrás",
     gallery:"Galería", noGallery:"Aún no hay fotos en la galería",
     // Landing page
-    heroTag:"Para manicuristas, lashistas, peluqueros y más",
-    heroTitle:"Tu salón.", heroTitle2:"Tus reglas.", heroBrand:"Tus ingresos.",
-    heroSub:"Tu propia página de reservas con tu nombre, tus colores y tus servicios. Precio fijo, 0% de comisión. En línea en 10 minutos.",
-    startFree:"Prueba 14 días gratis", howItWork:"¿Cómo funciona?",
-    findSalonNav:"¿Eres cliente? Encuentra un salón",
-    createPageNav:"Crea tu página",
+    heroTag:LANDING_TEXT.es.heroTag,
+    heroTitle:LANDING_TEXT.es.heroTitle, heroTitle2:LANDING_TEXT.es.heroTitle2, heroBrand:LANDING_TEXT.es.heroBrand,
+    heroSub:LANDING_TEXT.es.heroSub,
+    startFree:LANDING_TEXT.es.startFree, howItWork:LANDING_TEXT.es.howItWork,
+    findSalonNav:LANDING_TEXT.es.findSalonNav,
+    createPageNav:LANDING_TEXT.es.createPageNav,
     findSalonTitle:"Encuentra un salón o estudio",
     findSalonSub:"De estudio de uñas a peluquería — busca por nombre, ciudad o tratamiento y reserva online.",
     findSalonPh:"Busca por nombre, ciudad o tratamiento…",
@@ -2432,23 +2373,23 @@ const _T_RAW = {
     calcVelluCost:"Vellu (tarifa fija)",
     calcSavingsYear:"Ahorras de más al año",
     calcFootnote:"La tasa de comisión es una referencia de mercado (5–10%) de plataformas de reservas comparables. Vellu = €19/mes o €15,83/mes con facturación anual. Sin costos ocultos.",
-    yearlyEquivalent:"= €{m}/mes",
-    trustOrigin:"Hecho en La Haya",
+    yearlyEquivalent:LANDING_TEXT.es.yearlyEquivalent,
+    trustOrigin:"Hecho en los Países Bajos",
     backToTop:"Volver arriba",
-    liveIn3:"En línea en 3 pasos",
-    step1:"Crea tu página", step1d:"Añade tus tratamientos, o sube una foto o un PDF de tu lista de precios y Vellu la lee por ti. Elige tus colores; tu propio enlace: vellu.cc/tu-nombre.",
-    step2:"Trae a tus clientes", step2d:"Pasa tus clientes y tus próximas citas desde tu sistema anterior con un archivo CSV o Excel. Nadie tiene que empezar de cero.",
-    step3:"Comparte tu enlace y recibe reservas", step3d:"Pon tu enlace en tu bio de Instagram, tu estado de WhatsApp o tu tarjeta de visita. Tus clientes reservan directamente contigo; las confirmaciones y los recordatorios se envían solos.",
-    everythingNeeded:"Todo lo que tu salón necesita",
+    liveIn3:LANDING_TEXT.es.liveIn3,
+    step1:LANDING_TEXT.es.step1, step1d:LANDING_TEXT.es.step1d,
+    step2:LANDING_TEXT.es.step2, step2d:LANDING_TEXT.es.step2d,
+    step3:LANDING_TEXT.es.step3, step3d:LANDING_TEXT.es.step3d,
+    everythingNeeded:LANDING_TEXT.es.everythingNeeded,
     whatUsersSay:"Lo que dicen nuestros usuarios",
-    simplePricing:"Precios mensuales sencillos", simplePricingYearly:"Precios anuales sencillos", perMonth:"/mes", perYear:"/año", getStarted:"Comenzar",
-    billingMonthly:"Mensual", billingYearly:"Anual", twoMonthsFree:"2 meses gratis", billedYearly:"facturado anualmente",
-    popular:"Popular", faqTitle:"Preguntas frecuentes",
-    ctaTitle:"Crea tu propia página de reservas hoy",
-    ctaSub:"En línea en 10 minutos. Sin comisiones. Sin complicaciones.",
-    closed:"cerrado",
+    simplePricing:LANDING_TEXT.es.simplePricing, simplePricingYearly:"Precios anuales sencillos", perMonth:LANDING_TEXT.es.perMonth, perYear:LANDING_TEXT.es.perYear, getStarted:LANDING_TEXT.es.getStarted,
+    billingMonthly:LANDING_TEXT.es.billingMonthly, billingYearly:LANDING_TEXT.es.billingYearly, twoMonthsFree:LANDING_TEXT.es.twoMonthsFree, billedYearly:"facturado anualmente",
+    popular:LANDING_TEXT.es.popular, faqTitle:LANDING_TEXT.es.faqTitle,
+    ctaTitle:LANDING_TEXT.es.ctaTitle,
+    ctaSub:LANDING_TEXT.es.ctaSub,
+    closed:PAGE_TEXT.es.closed,
     back:"Atrás", close:"Cerrar", cancel:"Cancelar", delete:"Eliminar",
-    terms:"Términos y condiciones", dpa:"Acuerdo de tratamiento de datos", privacy:"Privacidad",
+    terms:LANDING_TEXT.es.terms, dpa:LANDING_TEXT.es.dpa, privacy:"Privacidad",
     noTreatments:"No hay tratamientos disponibles", noTreatmentsCat:"No hay tratamientos en esta categoría",
     noTimesAvailable:"No hay horarios disponibles este día",
     forgotPassword:"¿Olvidaste tu contraseña?", resetSent:"¡Enlace de restablecimiento enviado! Revisa tu bandeja de entrada.",
@@ -4376,7 +4317,9 @@ const planMatrix = (lang) => {
       [L("Eigen boekingspagina (vellu.cc/jouw-naam)", "Your own booking page (vellu.cc/your-name)", "Tu propia página de reservas (vellu.cc/tu-nombre)"), true, true],
       [L("Boekingspagina in NL, EN en ES", "Booking page in EN, NL and ES", "Página de reservas en ES, NL y EN"), true, true],
       [L("Onbeperkte boekingen, 0% commissie", "Unlimited bookings, 0% commission", "Reservas ilimitadas, 0% de comisión"), true, true],
-      [L("Aanbetaling of vooruitbetalen", "Deposits or prepayment", "Depósito o pago por adelantado"), true, true],
+      // 20-12-2026: stond "Aanbetaling of vooruitbetalen"; er is alleen
+      // vooruitbetalen van het hele bedrag, geen aanbetaling (deel).
+      [L("Vooruitbetalen (het hele bedrag)", "Prepayment (full amount)", "Pago por adelantado (importe completo)"), true, true],
       [L("No-show-vergoeding", "No-show fee", "Tarifa por no presentarse"), true, true],
       [L("Agenda (dag / week / maand)", "Calendar (day / week / month)", "Agenda (día / semana / mes)"), true, true],
       [L("Wachtlijst", "Waitlist", "Lista de espera"), true, true],

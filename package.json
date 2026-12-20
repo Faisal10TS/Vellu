@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/check-bot-ua.mjs",
     "build": "vite build",
+    "check:bots": "node scripts/check-bot-ua.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

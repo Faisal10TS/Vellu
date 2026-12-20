@@ -5,7 +5,12 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId } from "re
 import { createPortal } from "react-dom";
 import { sameCssValue } from "./appFonts.js";
 import { supabase } from "./supabase.js";
-import { salonJsonLd, jsonLdText } from "./salonSchema.js";
+import { jsonLdText } from "./salonSchema.js";
+// Wat de profielpagina toont (dienstnamen, duur, uren, beoordeling, JSON-LD)
+// komt uit gewone JS-modules die api/og.js ook gebruikt: de HTML voor
+// crawlers zonder JavaScript zegt zo precies hetzelfde als deze pagina.
+import { withBookableServices, svcNameOf, svcDescOf, svcDurationOf, variantNamesOf, averageRating, ratingText, ratingLine, reviewCountText, ksNoticeOf, salonLdOf, pageTextOf } from "./salonPage.js";
+import { regularWeeklyHours, dayHoursText } from "./salonHours.js";
 import { igHandle } from "./instagram.js";
 import { chipRows, servicesForFilter } from "./categoryGroups.js";
 import { cropImgStyle, cropThumbSize, isCropped } from "./photoCrop.js";
@@ -998,13 +1003,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // plaats van de klant alles te laten invullen en pas bij Bevestigen te laten
   // stranden. Zelfde regel als staffEligibleForService hieronder (geen
   // dienstenlijst = doet alles). Verder blijft het salonobject ongewijzigd.
-  const initialSalon = useMemo(() => {
-    const staff = salonProp.staff || [];
-    if (salonProp.account_type !== "team" || staff.length <= 1) return salonProp;
-    const all = salonProp.services || [];
-    const services = all.filter(s => staff.some(m => !m.service_ids || m.service_ids.length === 0 || m.service_ids.includes(s.id)));
-    return services.length === all.length ? salonProp : { ...salonProp, services };
-  }, [salonProp]);
+  // De regel zelf: withBookableServices in salonPage.js (ook api/og.js).
+  const initialSalon = useMemo(() => withBookableServices(salonProp), [salonProp]);
   // VS fase 2: de boekingspagina schrijft zoals het land van de SALON, niet van
   // de bezoeker ($1,234.50 en 2:30 PM bij een Amerikaanse salon).
   setFormatRegion(initialSalon.country_code);
@@ -1158,21 +1158,11 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
 
   const DAY = lang === "nl" ? DAY_NL : lang === "es" ? DAY_ES : DAY_EN;
   const MON = lang === "nl" ? MON_NL : lang === "es" ? MON_ES : MON_EN;
-  const svcName = (s) => lang === "nl" ? (s.name_nl || s.name_en || s.name || "") : lang === "es" ? (s.name_es || s.name_en || s.name_nl || s.name || "") : (s.name_en || s.name_nl || s.name || "");
-  // Optional service description — language-aware, falls back like svcName.
-  const svcDesc = (s) => (lang === "nl" ? (s.description_nl || "") : lang === "es" ? (s.description_es || s.description_en || s.description_nl || "") : (s.description_en || s.description_nl || "")).trim();
-  // Display duration for a service row. Services with variants often have a
-  // meaningless parent duration (0 min) because the real durations live on the
-  // variants — show the variant range instead ("40–80 min"), collapsing to a
-  // single value when they're all equal.
-  const svcDuration = (s) => {
-    const varDurations = (s.variants || []).map(v => parseInt(v.duration)).filter(d => Number.isFinite(d) && d > 0);
-    if (varDurations.length > 0) {
-      const lo = Math.min(...varDurations), hi = Math.max(...varDurations);
-      return lo === hi ? `${lo} ${t.min}` : `${lo}–${hi} ${t.min}`;
-    }
-    return `${s.duration} ${t.min}`;
-  };
+  // Naam, beschrijving (taalterugval zoals de naam) en duur van een dienst
+  // (bij varianten hun bereik, "40–80 min"): salonPage.js.
+  const svcName = (s) => svcNameOf(s, lang);
+  const svcDesc = (s) => svcDescOf(s, lang);
+  const svcDuration = (s) => svcDurationOf(s, t.min);
 
   // salon_instagram is tekst van de eigenaar: igHandle (src/instagram.js) geeft
   // alleen een geldige gebruikersnaam terug (letters, cijfers, punt,
@@ -3780,15 +3770,12 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
       </span>
       <div style={{ minWidth: 0 }}>
+        {/* Tekst uit salonPage.js (ksNoticeOf): ook de HTML voor crawlers. */}
         <div style={{ fontSize: 13, fontWeight: 600, color: c.text, marginBottom: 3 }}>
-          {lang === "nl" ? "Geen nieuwe klanten op dit moment" : lang === "es" ? "Ahora no acepta clientes nuevos" : "Not taking new clients right now"}
+          {ksNoticeOf(lang, ksSalonName).title}
         </div>
         <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>
-          {lang === "nl"
-            ? `${ksSalonName} neemt op dit moment geen nieuwe klanten aan. Ben je al klant? Boek dan met het e-mailadres dat de salon van je heeft. Heeft de salon alleen je telefoonnummer, dan werkt dat ook.`
-            : lang === "es"
-              ? `${ksSalonName} no acepta clientes nuevos en este momento. ¿Ya eres cliente? Reserva con el correo electrónico que el salón tiene de ti. Si el salón solo tiene tu número de teléfono, también sirve.`
-              : `${ksSalonName} isn't taking new clients at the moment. Already a client? Book with the email address the salon has for you. If the salon only has your phone number, that works too.`}
+          {ksNoticeOf(lang, ksSalonName).text}
         </div>
       </div>
     </div>
@@ -3983,35 +3970,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // ook op een blokkade- of vakantiedag. Andere dagen blijven het weekrooster.
   // getRegularWeeklyHours = het gewone weekrooster (ook voor Google, zie
   // salonLd hieronder); getWeeklyHours = idem, maar vandaag de echte uren.
+  // De weekroosterregel zelf staat in salonHours.js (ook api/og.js).
   const getWeeklyHours = (dayIdx) => dayIdx === todayDayIndex ? todayEffective : getRegularWeeklyHours(dayIdx);
-  const getRegularWeeklyHours = (dayIdx) => {
-    if (initialSalon.account_type === "team") {
-      const staffDays = (initialSalon.staff || [])
-        .filter(s => s.active !== false)
-        .map(s => s.working_hours?.[dayIdx])
-        .filter(Boolean);
-      if (staffDays.length > 0) {
-        const openWindows = staffDays.filter(d => !d.closed);
-        if (openWindows.length === 0) return { closed: true };
-        // See getEffectiveHours for the "why". A staff row saved as
-        // closed:false but missing open or close is broken data (legacy
-        // toggle bug); fall back to the salon business_hours for that day
-        // rather than "00:00" so we never show times like "00:00 – 18:00".
-        const salonFallback = activeHours[dayIdx] || DEFAULT_HOURS[dayIdx] || {};
-        const fbOpen = salonFallback.open || "09:00";
-        const fbClose = salonFallback.close || "17:30";
-        let open = "23:59", close = "00:00";
-        for (const w of openWindows) {
-          const o = w.open || fbOpen;
-          const cl = w.close || fbClose;
-          if (o < open) open = o;
-          if (cl > close) close = cl;
-        }
-        return { closed: false, open, close };
-      }
-    }
-    return activeHours[dayIdx] || DEFAULT_HOURS[dayIdx];
-  };
+  const getRegularWeeklyHours = (dayIdx) => regularWeeklyHours(initialSalon, dayIdx);
   const todayHoursObj = getWeeklyHours(todayDayIndex) || { closed: true };
   // Compute both an "is open now" boolean AND a status label with the right
   // phrasing for each case (day-closed vs before-open vs after-close vs open).
@@ -4044,16 +4005,12 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   })();
 
   // "09:00 – 12:00 & 13:00 – 17:00" wanneer een dag een middagpauze heeft;
-  // zonder pauze het vertrouwde "09:00 – 17:00".
-  const fmtDayHours = (h) => h.break_start && h.break_end
-    ? `${fmtTime(h.open)} – ${fmtTime(h.break_start)} & ${fmtTime(h.break_end)} – ${fmtTime(h.close)}`
-    : `${fmtTime(h.open)} – ${fmtTime(h.close)}`;
+  // zonder pauze het vertrouwde "09:00 – 17:00" (dayHoursText, salonHours.js).
+  const fmtDayHours = (h) => dayHoursText(h, initialSalon.country_code);
 
-  const avgRating = initialSalon.reviews?.length > 0
-    ? (initialSalon.reviews.reduce((s, r) => s + r.rating, 0) / initialSalon.reviews.length).toFixed(1)
-    : null;
+  const avgRating = averageRating(initialSalon.reviews);
   // Cijfer met komma waar dat hoort (nl/es 4,8; en 4.8).
-  const fmtRating = (n) => Number(n).toLocaleString(dateLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const fmtRating = (n) => ratingText(n, lang, initialSalon.country_code);
   // Reviews per medewerker (02-12-2026): alleen bij 2+ actieve teamleden
   // (initialSalon.staff is al alleen actief). Een id dat niet meer in het team
   // staat telt niet mee; reviews zonder staff (anoniem, schakelaar uit,
@@ -4096,36 +4053,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // <script type="application/ld+json"> in de <head> met precies wat de pagina
   // toont: naam, adres, uren (urenkaart), telefoon, prijsbereik (dienstenlijst)
   // en de beoordeling. Weg zodra de pagina sluit. Zie salonSchema.js.
-  const salonLd = (() => {
-    let low = Infinity, high = 0;
-    for (const s of initialSalon.services || []) {
-      const vs = (s.variants || []).map(v => parseFloat(v.price)).filter(n => Number.isFinite(n) && n > 0);
-      const from = s.variants?.length > 0 ? variantFromPrice(s.variants) : parseFloat(s.price);
-      const top = s.variants?.length > 0 ? Math.max(0, ...vs) : parseFloat(s.price);
-      if (Number.isFinite(from) && from > 0) low = Math.min(low, from);
-      if (Number.isFinite(top) && top > 0) high = Math.max(high, top);
-    }
-    const priceRange = high > 0 && low < Infinity
-      ? (low >= high ? fmtPrice(cur, high) : `${fmtPrice(cur, low)} – ${fmtPrice(cur, high)}`)
-      : "";
-    return jsonLdText(salonJsonLd({
-      salon: {
-        name: initialSalon.name,
-        url: initialSalon.slug ? `https://www.vellu.cc/${initialSalon.slug}` : "",
-        city: initialSalon.city,
-        address: initialSalon.address,
-        countryCode: initialSalon.country_code,
-        phone: (initialSalon.salon_phone || "").trim() || (initialSalon.whatsapp_number || "").trim(),
-        email: initialSalon.salon_email,
-        instagram: initialSalon.salon_instagram,
-        coverUrl: initialSalon.cover_image_url,
-        logoUrl: initialSalon.logo_url,
-      },
-      weekly: [0, 1, 2, 3, 4, 5, 6].map(d => getRegularWeeklyHours(d)),
-      rating: avgRating ? { value: Number(avgRating), count: initialSalon.reviews.length } : null,
-      priceRange,
-    }));
-  })();
+  // salonLdOf (salonPage.js) bouwt het; api/og.js zet met dezelfde functie
+  // hetzelfde blok (zelfde id) al in de ruwe HTML voor crawlers.
+  const salonLd = jsonLdText(salonLdOf(initialSalon));
   const salonLdOn = !initialSalon.is_demo;
   useEffect(() => {
     // Demosalon (Bloom): verzonnen reviews horen niet als echte salon in Google.
@@ -4434,7 +4364,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <svg width={13} height={13} viewBox="0 0 20 20" fill={accent} aria-hidden="true">
                     <path d="M10 1l2.39 4.84 5.34.78-3.87 3.77.91 5.32L10 13.28l-4.77 2.43.91-5.32L2.27 6.62l5.34-.78L10 1z" />
                   </svg>
-                  <span>{fmtRating(avgRating)} · {initialSalon.reviews.length} {t.reviews.toLowerCase()}</span>
+                  <span>{ratingLine(initialSalon.reviews, lang, initialSalon.country_code)}</span>
                 </span>
               );
               // Aantal diensten alleen op desktop: op mobiel houdt de regel
@@ -4478,7 +4408,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 stond eerst alleen in de zijkolom en de zwevende pil. */}
             <div style={{ marginTop: 16, display: "flex", justifyContent: "center", alignItems: "center", gap: 10, position: "relative", flexWrap: "wrap" }}>
               <button type="button" className="profile-hero-book" data-hero-book onClick={() => enterBooking()}>
-                {isMobile ? t.book : (lang === "nl" ? "Afspraak boeken" : lang === "es" ? "Reservar cita" : "Book an appointment")}
+                {isMobile ? t.book : pageTextOf(lang).heroBook}
               </button>
               <SalonShareButton
                 salon={initialSalon}
@@ -4559,11 +4489,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         const desc = svcDesc(s);
                         const descStijl = { fontSize: 11, color: c.textMuted, marginTop: 3, lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" };
                         if (desc) return <div className="profile-service-desc" style={descStijl}><Linkify text={desc} color={accentText} /></div>;
-                        if (s.variants?.length > 1) {
-                          const vNaam = (v) => lang === "nl" ? v.name_nl : lang === "es" ? (v.name_es || v.name_en || v.name_nl) : (v.name_en || v.name_nl);
-                          const lijst = s.variants.map(vNaam).filter(Boolean).join(" · ");
-                          if (lijst) return <div className="profile-service-desc" style={descStijl}>{lijst}</div>;
-                        }
+                        const lijst = variantNamesOf(s, lang);
+                        if (lijst) return <div className="profile-service-desc" style={descStijl}>{lijst}</div>;
                         return null;
                       })()}
                       <div className="profile-service-meta">
@@ -4573,7 +4500,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         </span>
                         {s.variants?.length > 1 && (
                           <span className="profile-service-duration-pill">
-                            {s.variants.length} {lang === "nl" ? "opties" : lang === "es" ? "opciones" : "options"}
+                            {s.variants.length} {pageTextOf(lang).options}
                           </span>
                         )}
                       </div>
@@ -4775,7 +4702,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   <div className="profile-rating-tile" data-rating-tile>
                     <div className="profile-rating-score">{fmtRating(shownAvg)}</div>
                     <StarRow rating={Math.round(shownAvg)} size={16} />
-                    <div style={{ fontSize: 12, color: c.textLabel, marginTop: 4 }}>{shownReviews.length} {t.reviews.toLowerCase()}</div>
+                    <div style={{ fontSize: 12, color: c.textLabel, marginTop: 4 }}>{reviewCountText(shownReviews.length, lang)}</div>
                     <div className="profile-rating-bars">
                       {ratingBreakdown.map(rb => (
                         <div key={rb.stars} className="profile-rating-bar-row">
@@ -5018,7 +4945,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 <div className="profile-sidebar-rating">
                   <span style={{ fontWeight: 600, color: c.text }}>{fmtRating(avgRating)}</span>
                   <StarRow rating={Math.round(parseFloat(avgRating))} size={13} />
-                  <span>{initialSalon.reviews.length} {t.reviews.toLowerCase()}</span>
+                  <span>{reviewCountText(initialSalon.reviews.length, lang)}</span>
                 </div>
               )}
 
@@ -5117,7 +5044,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
           <div className="profile-mobile-pill-wrap profile-mobile-bar" data-mobile-bar>
             {/* Alleen de Boek-knop (Faisal 15-09: "dat eerstvolgende weghalen").
                 Voluit, zelfde tekst als de grote knop op de computer (17-11). */}
-            <button className="profile-mobile-pill" onClick={() => enterBooking()}>{lang === "nl" ? "Afspraak boeken" : lang === "es" ? "Reservar cita" : "Book an appointment"}</button>
+            <button className="profile-mobile-pill" onClick={() => enterBooking()}>{pageTextOf(lang).heroBook}</button>
           </div>,
           document.body
         )}

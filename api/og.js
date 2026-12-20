@@ -19,6 +19,43 @@
 // ongewijzigd, precies zoals nu (zonder canonical; die zet de pagina zelf).
 // Adressen altijd met www: vellu.cc verwijst door naar www.vellu.cc, en daar
 // woont ook de inlogsessie (localStorage is per domein).
+//
+// DE PAGINA ZELF VOOR AI-CRAWLERS (20-12-2026)
+// AI-crawlers (GPTBot, ClaudeBot, PerplexityBot, ...; lijst in vercel.json)
+// draaien ook geen JavaScript en zagen in <div id="root"> alleen het woord
+// "vellu" van het laadscherm. Voor een salonpagina zet deze functie daar nu de
+// pagina zelf in als gewone HTML (src/salonStaticHtml.js: naam, plaats,
+// beoordeling, diensten met prijs en duur, openingstijden, contact, adres) en
+// in de <head> het JSON-LD-blok dat de app ook zet (zelfde id, zelfde
+// salonLdOf). Pariteit: dezelfde functies als de pagina, dus dezelfde inhoud;
+// anders is het cloaking. Taal: dezelfde regel als App.jsx voor een nieuwe
+// bezoeker (eerste taal uit Accept-Language, zoals navigator.language), zonder
+// taalvoorkeur de taal van de markt (die van de <head> hieronder); daarom
+// "Vary: Accept-Language". Demosalon: geen pagina-inhoud (verzonnen reviews,
+// en de pagina zegt nergens dat het een demo is). Alleen salons die ook in de
+// sitemap en de salonzoeker staan (abonnement active/trialing); de rest,
+// gedeactiveerde en onbekende salons houden precies het oude antwoord. Extra
+// data via dezelfde publieke views en anon key, samen hooguit
+// PAGE_TIMEOUT_MS; elke fout of time-out geeft het oude antwoord. De eerste
+// query (public_salons) levert ook de rij voor de metatags, dus geen tweede
+// keer dezelfde salon ophalen (loadSalon alleen nog bij een fout of time-out,
+// en voor de stempelkaart). Functie in dub1 (vercel.json), naast Supabase.
+//
+// DE HOMEPAGE VOOR AI-CRAWLERS (?home=1, 20-12-2026)
+// "/" komt rechtstreeks uit dist/index.html, vóór de rewrites in vercel.json.
+// Daarom stuurt middleware.js een bot-user-agent voor "/" hierheen (zelfde
+// botlijst als de /:slug-regel in vercel.json; wijzig ze samen). Antwoord:
+// index.html met Engelse titel, beschrijving, canonical en <html lang="en">,
+// in <div id="root"> de homepage als gewone HTML (src/homeStaticHtml.js:
+// dezelfde tekst als LandingAtelier.jsx, uit landingCopy.js) en in de <head>
+// hetzelfde JSON-LD-blok als de app (id "vellu-ld", homeSchema.js). De
+// og:/twitter:-tags blijven die van index.html (het linkvoorbeeld van
+// vellu.cc verandert dus niet). Geen salonzoeker, geen aantallen. Elke fout:
+// index.html ongewijzigd. Deze functie haalt zelf /index.html op (niet "/")
+// met user-agent vellu-og-shell, dus middleware.js stuurt die nooit terug
+// hierheen. Lukt het niet, dan bewaart de CDN niets (no-store); zonder
+// index.html een 503 met Retry-After, zodat een crawler later terugkomt in
+// plaats van een kale pagina op te slaan.
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://pqvovkwqkapmpibktpwb.supabase.co';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_KEY || 'sb_publishable_9a56u0YAwjJFjeQ6AGpJeg_qrzPnl0k';
@@ -39,6 +76,13 @@ const OG_LOCALES = { nl: 'nl_NL', en: 'en_US', es: 'es_ES' };
 // 12-12-2026 (Oswald-kop + huidige voorbeeldtelefoon), was v3/v2.
 const OG_DEFAULT = { nl: 'https://www.vellu.cc/og-image-v4-nl.png', other: 'https://www.vellu.cc/og-image-v4.png' };
 const defaultImage = (lang) => (lang === 'nl' ? OG_DEFAULT.nl : OG_DEFAULT.other);
+// Pagina-inhoud voor crawlers: hooguit zo lang op Supabase wachten, daarna het
+// oude antwoord. Alleen deze abonnementen (zelfde filter als api/sitemap.js en
+// de salonzoeker).
+const PAGE_TIMEOUT_MS = 2500;
+// index.html van de eigen site: hooguit zo lang wachten.
+const SHELL_TIMEOUT_MS = 3000;
+const LIVE_PLANS = new Set(['active', 'trialing']);
 
 const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -54,7 +98,7 @@ function shellUrl(req) {
 
 async function loadShell(req) {
   try {
-    const r = await fetch(shellUrl(req), { headers: { 'user-agent': 'vellu-og-shell' } });
+    const r = await fetch(shellUrl(req), { headers: { 'user-agent': 'vellu-og-shell' }, signal: AbortSignal.timeout(SHELL_TIMEOUT_MS) });
     if (!r.ok) return null;
     const html = await r.text();
     return html.includes('<div id="root">') ? html : null;
@@ -66,25 +110,68 @@ async function loadSalon(slug) {
     // Gedeactiveerde salon (23-10-2026): deactivated=eq.false, dus geen rij en
     // daarmee het gewone Vellu-voorbeeld, net als bij een onbekende salon.
     const url = `${SUPABASE_URL}/rest/v1/public_salons?select=business_name,city,country_code,cover_image_url,logo_url,is_demo&slug=eq.${encodeURIComponent(slug)}&deactivated=eq.false&limit=1`;
-    const r = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+    // Met time-out: hangt Supabase, dan gewoon het Vellu-voorbeeld.
+    const r = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }, signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
     if (!r.ok) return null;
     const rows = await r.json();
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
   } catch { return null; }
 }
 
+async function getRows(path, signal) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }, signal });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const rows = await r.json();
+  if (!Array.isArray(rows)) throw new Error('no rows');
+  return rows;
+}
+
+// Alles wat de boekingspagina toont, met dezelfde queries als App.jsx (de
+// diensten met services.visible, reviews, actieve medewerkers met hun
+// diensten, actieve vestigingen). Antwoord:
+//   { row, reviews, staff, locations }  pagina-inhoud erbij
+//   { row }        salon gevonden (voor de metatags), maar geen inhoud: demo
+//                  of abonnement niet active/trialing
+//   { row, partial: true }  live salon, maar de tweede ronde mislukte of was
+//                  te laat (dan bewaart de CDN het antwoord niet)
+//   { row: null }  geen salon met deze slug (of gedeactiveerd)
+//   null           de eerste query mislukte of was te laat: loadSalon
+async function loadPage(slug) {
+  const ctl = new AbortController();
+  let timer;
+  let first = null;
+  const deadline = new Promise((resolve) => { timer = setTimeout(() => { ctl.abort(); resolve(null); }, PAGE_TIMEOUT_MS); });
+  const work = (async () => {
+    const rows = await getRows(`public_salons?select=*,services(*,service_variants(*))&slug=eq.${encodeURIComponent(slug)}&deactivated=eq.false&services.visible=eq.true&limit=1`, ctl.signal);
+    first = { row: rows[0] || null };
+    const row = first.row;
+    if (!row || !row.id || row.is_demo === true || !LIVE_PLANS.has(row.subscription_status)) return first;
+    const id = encodeURIComponent(row.id);
+    const [reviews, staff, locations] = await Promise.all([
+      getRows(`public_reviews?select=rating&owner_id=eq.${id}&order=created_at.desc`, ctl.signal),
+      getRows(`public_staff?select=*,staff_services(service_id)&owner_id=eq.${id}&active=eq.true&order=position`, ctl.signal),
+      getRows(`locations?select=*&owner_id=eq.${id}&active=eq.true&order=position`, ctl.signal),
+    ]);
+    return { row, reviews, staff, locations };
+  })().catch(() => null);
+  try { return (await Promise.race([work, deadline])) || (first ? { ...first, partial: true } : null); } finally { clearTimeout(timer); }
+}
+
+// Slug van de salon achter een stempelkaart. null = geen (geldige) kaart;
+// undefined = fout of time-out (dan bewaart de CDN het antwoord niet).
 async function loadCardSalon(token) {
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/loyalty_card_info`, {
       method: 'POST',
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_token: token }),
+      signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
     });
-    if (!r.ok) return null;
+    if (!r.ok) return undefined;
     const d = await r.json();
     const slug = String(d?.salon?.slug || '');
     return (d?.status === 'ok' || d?.status === 'off') && SLUG_RE.test(slug) ? slug : null;
-  } catch { return null; }
+  } catch { return undefined; }
 }
 
 function cardMetaFor(salon, token, langParam) {
@@ -99,10 +186,17 @@ function cardMetaFor(salon, token, langParam) {
   return { title, description, url: `https://www.vellu.cc/card/${token}`, image: img, lang, demo: false, noindex: true };
 }
 
+// Bij aanmelden zonder plaats slaat Vellu "Nederland" op als plaats, ook voor
+// een salon buiten Nederland. Daar weglaten (zelfde regel als salonNamePlace in
+// src/salonPage.js).
+const NL_FILLER = /^(nederland|netherlands|the netherlands|holland)$/i;
+
 function metaFor(salon, slug) {
   const name = String(salon.business_name || '').trim() || 'Salon';
-  const city = String(salon.city || '').split(',').pop().trim();
   const cc = salon.country_code || 'NL';
+  const parts = String(salon.city || '').split(',').map((p) => p.trim())
+    .filter((p) => p && !(cc !== 'NL' && NL_FILLER.test(p)));
+  const city = parts.pop() || '';
   const lang = NL_MARKETS.has(cc) ? 'nl' : ES_MARKETS.has(cc) ? 'es' : 'en';
   const description = lang === 'nl'
     ? `Boek een afspraak bij ${name}${city ? ` in ${city}` : ''}. Online boeken, geen commissie.`
@@ -161,6 +255,92 @@ function inject(html, m) {
   return out;
 }
 
+// Vervangt de inhoud van <div id="root"> (het laadscherm) door inner. null als
+// het laadscherm er niet precies zo staat als verwacht: dan niets aanraken.
+function replaceRoot(html, inner) {
+  const open = '<div id="root">';
+  const i = html.indexOf(open);
+  if (i < 0 || html.indexOf(open, i + 1) >= 0) return null;
+  const re = /<div\b|<\/div>/gi;
+  re.lastIndex = i + open.length;
+  let depth = 0;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    if (m[0][1] !== '/') { depth++; continue; }
+    if (depth > 0) { depth--; continue; }
+    const old = html.slice(i + open.length, m.index);
+    if (!old.includes('id="vl-boot-static"')) return null;
+    return html.slice(0, i + open.length) + inner + html.slice(m.index);
+  }
+  return null;
+}
+
+// Eerste taal uit Accept-Language, met dezelfde regel als App.jsx voor
+// navigator.language (langFromBrowser); zonder voorkeur de markttaal.
+function visitorLang(req, fallback, langFromBrowser) {
+  const first = String(req.headers['accept-language'] || '').split(',')[0].split(';')[0].trim();
+  return (first && first !== '*' ? langFromBrowser(first) : null) || fallback;
+}
+
+// De pagina zelf in de HTML (zie bovenaan). null = oude antwoord houden.
+async function withSalonPage(html, page, req, m) {
+  try {
+    const [{ pageSalonOf, salonMainHtml, salonLdTextOf }, { langFromBrowser }] = await Promise.all([
+      import('../src/salonStaticHtml.js'),
+      import('../src/salonPage.js'),
+    ]);
+    const salon = pageSalonOf(page);
+    const out = replaceRoot(html, salonMainHtml(salon, visitorLang(req, m.lang, langFromBrowser)));
+    if (!out) return null;
+    const ld = salonLdTextOf(salon);
+    if (!ld || out.includes('id="vl-salon-ld"')) return out;
+    return out.replace('</head>', () => `  <script type="application/ld+json" id="vl-salon-ld">${ld}</script>\n  </head>`);
+  } catch { return null; }
+}
+
+// De homepage in de HTML (zie bovenaan, ?home=1). null = index.html houden.
+async function withHomePage(html) {
+  try {
+    const { homeMainHtml, homeMetaOf, homeLdTextOf } = await import('../src/homeStaticHtml.js');
+    const m = homeMetaOf('en');
+    let out = setTag(html, /<title>[\s\S]*?<\/title>/i, `<title>${esc(m.title)}</title>`);
+    out = setTag(out, /<meta\s+name="description"[^>]*>/i, `<meta name="description" content="${esc(m.description)}" />`);
+    out = setTag(out, /<link\s+rel="canonical"[^>]*>/i, `<link rel="canonical" href="${esc(m.url)}" />`);
+    out = out.replace(/<html\s+lang="[^"]*"/i, () => `<html lang="${m.lang}"`);
+    out = replaceRoot(out, homeMainHtml(m.lang));
+    if (!out) return null;
+    if (out.includes('id="vellu-ld"')) return out;
+    return out.replace('</head>', () => `  <script type="application/ld+json" id="vellu-ld">${homeLdTextOf(m.lang)}</script>\n  </head>`);
+  } catch { return null; }
+}
+
+// Zonder index.html: kale tags met een gewone link (zelfde als bij een
+// salon), met de Engelse titel en beschrijving van de homepage.
+async function homeMinimal() {
+  try {
+    const { homeMetaOf } = await import('../src/homeStaticHtml.js');
+    return minimal({ ...homeMetaOf('en'), image: '', demo: false });
+  } catch { return minimal(null); }
+}
+
+async function sendHome(req, res) {
+  const shell = await loadShell(req);
+  const full = shell ? await withHomePage(shell) : null;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (full) {
+    // Na tien minuten nog een dag de vorige versie geven terwijl de CDN op de
+    // achtergrond ververst (of als deze functie faalt): "/" valt dan nooit
+    // terug op een fout voor zoekmachines.
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400, stale-if-error=86400');
+    return res.status(200).send(full);
+  }
+  // Mislukt: niets bewaren. index.html zelf kan gewoon (de app start); zonder
+  // index.html een 503, zodat een crawler later terugkomt.
+  res.setHeader('Cache-Control', 'no-store');
+  if (shell) return res.status(200).send(shell);
+  res.setHeader('Retry-After', '60');
+  return res.status(503).send(await homeMinimal());
+}
+
 function minimal(m) {
   // Alleen als index.html zelf niet te halen was: kale tags plus een gewone
   // link (geen automatische doorverwijzing).
@@ -188,23 +368,48 @@ ${localeTags(lang).join('\n')}
 }
 
 export default async function handler(req, res) {
+  // De homepage voor bots (middleware.js).
+  if (req.query && req.query.home === '1' && !req.query.slug && !req.query.card) return sendHome(req, res);
   const card = String((req.query && req.query.card) || '').toLowerCase();
   const isCard = CARD_RE.test(card);
   // Stempelkaart: eerst de salon achter het token, dan haar gewone gegevens.
   const slug = isCard ? null : String((req.query && req.query.slug) || '');
   const cardSlugP = isCard ? loadCardSalon(card) : Promise.resolve(null);
+  // De pagina-inhoud voor crawlers, tegelijk met de rest (eigen time-out).
+  const pageP = !isCard && SLUG_RE.test(slug) ? loadPage(slug) : Promise.resolve(null);
+  // Salonrij uit loadPage; alleen als die mislukte of te laat was loadSalon.
   const [shell, salon] = await Promise.all([
     loadShell(req),
-    isCard ? cardSlugP.then((cs) => (cs ? loadSalon(cs) : null)) : SLUG_RE.test(slug) ? loadSalon(slug) : Promise.resolve(null),
+    isCard ? cardSlugP.then((cs) => (cs ? loadSalon(cs) : null))
+      : SLUG_RE.test(slug) ? pageP.then((p) => (p ? p.row : loadSalon(slug)))
+      : Promise.resolve(null),
   ]);
   const m = salon ? (isCard ? cardMetaFor(salon, card, String((req.query && req.query.l) || '')) : metaFor(salon, slug)) : null;
   // Een stempelkaart hoort nooit in een zoekmachine, ook niet als de salon
   // niet te vinden was.
   if (isCard) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  const html = shell ? (m ? inject(shell, m) : shell) : minimal(m);
+  let html = shell ? (m ? inject(shell, m) : shell) : minimal(m);
+  // Live salon waarvan de pagina-inhoud niet lukte (tweede ronde mislukt, of
+  // de eerste query mislukt en loadSalon als terugval): niet bewaren, zodat de
+  // volgende crawler het opnieuw probeert in plaats van tien minuten de kale
+  // versie te krijgen.
+  const pageNow = !isCard && SLUG_RE.test(slug) ? await pageP : undefined;
+  const cardFailed = isCard && (await cardSlugP) === undefined;
+  const degraded = !shell || cardFailed || pageNow === null || (pageNow && pageNow.partial === true);
+  if (shell && m && !isCard) {
+    const page = pageNow;
+    const full = page && page.reviews ? await withSalonPage(html, page, req, m) : null;
+    if (full) {
+      html = full;
+      // De tekst volgt de taal van de bezoeker: de CDN bewaart per taal.
+      res.setHeader('Vary', 'Accept-Language');
+    }
+  }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   // Kort in de CDN: een nieuwe salonfoto staat binnen tien minuten in het
-  // voorbeeld. De browser zelf bewaart niets (zelfde als index.html).
-  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=600');
+  // voorbeeld. De browser zelf bewaart niets (zelfde als index.html). Iets
+  // mislukt (index.html, kaart-RPC, salongegevens of de verrijking): helemaal
+  // niet bewaren (zie hierboven), de volgende aanvraag probeert het opnieuw.
+  res.setHeader('Cache-Control', degraded ? 'no-store' : 'public, max-age=0, s-maxage=600');
   res.status(200).send(html);
 }

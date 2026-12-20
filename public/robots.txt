@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://www.vellu.cc/sitemap.xml
+# Summary for language models: https://www.vellu.cc/llms.txt

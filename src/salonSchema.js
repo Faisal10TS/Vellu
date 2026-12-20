@@ -9,10 +9,12 @@
 // Google): de bouwer krijgt de uren zoals de urenkaart ze toont, de prijzen
 // zoals de dienstenlijst ze toont, enzovoort.
 //
-// Geen JSX en geen React: ook te gebruiken (en te testen) buiten React. Enige
-// import: igHandle (gewone JS), zodat sameAs altijd dezelfde Instagram-naam
-// heeft als de link op de pagina.
+// Geen JSX en geen React: ook te gebruiken (en te testen) buiten React, en
+// door api/og.js (de boekingspagina als HTML voor crawlers, 20-12-2026).
+// Imports: igHandle (gewone JS), zodat sameAs altijd dezelfde Instagram-naam
+// heeft als de link op de pagina, en de prijsregels uit money.js.
 import { igHandle } from "./instagram.js";
+import { priceLabel, variantFromPrice } from "./money.js";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -68,6 +70,24 @@ export function openingHoursSpec(weekly) {
       opens: g.opens,
       closes: g.closes,
     }));
+}
+
+// Prijsbereik zoals de dienstenlijst het toont: van de laagste "Vanaf"-prijs
+// (variantFromPrice: varianten van 0 tellen niet mee) tot de hoogste prijs,
+// in de schrijfwijze van de pagina (priceLabel, cc = land van de salon).
+// "" als er niets met een prijs is; één bedrag als laag en hoog gelijk zijn.
+export function priceRangeOf(services, sym, cc) {
+  let low = Infinity, high = 0;
+  for (const s of services || []) {
+    const vs = (s.variants || []).map(v => parseFloat(v.price)).filter(n => Number.isFinite(n) && n > 0);
+    const from = s.variants?.length > 0 ? variantFromPrice(s.variants) : parseFloat(s.price);
+    const top = s.variants?.length > 0 ? Math.max(0, ...vs) : parseFloat(s.price);
+    if (Number.isFinite(from) && from > 0) low = Math.min(low, from);
+    if (Number.isFinite(top) && top > 0) high = Math.max(high, top);
+  }
+  return high > 0 && low < Infinity
+    ? (low >= high ? priceLabel(sym, high, cc) : `${priceLabel(sym, low, cc)} – ${priceLabel(sym, high, cc)}`)
+    : "";
 }
 
 // Het blok zelf. Velden zonder waarde blijven weg (geen lege strings).

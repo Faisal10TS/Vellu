@@ -90,7 +90,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(facebookexternalhit|Facebot|WhatsApp|Twitterbot|Slackbot|LinkedInBot|TelegramBot|Discordbot|Pinterestbot|SkypeUriPreview|Googlebot|Google-InspectionTool|bingbot|Applebot|DuckDuckBot).*"
+          "value": ".*(facebookexternalhit|Facebot|WhatsApp|Twitterbot|Slackbot|LinkedInBot|TelegramBot|Discordbot|Pinterestbot|SkypeUriPreview|Googlebot|Google-InspectionTool|bingbot|Applebot|DuckDuckBot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|PerplexityBot|Perplexity-User|meta-webindexer|meta-externalagent|meta-externalfetcher|Amazonbot|DuckAssistBot|MistralAI-User|CCBot).*"
         }
       ],
       "destination": "/api/og?slug=:slug"
@@ -102,6 +102,9 @@
       "regions": ["dub1"]
     },
     "api/boot-theme.js": {
+      "regions": ["dub1"]
+    },
+    "api/og.js": {
       "regions": ["dub1"]
     }
   },

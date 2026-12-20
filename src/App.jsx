@@ -8,7 +8,7 @@ import {
 } from "./shared.jsx";
 import { planIsActive } from "./autopay.js";
 import { useSiteFonts } from "./appFonts.js";
-import { splitPlace } from "./salonSchema.js";
+import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
 // ─── LAZY ROUTE CHUNKS ────────────────────────────────────────
 // Op deze branch (landing-atelier) draait de "Atelier"-richting: ivoor
@@ -1009,9 +1009,9 @@ function SalonRoute({ lang, setLang }) {
         slug: data.slug,
         owner_id: data.id,
         // Naam en plaats zonder spaties eromheen, en een straat die in het
-        // plaatsveld stond naar het adres (splitPlace, salonSchema.js).
-        name: (data.business_name || data.owner_name || "Studio").trim() || "Studio",
-        ...(() => { const p = splitPlace(data.city, data.address); return { city: p.city || "Nederland", address: p.address }; })(),
+        // plaatsveld stond naar het adres (salonNamePlace, salonPage.js; ook
+        // api/og.js).
+        ...salonNamePlace(data),
         country_code: data.country_code || "NL",
         // Eigen tijdzone (alleen VS, 15-11-2026; public_salons.timezone).
         timezone: data.timezone || null,
@@ -1085,20 +1085,12 @@ function SalonRoute({ lang, setLang }) {
         // Sort by `position` (the owner's drag-drop order) so the public page
         // renders services in the same order as the owner dashboard.
         // Fall back to created_at for rows that predate the position column.
-        services: (data.services || [])
-          .slice()
-          .sort((a, b) => {
-            const pa = a.position ?? 9999;
-            const pb = b.position ?? 9999;
-            if (pa !== pb) return pa - pb;
-            return (a.created_at || "") < (b.created_at || "") ? -1 : 1;
-          })
+        // Volgorde, naamterugval en variantvolgorde: sortServicesForPage
+        // (salonPage.js, ook api/og.js).
+        services: sortServicesForPage(data.services)
           .map(s => ({
             ...s,
-            name_nl: s.name_nl || s.name || "",
-            name_en: s.name_en || s.name || "",
             photos: (s.service_photos || []).map(p => ({ id: p.id, url: p.storage_path, focal_x: p.focal_x ?? 50, focal_y: p.focal_y ?? 50, zoom: p.zoom ?? null })),
-            variants: (s.service_variants || []).sort((a,b) => (a.position||0) - (b.position||0)),
             // excluded_staff_ids: medewerkers die deze extra NIET uitvoeren
             // (geen rijen = iedereen doet hem, net als service_ids leeg = alles).
             extras: (s.service_extras || []).sort((a, b) => (a.position || 0) - (b.position || 0)).map(e => ({ ...e, excluded_staff_ids: (e.staff_extra_exclusions || []).map(x => x.staff_id) }))
@@ -1617,11 +1609,10 @@ export default function VelluApp() {
       const saved = localStorage.getItem("vellu_lang");
       if (saved === "nl" || saved === "en" || saved === "es") return saved;
     } catch { /* private mode */ }
+    // Zelfde regel als api/og.js met Accept-Language (langFromBrowser).
     if (typeof navigator !== "undefined") {
-      const nav = (navigator.language || navigator.languages?.[0] || "").toLowerCase();
-      if (nav.startsWith("nl")) return "nl";
-      if (nav.startsWith("es")) return "es";
-      if (nav) return "en";
+      const fromNav = langFromBrowser(navigator.language || navigator.languages?.[0] || "");
+      if (fromNav) return fromNav;
     }
     return "nl";
   });

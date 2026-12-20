@@ -1,0 +1,60 @@
+# Vellu
+
+> Vellu is an online booking platform for independent beauty professionals: nail techs, lash artists, brow specialists, hairdressers and salons, solo or with a team. Each business gets its own booking page at vellu.cc/your-name, where clients book directly with the business, with no marketplace in between. Fixed price, 0% commission.
+
+Vellu is used through the browser on phone or computer and can be installed as a web app. The business manages its calendar, services, prices, staff and clients from its dashboard; clients only use the booking page.
+
+**Pricing**
+
+- Starter: €19 per month, or €190 per year.
+- Professional: €35 per month, or €350 per year.
+- 0% commission: no fee per booking and no fee per new client.
+- Prices are in euros and include 21% Dutch VAT where legally required.
+- Every new salon starts with a 14-day free trial, or a month when another salon invited it. If no plan is chosen, the trial simply stops.
+- Cancel anytime from the dashboard; the plan stays active until the end of the period already paid for.
+
+**Included in Starter**
+
+- Own booking page in English, Dutch and Spanish
+- Email confirmations and reminders
+- Review requests after every visit
+- Invoices created automatically
+- Loyalty stamp card and birthday codes
+- Prepayment and no-show policy
+- Waitlist
+- Custom branding and logo
+- Up to 3 staff members
+- Import clients and appointments from another system (Excel or CSV)
+- Export the client list
+
+**Added in Professional**
+
+- Unlimited staff members, each with their own login
+- Till with product sales and stock
+- Analytics dashboard
+- Discount codes
+- Newsletter to all clients
+- Multiple locations
+- Own font on the booking page
+- Priority support
+
+**For clients booking an appointment**
+
+- Clients book on the business's own page in their own browser. No app and no account needed.
+- They get an email confirmation when they book, a reminder before the appointment (24 hours before by default) and, after the visit, a follow-up asking for a review.
+- They cancel through the link in their confirmation email, within the cancellation deadline the business sets.
+- Booking pages are available in English, Dutch and Spanish, and show prices in the business's local currency.
+
+**Contact**: mirahventures@vellu.cc. Vellu is a product of Mirah Ventures, the Netherlands (KVK 42045867).
+
+## Pages
+
+- [Homepage](https://www.vellu.cc/): what Vellu does, the two plans with prices, and answers to common questions.
+- [Start a free trial or sign in](https://www.vellu.cc/owner): create a salon account or sign in to the dashboard.
+
+## Policies
+
+- [Privacy policy](https://www.vellu.cc/privacy)
+- [Terms and conditions](https://www.vellu.cc/terms)
+- [Data processing agreement](https://www.vellu.cc/dpa)
+- [Contact](https://www.vellu.cc/contact)
