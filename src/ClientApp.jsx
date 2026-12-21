@@ -51,9 +51,9 @@ function mapsQueryOf(address, city, countryCode) {
   const cc = String(countryCode || "").trim().toUpperCase();
   const addr = String(address || "").normalize("NFKC").replace(/\s+/g, " ").trim();
   let town = String(city || "").normalize("NFKC").replace(/\s+/g, " ").trim();
-  // "Nederland" is het invulsel als er geen stad is (aanmelden en het laden van
-  // de boekingspagina doen city || "Nederland"). Bij een salon buiten Nederland
-  // is dat geen plaats: weglaten, anders zoekt Google "…, Nederland, Curaçao".
+  // Tot 21-12-2026 sloeg aanmelden zonder stad "Nederland" op als plaats. Bij
+  // een salon buiten Nederland is dat geen plaats: weglaten, anders zoekt
+  // Google "…, Nederland, Curaçao" (oude profielen).
   if (cc && cc !== "NL" && ["nederland", "netherlands", "the netherlands", "holland"].includes(foldMapsText(town))) town = "";
   let q = addr ? (town && !foldMapsText(addr).includes(foldMapsText(town)) ? `${addr}, ${town}` : addr) : town;
   if (!q) return "";
@@ -5492,9 +5492,11 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       <div style={{ fontFamily: displayFont, fontSize: initialSalon.logo_url ? 22 : 28, fontWeight: 300, color: c.text, lineHeight: 1.2 }}>
                         {initialSalon.name}
                       </div>
-                      <div style={{ fontSize: 12, color: c.textLabel, marginTop: 4, letterSpacing: "0.04em" }}>
-                        {initialSalon.city}
-                      </div>
+                      {initialSalon.city && (
+                        <div style={{ fontSize: 12, color: c.textLabel, marginTop: 4, letterSpacing: "0.04em" }}>
+                          {initialSalon.city}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

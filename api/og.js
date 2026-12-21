@@ -186,9 +186,9 @@ function cardMetaFor(salon, token, langParam) {
   return { title, description, url: `https://www.vellu.cc/card/${token}`, image: img, lang, demo: false, noindex: true };
 }
 
-// Bij aanmelden zonder plaats slaat Vellu "Nederland" op als plaats, ook voor
-// een salon buiten Nederland. Daar weglaten (zelfde regel als salonNamePlace in
-// src/salonPage.js).
+// Tot 21-12-2026 sloeg aanmelden zonder plaats "Nederland" op als plaats, ook
+// voor een salon buiten Nederland. Bij oude profielen daar weglaten (zelfde
+// regel als salonNamePlace in src/salonPage.js).
 const NL_FILLER = /^(nederland|netherlands|the netherlands|holland)$/i;
 
 function metaFor(salon, slug) {

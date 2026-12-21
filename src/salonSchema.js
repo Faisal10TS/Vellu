@@ -111,7 +111,8 @@ export function salonJsonLd({ salon, weekly, rating, priceRange }) {
   if (images.length) out.image = images;
   if (typeof s.logoUrl === "string" && /^https:\/\//.test(s.logoUrl)) out.logo = s.logoUrl;
   const street = clean(String(s.address || "").normalize("NFKC"));
-  // "Nederland" is het invulsel van de app als er geen plaats is: geen plaats.
+  // "Nederland" was tot 21-12-2026 het invulsel bij aanmelden zonder plaats
+  // (oude profielen): geen plaats.
   let locality = clean(String(s.city || "").normalize("NFKC"));
   if (/^(nederland|netherlands|the netherlands|holland)$/i.test(locality)) locality = "";
   const country = /^[A-Z]{2}$/.test(String(s.countryCode || "")) ? s.countryCode : "";

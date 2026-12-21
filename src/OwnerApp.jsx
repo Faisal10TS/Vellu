@@ -3780,8 +3780,8 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
   // het e-mailadres dat al was opgeslagen. Staat dat adres er al, dan opent hij
   // op de dienst-stap.
   const [step, setStep] = useState(salonData.salon_email ? 1 : 0);
-  // Salon name + city are already collected at signup, so onboarding doesn't
-  // re-ask them. Step 1 only collects the public-facing contact email (the one
+  // Salon name (and the optional city) are already collected at signup, so
+  // onboarding doesn't re-ask them. Step 1 only collects the public-facing contact email (the one
   // thing not gathered yet) — optional.
   const [salonEmail, setSalonEmail] = useState(salonData.salon_email || "");
   const [svcName, setSvcName] = useState("");
@@ -7352,7 +7352,8 @@ const CANCEL_NOTE_MAX = 500;
 function settingsPayloadOf(sd) {
   return {
     business_name: sd.name,
-    city: sd.city,
+    // Leeg veld = geen plaats (null), spaties eromheen weg (21-12-2026).
+    city: String(sd.city || "").trim() || null,
     // Region → drives currency + tax label everywhere (read live from country_code).
     country_code: sd.country_code || "NL",
     // Alleen de VS heeft een eigen tijdzone (profiles_timezone_check).
@@ -8014,7 +8015,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [calWeekOffset, setCalWeekOffset] = useState(0); // offset in weeks from current
   const [salonData, setSalonData] = useState(() => {
     return { 
-      id: user.slug, name: user.name, city: user.city || "Nederland", accent: ACCENT, 
+      id: user.slug, name: user.name, city: user.city || "", accent: ACCENT, 
       services: [], appointments: [], business_hours: DEFAULT_HOURS,
       booking_policy: "", booking_policy_en: "", booking_policy_es: "", salon_phone: "", salon_instagram: "", salon_email: "", phone_required: false, logo_url: "", cover_image_url: "", discount_codes: [],
       new_clients_paused: false,
@@ -9081,7 +9082,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           ...prev,
           owner_id: data.id,
           name: data.business_name || prev.name,
-          city: data.city || prev.city,
+          city: data.city || "",
           country_code: data.country_code || "NL",
           // Eigen tijdzone (alleen VS, 15-11-2026); leeg = landregel, zie tzFor.
           timezone: data.timezone || null,

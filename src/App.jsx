@@ -350,7 +350,7 @@ function OwnerEntryPage({ lang, setLang }) {
                 name: profile.business_name || "Mijn Salon",
                 email: session.user.email,
                 slug: profile.slug || session.user.email.split("@")[0],
-                city: profile.city || "Nederland",
+                city: profile.city || "",
                 id: session.user.id,
                 accent: profile.accent_color,
                 plan: profile.plan || null,

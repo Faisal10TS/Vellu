@@ -1690,8 +1690,10 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       } : null;
       // Spaties voor en achter naam en plaats weg: anders staat "Salon " met
       // spatie in elke mail en op de boekingspagina (07-12-2026).
+      // Geen plaats ingevuld = geen plaats (null in de database, "" in de app).
+      // Tot 21-12-2026 werd dat "Nederland", ook voor een salon op Curaçao.
       const businessName = inviteFallback ? inviteFallback.name : form.businessName.trim();
-      const city = (form.city || "").trim() || "Nederland";
+      const city = (form.city || "").trim();
       let slug = inviteFallback ? inviteFallback.slug : (signupSlugOf(form.slug) || signupSlugOf(businessName) || "mijn-studio");
       // Gereserveerde namen (routes van Vellu zelf, zoals /contact of /admin)
       // krijgen net als een bezette naam een achtervoegsel: anders opent
@@ -1726,7 +1728,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
           data: {
             business_name: businessName,
             slug: slug,
-            city,
+            city: city || null,
             ...(inviteToken ? { staff_invite: true } : {})
           }
         }
@@ -1764,7 +1766,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
         email,
         business_name: businessName,
         slug: slug,
-        city,
+        city: city || null,
         country_code: form.countryCode || "NL",
         // Alleen voor de VS (profiles_timezone_check); andere landen sturen de
         // kolom niet eens mee.
@@ -1853,7 +1855,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
       const { data: profile } = await supabase.from("profiles").select("*").eq("id", data.user.id).maybeSingle();
       const slug = profile?.slug || data.user.email.split("@")[0];
       // deactivated_at: gedeactiveerde salon (23-10-2026), zie AccountDeactivated in App.jsx.
-      onLogin({ name: profile?.business_name || "Mijn Studio", email: loginEmail, slug, city: profile?.city || "Nederland", id: data.user.id, accent: profile?.accent_color, plan: profile?.plan || null, plan_expires_at: profile?.plan_expires_at || null, subscription_status: profile?.subscription_status || null, mollie_subscription_id: profile?.mollie_subscription_id || null, account_type: profile?.account_type || "joint", deactivated_at: profile?.deactivated_at || null });
+      onLogin({ name: profile?.business_name || "Mijn Studio", email: loginEmail, slug, city: profile?.city || "", id: data.user.id, accent: profile?.accent_color, plan: profile?.plan || null, plan_expires_at: profile?.plan_expires_at || null, subscription_status: profile?.subscription_status || null, mollie_subscription_id: profile?.mollie_subscription_id || null, account_type: profile?.account_type || "joint", deactivated_at: profile?.deactivated_at || null });
     }
     setLoading(false);
   };

@@ -50,10 +50,10 @@ export function langFromBrowser(nav) {
 // Naam en plaats zoals de pagina ze toont: spaties eromheen weg, een straat
 // uit het plaatsveld naar het adres (splitPlace). Geen plaats = leeg (tot
 // 20-12-2026 stond er dan "Nederland", ook bij een salon buiten Nederland);
-// de pagina laat de plaatsregel dan weg. Aanmelden zonder plaats slaat
-// "Nederland" op als plaats (LandingScreen, handle_new_user); buiten
-// Nederland is dat dus geen plaats en valt het ook weg (zelfde regel als
-// metaFor in api/og.js).
+// de pagina laat de plaatsregel dan weg. Tot 21-12-2026 sloeg aanmelden
+// zonder plaats "Nederland" op als plaats (LandingScreen, handle_new_user);
+// buiten Nederland is dat geen plaats en valt het weg bij oude profielen
+// (zelfde regel als metaFor in api/og.js).
 const NL_FILLER = /^(nederland|netherlands|the netherlands|holland)$/i;
 export function salonNamePlace(row) {
   const p = splitPlace(row.city, row.address);
