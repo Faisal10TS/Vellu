@@ -1327,7 +1327,7 @@ await send(plainText(b.owner_email),
 plainText(txt(oLang,"Je betaling is niet gelukt — er is niets afgeschreven","Your payment did not go through — nothing was charged","Tu pago no se completó — no se cobró nada")),
 tmMail(pre,`${tmHead("hcard",kop,intro)}${tmCard(rows)}${tmBtn(payUrl||"https://www.vellu.cc/owner?tab=billing",knop)}${payUrl?tmNote(payNoteTxt):""}${tmFoot(txt(oLang,"Kom je er niet uit? Antwoord gewoon op deze mail, dan kijken we mee.","Stuck? Just reply to this email and we will help.","¿No lo consigues? Responde a este correo y te ayudamos."))}`));}
 if(type==="subscription_invoice"){
-const billerName="Mirah Ventures";const billerKvk="42045867";const billerCity="Amersfoort";const billerEmail="info@vellu.cc";
+const billerName="Mirah Ventures";const billerKvk="42045867";const billerCity="Amersfoort";const billerEmail="mirahventures@vellu.cc";
 const planName=b.plan==="professional"?"Vellu Professional":"Vellu Starter";
 const intervalLabel=b.billing_interval==="yearly"?txt(lang,"jaarlijks","yearly","anual"):txt(lang,"maandelijks","monthly","mensual");
 const total=parseFloat(b.amount||0);
