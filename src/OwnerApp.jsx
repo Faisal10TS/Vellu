@@ -38,6 +38,7 @@ import { AUTOPAY_MONTHLY, autopayChargeYmd, autopayChargeDayReached, autopayOffD
 import { paymentsAsCashRows, withPaymentsDeducted } from "./reportData.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
 import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
+import { tapTimeOf, nearestHalfHour } from "./dayTap.js";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import PushSettingsCard from "./PushSettings.jsx";
 // Belastingmotor: de enige plek waar netto/belasting wordt uitgerekend. Klein
@@ -12140,11 +12141,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // eruit geknipt. Op een gesloten dag (of zonder datum) valt hij terug op de
   // volledige lijst — anders zou de eigenaar met een lege dropdown vastzitten
   // terwijl hij juist bewust buiten de uren wil boeken.
-  // `keep` is de al gekozen tijd: die moet in de lijst blijven staan, ook als
+  // `keeps`: de al gekozen tijd (en het begin van het vrije blok waarin je
+  // tikte, bijv. 14:45). De gekozen tijd moet in de lijst blijven staan, ook als
   // hij buiten de uren van de NIEUWE datum valt. Anders toont de dropdown leeg
   // terwijl het formulier die tijd nog wél opslaat — de eigenaar boekt dan een
   // tijdstip dat hij nergens ziet staan.
-  const timesForDate = (dateStr, keep) => {
+  const timesForDate = (dateStr, ...keeps) => {
     const h = hoursForDate(dateStr);
     // Raster vanaf de openingstijd van die dag (anker): met 45 of 60 minuten
     // begon het rooster anders op 06:00 en viel een opening om 10:00 of 09:30
@@ -12163,7 +12165,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     });
     const list = out.length ? out : all;
     // "HH:MM" sorteert lexicografisch correct, dus dit houdt de lijst oplopend.
-    return keep && !list.includes(keep) ? [...list, keep].sort() : list;
+    const extra = keeps.filter(k => k && !list.includes(k));
+    return extra.length ? [...new Set([...list, ...extra])].sort() : list;
   };
   // Leesbare waarschuwingen voor een voorgenomen afspraak; lege lijst = niets
   // aan de hand. Puur lokaal op al geladen data — geen extra netwerkronde in
@@ -14884,8 +14887,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false);
   };
   // Zelfde formulier, maar met dag en (optioneel) tijd al ingevuld — voor de
-  // dagkop-knop en de vrije gaten in de tijdlijn (16-09).
-  const openAddApptAt = (date, time) => { openAddAppt(); setAddApptForm(f => ({ ...f, date: date || f.date, time: time || "" })); };
+  // dagkop-knop en een tik in de tijdlijn (vrij blok, lege ruimte, uurlabel).
+  // `blockStart` = begin van het vrije blok: blijft op die dag te kiezen, ook
+  // als het buiten het tijdrooster van de salon valt.
+  const openAddApptAt = (date, time, blockStart = "") => { openAddAppt(); setAddApptForm(f => ({ ...f, date: date || f.date, time: time || "", block_start: blockStart ? { date, time: blockStart } : null })); };
   // Vanuit de klantkaart (Klanten, december 2026): zelfde formulier, met de
   // klant en — als die nog bestaan — dienst en stylist van vorige keer al
   // ingevuld. De klantenkiezer laadt pas na het openen; zodra die lijst er is,
@@ -18603,12 +18608,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: `${lh}px` }
                   : { display: "-webkit-box", WebkitLineClamp: n, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word", lineHeight: `${lh}px` };
                 // Vrije gaten (minstens 30 min) binnen de openings- of werktijden:
-                // tik = nieuwe afspraak op dat tijdstip (16-09, mockup akkoord).
+                // tik = nieuwe afspraak op de tijd waar je tikt (tapMinOf hieronder).
                 // Geannuleerd/no-show telt niet als bezet; een hele-dag-blok voor
                 // iedereen (of, met filter, voor haar) of een gesloten dag geeft
                 // geen gaten. De vrije dag van één collega maakt de salon niet vol.
                 const pad2g = n => String(n).padStart(2, "0");
                 const fmtT = (min) => `${pad2g(Math.floor(min / 60) % 24)}:${pad2g(min % 60)}`;
+                let pauze = null;
                 const gaps = (() => {
                   const baseWh = agendaStaff ? ((salonData.staff || []).find(s => s.id === agendaStaff)?.working_hours?.[dayOfWeek] || dayHours) : dayHours;
                   // Uitzonderingsdag: met filter vervangen haar eigen (en de
@@ -18626,7 +18632,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const openMin = Math.max(dayStartMin, toMin(wh.open || "08:00"));
                   const closeMin = Math.min(endHour * 60, toMin(wh.close || "20:00"));
                   // Pauze (van haar, of de middagpauze van de salon) is geen vrij gat.
-                  const pauze = wh === baseWh ? breakMinutesOf(baseWh) : null;
+                  pauze = wh === baseWh ? breakMinutesOf(baseWh) : null;
                   const busy = [
                     ...(pauze ? [[pauze.start, pauze.end]] : []),
                     ...rawBlocks.filter(b => b.timeStart && b.timeEnd).map(b => [toMin(b.timeStart), toMin(b.timeEnd)]),
@@ -18637,14 +18643,63 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   if (closeMin - cursor >= 30) out.push([cursor, closeMin]);
                   return out;
                 })();
+                // Tik op de tijdlijn → formulier op díe tijd (25-12-2026, TTNB).
+                // Vrij blok of lege ruimte: een vrije tijd (tapTimeOf). Uurlabels
+                // links: altijd dat uur, ook als er al iemand staat, zodat je een
+                // tweede stylist ernaast kunt inplannen.
+                const TAP = "[data-day-gap],[data-day-tap],[data-day-rail]";
+                const tapBusy = [
+                  ...(pauze ? [[pauze.start, pauze.end]] : []),
+                  ...rawBlocks.filter(b => b.timeStart && b.timeEnd).map(b => [toMin(b.timeStart), toMin(b.timeEnd)]),
+                  ...dayAppts.filter(a => a.status !== "cancelled" && a.status !== "no_show").map(a => { const s = toMin(a.time); return [s, s + Math.max(15, parseInt(a.service_duration || 60))]; }),
+                ];
+                const tapMinOf = (e) => {
+                  const el = e.target.closest?.(TAP);
+                  const box = e.currentTarget.closest("[data-day-grid]")?.querySelector("[data-day-slots]");
+                  if (!el || !box) return null;
+                  const r = box.getBoundingClientRect();
+                  // Hele pixels: een klik heeft geen breuken, een muisbeweging wel.
+                  const y = (Math.floor(e.clientY) - r.top) * (r.height ? box.offsetHeight / r.height : 1);
+                  const raw = dayStartMin + ((y - TOP_PAD) / HOUR_HEIGHT) * 60;
+                  if (el.hasAttribute("data-day-rail")) return nearestHalfHour(raw, dayStartMin, endHour * 60);
+                  const gap = gaps.find(([s]) => fmtT(s) === el.getAttribute("data-day-gap")) || null;
+                  return tapTimeOf(raw, { gap, busy: tapBusy, from: dayStartMin, to: endHour * 60 });
+                };
+                // De lijn met de tijd die met de muis meeloopt. Rechtstreeks in de
+                // DOM: een state zou bij elke muisbeweging de hele app hertekenen.
+                const showTapLine = (e) => {
+                  const grid = e.currentTarget.closest("[data-day-grid]");
+                  const line = grid?.querySelector("[data-day-hover]");
+                  if (!line) return;
+                  const min = e.type === "pointermove" && e.pointerType === "mouse" ? tapMinOf(e) : null;
+                  line.style.display = min === null ? "none" : "block";
+                  if (min !== null) {
+                    line.style.top = `${toPx(min)}px`;
+                    line.querySelector("[data-day-hover-time]").textContent = fmtTime(fmtT(min));
+                  }
+                  // Loopt de lijn door "11:30 – 16:00 vrij"? Dan die tekst even weg.
+                  // Uitgerekend, niet gemeten: de lijn zelf staat (met "minder
+                  // beweging" aan) op dit moment nog op haar vorige plek.
+                  const box = grid.querySelector("[data-day-slots]"), r = box.getBoundingClientRect();
+                  const at = min === null ? null : r.top + toPx(min) * (r.height / (box.offsetHeight || 1));
+                  grid.querySelectorAll("[data-day-gap-text]").forEach(tx => {
+                    const b = tx.getBoundingClientRect();
+                    tx.style.opacity = at !== null && at > b.top - 3 && at < b.bottom + 3 ? "0" : "";
+                  });
+                };
+                const tapAt = (e) => {
+                  const min = tapMinOf(e);
+                  showTapLine(e);
+                  if (min !== null) openAddApptAt(calDate, fmtT(min), e.target.closest?.("[data-day-gap]")?.getAttribute("data-day-gap") || "");
+                };
                 return (
                   <div data-day-timeline className="vl-card" style={{ marginBottom: 20, overflow: "hidden" }}>
                     {/* Rustiger (11-12-2026): geen kopbalk meer (het aantal afspraken
                         staat in de dagkop erboven), geen grijze urenkolom, dunne
                         lijnen zonder stippels, labels op hun lijn. */}
-                    <div style={{ display: "flex", position: "relative" }}>
+                    <div data-day-grid onPointerMove={showTapLine} onPointerLeave={showTapLine} onWheel={showTapLine} style={{ display: "flex", position: "relative" }}>
                       {/* Hour rail */}
-                      <div aria-hidden="true" style={{ width: isMobile ? 46 : 56, flexShrink: 0, position: "relative" }}>
+                      <div data-day-rail aria-hidden="true" onClick={tapAt} style={{ width: isMobile ? 46 : 56, flexShrink: 0, position: "relative", cursor: "pointer", WebkitTapHighlightColor: "transparent" }}>
                         {[...hours, endHour].map(h => (
                           <div key={h} style={{ position: "absolute", top: toPx(h * 60), right: 8, transform: "translateY(-50%)", fontSize: 10, lineHeight: "12px", color: c.textMuted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                             {String(h % 24).padStart(2, "0")}:00
@@ -18652,10 +18707,18 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         ))}
                       </div>
                       {/* Slots */}
-                      <div style={{ flex: 1, position: "relative", minHeight: timelineH }}>
+                      <div data-day-slots style={{ flex: 1, position: "relative", minHeight: timelineH }}>
+                        {/* Lege ruimte buiten de vrije blokken (voor opening, na
+                            sluiting, korte gaatjes): ook aantikbaar, onder alles. */}
+                        <div data-day-tap aria-hidden="true" onClick={tapAt} style={{ position: "absolute", top: 0, bottom: 0, left: 6, right: 6, cursor: "pointer", WebkitTapHighlightColor: "transparent" }} />
                         {[...hours, endHour].map(h => (
-                          <div key={h} style={{ position: "absolute", top: toPx(h * 60), left: 0, right: 0, borderTop: `1px solid ${c.text}12` }} />
+                          <div key={h} style={{ position: "absolute", top: toPx(h * 60), left: 0, right: 0, borderTop: `1px solid ${c.text}12`, pointerEvents: "none" }} />
                         ))}
+                        {/* Muis: de tijd waarop een klik het formulier opent. Het
+                            label staat in de urenkolom, dus nooit over een kaart. */}
+                        <div key={`hover-${calDate}`} data-day-hover aria-hidden="true" style={{ display: "none", position: "absolute", left: 0, right: 6, height: 0, borderTop: `1.5px solid ${accent}`, zIndex: 3, pointerEvents: "none" }}>
+                          <div data-day-hover-time style={{ position: "absolute", left: isMobile ? -44 : -52, minWidth: isMobile ? 44 : 52, boxSizing: "border-box", top: -11, textAlign: "center", background: accent, color: onAccentInk(accent, c.btnOnDark), borderRadius: 6, padding: "3px 6px", fontSize: 11, fontWeight: 700, lineHeight: "15px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }} />
+                        </div>
                         {/* Now-line */}
                         {nowMinutes !== null && nowMinutes >= dayStartMin && nowMinutes <= endHour * 60 && (
                           <div data-now-line style={{ position: "absolute", left: 0, right: 0, top: toPx(nowMinutes), height: 2, background: accent, zIndex: 3, pointerEvents: "none" }}>
@@ -18677,11 +18740,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             const vrij = lang === "nl" ? "vrij" : lang === "es" ? "libre" : "free";
                             const withMsg = biggest && biggest[0] === s && height >= 44;
                             return (
-                              <div key={`gap-${s}`} data-day-gap={ts} role="button" tabIndex={0} title={`${ts} – ${te} · ${lang === "nl" ? "vrij — tik om in te plannen" : lang === "es" ? "libre — toca para reservar" : "free — tap to book"}`}
-                                onClick={() => openAddApptAt(calDate, ts)} onKeyDown={e2 => { if (e2.key === "Enter" || e2.key === " ") { e2.preventDefault(); openAddApptAt(calDate, ts); } }}
+                              <div key={`gap-${s}`} data-day-gap={ts} role="button" tabIndex={0} aria-label={`${withMsg ? `${emptyText}. ` : ""}${ts} – ${te} ${vrij}, ${lang === "nl" ? "nieuwe afspraak" : lang === "es" ? "nueva cita" : "new appointment"}`}
+                                onClick={tapAt} onKeyDown={e2 => { if (e2.key === "Enter" || e2.key === " ") { e2.preventDefault(); openAddApptAt(calDate, ts); } }}
                                 style={{ position: "absolute", top, height, left: 6, right: 6, borderRadius: 6, background: `${accent}0a`, display: "flex", flexDirection: withMsg ? "column" : "row", alignItems: "center", justifyContent: "center", gap: withMsg ? 8 : 6, cursor: "pointer", zIndex: 1, overflow: "hidden", whiteSpace: "nowrap", padding: "0 8px" }}>
-                                {withMsg && <div data-day-empty style={{ fontSize: 12, color: c.textMuted, whiteSpace: "normal", textAlign: "center", lineHeight: 1.4 }}>{emptyText}</div>}
-                                <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 9.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: `color-mix(in srgb, ${accent} 45%, ${c.text})` }}>
+                                {withMsg && <div data-day-empty data-day-gap-text style={{ fontSize: 12, color: c.textMuted, whiteSpace: "normal", textAlign: "center", lineHeight: 1.4 }}>{emptyText}</div>}
+                                <div data-day-gap-text style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 9.5, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: `color-mix(in srgb, ${accent} 45%, ${c.text})` }}>
                                   <NavIcon name="plus" size={10} color="currentColor" />{height >= 22 ? `${ts} – ${te} ${vrij}` : ""}
                                 </div>
                               </div>
@@ -18793,17 +18856,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           const toPxH = (g) => toPx(g[1]) - toPx(g[0]) - 2;
                           if (!unavailable && gaps.some(g => toPxH(g) >= 44)) return null;
                           return (
-                            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: c.textMuted, fontSize: 12, textAlign: "center", padding: 16, gap: 6 }}>
+                            <div style={{ position: "absolute", inset: 0, pointerEvents: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: c.textMuted, fontSize: 12, textAlign: "center", padding: 16, gap: 6 }}>
                               {unavailable ? (
                                 <>
-                                  <div style={{ fontSize: 13, fontWeight: 600, color: c.text }}>
+                                  <div data-day-gap-text style={{ fontSize: 13, fontWeight: 600, color: c.text }}>
                                     {lang === "nl"
                                       ? (unavailableName ? `${unavailableName} werkt niet op deze dag` : "Niet beschikbaar op deze dag")
                                       : lang === "es"
                                       ? (unavailableName ? `${unavailableName} no trabaja este día` : "No disponible este día")
                                       : (unavailableName ? `${unavailableName} doesn't work on this day` : "Unavailable on this day")}
                                   </div>
-                                  <div style={{ fontSize: 11, color: c.textMuted, maxWidth: 320, lineHeight: 1.4 }}>
+                                  <div data-day-gap-text style={{ fontSize: 11, color: c.textMuted, maxWidth: 320, lineHeight: 1.4 }}>
                                     {lang === "nl"
                                       ? "Volgens de ingestelde werkuren. Pas ze aan in Team of Salon-instellingen als dit niet klopt."
                                       : lang === "es"
@@ -28416,7 +28479,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           nodigde uit tot boeken op een moment dat dicht is. */}
                       <select className="input-field" value={addApptForm.time} onChange={e => setAddApptForm(f => ({...f, time: e.target.value}))} style={{ fontSize: 12, flex: 1 }}>
                         <option value="" style={{ background: c.selectBg }}>—</option>
-                        {timesForDate(addApptForm.date, addApptForm.time).map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
+                        {timesForDate(addApptForm.date, addApptForm.time, addApptForm.block_start?.date === addApptForm.date ? addApptForm.block_start.time : "").map(tt => <option key={tt} value={tt} style={{ background: c.selectBg }}>{fmtTime(tt)}</option>)}
                       </select>
                     </div>
                   </div>

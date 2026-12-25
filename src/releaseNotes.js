@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 25-12-2026: tik op een tijd in de dagweergave = formulier op die tijd
+    // (src/dayTap.js, TTNB). Uurlabels links werken ook als dat uur bezet is.
+    id: "2026-12-25",
+    date: "2026-12-25",
+    title: { nl: "Tik op een tijd om in te plannen", en: "Tap a time to book", es: "Toca una hora para reservar" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Klik of tik in de dagweergave op een tijd en de nieuwe afspraak opent op die tijd.",
+          en: "Click or tap a time in the day view and the new appointment opens at that time.",
+          es: "Haz clic o toca una hora en la vista de día y la cita nueva se abre a esa hora.",
+        },
+      },
+    ],
+  },
+  {
     // 19-12-2026: prijslijst ververst zich in de eigenaar- en medewerkers-app
     // (terug in de app, elke 10 min, bij het openen van "+ Afspraak"); open
     // bewerkvensters blijven gespaard (src/catalogSync.js). "+ Afspraak"
