@@ -25,6 +25,7 @@ import { VariantAdder, ExtraAdder, RevenueReportBlock, hertaalNaBewerken } from 
 import InstallAppPrompt from "./InstallAppPrompt.jsx";
 import WeekTimeGrid, { buildStaffWeekDays } from "./WeekTimeGrid.jsx";
 import { BreakRow, dayWithValidBreak } from "./staffBreak.jsx";
+import DurationInput from "./DurationInput.jsx";
 
 // Ophaalvenster van de agenda: 90 dagen terug, op de klok van de salon.
 const windowStartFor = (countryCode) => { const d = salonNow(countryCode); d.setDate(d.getDate() - 90); return fmt(d); };
@@ -4196,8 +4197,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                                 <input className="input-field" type="number" value={editSvcForm.price} onChange={e => setEditSvcForm(f => ({...f, price: e.target.value}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }} />
                               </div>
                               <div>
-                                <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 4, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Duur (min)" : lang === "es" ? "Duración (min)" : "Duration (min)"}</div>
-                                <input className="input-field" type="number" value={editSvcForm.duration} onChange={e => setEditSvcForm(f => ({...f, duration: e.target.value}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }} />
+                                <div style={{ fontSize: 9, color: c.textLabel, marginBottom: 4, letterSpacing: "0.06em", textTransform: "uppercase" }}>{lang === "nl" ? "Duur" : lang === "es" ? "Duración" : "Duration"}</div>
+                                <DurationInput lang={lang} value={editSvcForm.duration} onChange={v => setEditSvcForm(f => ({...f, duration: v}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }} />
                               </div>
                             </div>
                             <div style={{ display: "flex", gap: 8 }}>
@@ -4262,7 +4263,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
                                         <div><label style={lbl}>{lang === "nl" ? "Naam (Nederlands)" : lang === "es" ? "Nombre (neerlandés)" : "Name (Dutch)"}</label><input className="input-field" value={editVarForm.name_nl} onChange={ev => setEditVarForm(f => ({...f, name_nl: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} /></div>
                                         <div><label style={lbl}>{lang === "nl" ? "Naam (Engels)" : lang === "es" ? "Nombre (inglés)" : "Name (English)"}</label><input className="input-field" value={editVarForm.name_en} onChange={ev => setEditVarForm(f => ({...f, name_en: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} /></div>
                                         <div><label style={lbl}>{lang === "nl" ? `Prijs (${cur})` : lang === "es" ? `Precio (${cur})` : `Price (${cur})`}</label><input className="input-field" type="number" value={editVarForm.price} onChange={ev => setEditVarForm(f => ({...f, price: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} /></div>
-                                        <div><label style={lbl}>{lang === "nl" ? "Duur (min)" : lang === "es" ? "Duración (min)" : "Duration (min)"}</label><input className="input-field" type="number" value={editVarForm.duration} onChange={ev => setEditVarForm(f => ({...f, duration: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} /></div>
+                                        <div><label style={lbl}>{lang === "nl" ? "Duur" : lang === "es" ? "Duración" : "Duration"}</label><DurationInput lang={lang} value={editVarForm.duration} onChange={v => setEditVarForm(f => ({...f, duration: v}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} /></div>
                                       </div>
                                       ); })()}
                                       {(() => { const lbl2 = { fontSize: 9, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4, display: "block" }; return (

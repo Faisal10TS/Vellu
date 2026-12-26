@@ -39,6 +39,7 @@ import { paymentsAsCashRows, withPaymentsDeducted } from "./reportData.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
 import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
 import { tapTimeOf, nearestHalfHour } from "./dayTap.js";
+import DurationInput from "./DurationInput.jsx";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import PushSettingsCard from "./PushSettings.jsx";
 // Belastingmotor: de enige plek waar netto/belasting wordt uitgerekend. Klein
@@ -2177,7 +2178,7 @@ function VariantAdder({ serviceId, lang, t, accent, onAdd, nextPosition = 0, cur
   const { colors: c } = useTheme();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const EMPTY_VARIANT = { name_nl: "", name_en: "", name_es: "", description_nl: "", description_en: "", description_es: "", price: "", duration: "60", per_unit: false };
+  const EMPTY_VARIANT = { name_nl: "", name_en: "", name_es: "", description_nl: "", description_en: "", description_es: "", price: "", duration: "", per_unit: false }; // duur leeg = 60
   const [form, setForm] = useState(EMPTY_VARIANT);
   // Tweede tik tijdens het vertalen (DeepL, 1-2 s) gaf een dubbele variant.
   const [saving, setSaving] = useState(false);
@@ -2240,7 +2241,7 @@ function VariantAdder({ serviceId, lang, t, accent, onAdd, nextPosition = 0, cur
         />
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           <input className="input-field" placeholder={`${cur} ${lang === "nl" ? "Prijs *" : lang === "es" ? "Precio *" : "Price *"}`} type="number" value={form.price} onChange={e => setForm(f => ({...f, price: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px" }} />
-          <input className="input-field" placeholder={lang === "nl" ? "Duur (min)" : lang === "es" ? "Duración (min)" : "Duration (min)"} type="number" value={form.duration} onChange={e => setForm(f => ({...f, duration: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px" }} />
+          <DurationInput lang={lang} placeholder={60} value={form.duration} onChange={v => setForm(f => ({...f, duration: v}))} style={{ fontSize: 11, padding: "8px 10px" }} />
         </div>
         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: c.textSub, cursor: "pointer", padding: "2px" }}>
           <input type="checkbox" checked={!!form.per_unit} onChange={e => setForm(f => ({...f, per_unit: e.target.checked}))} style={{ accentColor: accent, width: 15, height: 15, flexShrink: 0 }} />
@@ -2316,10 +2317,10 @@ function ExtraAdder({ serviceId, lang, t, accent, onAdd, nextPosition = 0, cur =
         />
         <div style={{ display: "flex", gap: 6 }}>
           <input className="input-field" placeholder={`${cur} ${lang === "nl" ? "Prijs *" : lang === "es" ? "Precio *" : "Price *"}`} type="number" value={form.price} onChange={e => setForm(f => ({...f, price: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", flex: 1, minWidth: 0 }} />
-          <input className="input-field" placeholder={lang === "nl" ? "Extra tijd (min)" : lang === "es" ? "Tiempo extra (min)" : "Extra time (min)"} type="number" value={form.duration} onChange={e => setForm(f => ({...f, duration: e.target.value}))} style={{ fontSize: 11, padding: "8px 10px", flex: 1, minWidth: 0 }} />
+          <DurationInput lang={lang} label={lang === "nl" ? "Extra tijd" : lang === "es" ? "Tiempo extra" : "Extra time"} value={form.duration} onChange={v => setForm(f => ({...f, duration: v}))} style={{ fontSize: 11, padding: "8px 10px", flex: 1, minWidth: 0 }} />
         </div>
         <div style={{ fontSize: 9.5, color: c.textMuted, lineHeight: 1.4, padding: "0 2px" }}>
-          {lang === "nl" ? "Extra tijd is optioneel — laat leeg voor snelle extra's (steentjes), vul bijv. 30 in als de extra echt langer duurt (removal, intricate design)." : lang === "es" ? "El tiempo extra es opcional — déjalo vacío para extras rápidos, pon p. ej. 30 si el extra realmente tarda más." : "Extra time is optional — leave empty for quick add-ons (gems), enter e.g. 30 when the extra really takes longer (removal, intricate design)."}
+          {lang === "nl" ? "Extra tijd is optioneel — laat leeg voor snelle extra's (steentjes), vul bijv. 30 min in als de extra echt langer duurt (removal, intricate design)." : lang === "es" ? "El tiempo extra es opcional — déjalo vacío para extras rápidos, pon p. ej. 30 min si el extra realmente tarda más." : "Extra time is optional — leave empty for quick add-ons (gems), enter e.g. 30 min when the extra really takes longer (removal, intricate design)."}
         </div>
         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: c.textSub, cursor: "pointer", padding: "2px" }}>
           <input type="checkbox" checked={!!form.per_unit} onChange={e => setForm(f => ({...f, per_unit: e.target.checked}))} style={{ accentColor: accent, width: 15, height: 15, flexShrink: 0 }} />
@@ -3730,8 +3731,7 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
                       <input className="input-field" data-price-import-price type="number" inputMode="decimal" min="0" step="0.01" value={r.price} disabled={busy} onChange={e => setRow(r.key, { price: e.target.value })} placeholder="0" style={{ width: 78, fontSize: 13, padding: "8px 8px" }} />
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                      <input className="input-field" data-price-import-duration type="number" inputMode="numeric" min="5" step="5" value={r.duration} disabled={busy} onChange={e => setRow(r.key, { duration: e.target.value, duration_estimated: false })} style={{ width: 64, fontSize: 13, padding: "8px 8px" }} />
-                      <span style={{ fontSize: 11, color: c.textMuted }}>min</span>
+                      <DurationInput data-price-import-duration lang={lang} placeholder={60} value={r.duration} disabled={busy} onChange={v => setRow(r.key, { duration: v, duration_estimated: false })} style={{ width: 132, fontSize: 13, padding: "8px 8px" }} />
                     </div>
                     <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                       {r.duration_estimated && chip(L("geschat", "estimated", "estimada"), c.warning)}
@@ -3787,7 +3787,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
   const [salonEmail, setSalonEmail] = useState(salonData.salon_email || "");
   const [svcName, setSvcName] = useState("");
   const [svcPrice, setSvcPrice] = useState("");
-  const [svcDuration, setSvcDuration] = useState("60");
+  const [svcDuration, setSvcDuration] = useState(""); // leeg = 60
   const [saving, setSaving] = useState(false);
   // Prijslijst inlezen in plaats van één dienst met de hand (24-10-2026).
   const [importing, setImporting] = useState(false);
@@ -3958,9 +3958,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
                     (USD), Aruba of Curaçao zag "Prijs (€)". Een eventuele oude
                     "(€)" in de vertaling wordt eerst weggehaald. */}
                 <input className="input-field" type="number" placeholder={`${String(t.onboardingServicePrice || "").replace(/\s*\(€\)\s*$/, "")} (${curSym(salonData.country_code).trim()})`} value={svcPrice} onChange={e => setSvcPrice(e.target.value)} style={{ ...inputStyle, flex: 1, minWidth: 0 }} />
-                <select className="input-field" value={svcDuration} onChange={e => setSvcDuration(e.target.value)} style={{ ...inputStyle, flex: 1, minWidth: 0 }}>
-                  {[15,30,45,60,75,90,120].map(m => <option key={m} value={m} style={optStyle}>{m} min</option>)}
-                </select>
+                <DurationInput lang={lang} placeholder={60} value={svcDuration} onChange={setSvcDuration} style={{ ...inputStyle, flex: 1, minWidth: 0 }} />
               </div>
 
               <button className="btn-primary" style={{ width: "100%", padding: "15px 20px", fontSize: 12, marginBottom: 10, opacity: (!svcName.trim() || !svcPrice) ? 0.5 : 1 }} onClick={saveStep2} disabled={saving || !svcName.trim() || !svcPrice}>
@@ -8289,7 +8287,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (ok) allowUnloadRef.current = true;
     return ok;
   };
-  const [newSvc, setNewSvc] = useState({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "60", category_id: "" });
+  const [newSvc, setNewSvc] = useState({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "", category_id: "" });
   const [svcError, setSvcError] = useState("");
   const [gallery, setGallery] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -14687,7 +14685,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       return false;
     }
     update(d => { d.services = [...d.services, { ...data, name_nl: data.name_nl || data.name, name_en: data.name_en || data.name, photos: [], variants: [], extras: [] }]; return d; });
-    setNewSvc({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "60", category_id: "" });
+    setNewSvc({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "", category_id: "" });
     // Teamleden met een BEPERKTE dienstenlijst (minstens één staff_services-
     // rij) krijgen de nieuwe dienst erbij. Anders deed niemand hem: hij stond
     // wel online, maar book-appointment weigerde elke boeking (staff_required)
@@ -16846,7 +16844,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 <div style={cell}><label style={lbl}>{lang === "nl" ? `Prijs (${cur})` : lang === "es" ? `Precio (${cur})` : `Price (${cur})`}</label><input className="input-field" type="number" step="0.01" min="0" value={editApptForm.price} onChange={(e) => setEditApptForm((f) => ({ ...f, price: e.target.value }))} style={inp} /></div>
-                <div style={cell}><label style={lbl}>{lang === "nl" ? "Duur (min)" : lang === "es" ? "Duración (min)" : "Duration (min)"}</label><input className="input-field" type="number" step="5" min="5" value={editApptForm.duration} onChange={(e) => setEditApptForm((f) => ({ ...f, duration: e.target.value }))} style={inp} /></div>
+                <div style={cell}><label style={lbl}>{lang === "nl" ? "Duur" : lang === "es" ? "Duración" : "Duration"}</label><DurationInput lang={lang} value={editApptForm.duration} onChange={(v) => setEditApptForm((f) => ({ ...f, duration: v }))} style={inp} /></div>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr 2fr", gap: 8 }}>
                 <div style={cell}>
@@ -22134,8 +22132,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               <input className="input-field" type="number" value={editSvcForm.price} onChange={e => setEditSvcForm(f => ({...f, price: e.target.value}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }} />
                             </div>
                             <div>
-                              <div style={veldLabel}>{lang === "nl" ? "Duur (minuten)" : lang === "es" ? "Duración (minutos)" : "Duration (minutes)"}</div>
-                              <input className="input-field" type="number" value={editSvcForm.duration} onChange={e => setEditSvcForm(f => ({...f, duration: e.target.value}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }} />
+                              <div style={veldLabel}>{lang === "nl" ? "Duur" : lang === "es" ? "Duración" : "Duration"}</div>
+                              <DurationInput lang={lang} value={editSvcForm.duration} onChange={v => setEditSvcForm(f => ({...f, duration: v}))} style={{ fontSize: 13, padding: "10px 12px", width: "100%" }} />
                             </div>
                           </div>
                           <div style={{ marginBottom: 10 }}>
@@ -22373,7 +22371,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                             </div>
                                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
                                               <div><label style={veldLabel}>{lang === "nl" ? `Prijs (${cur})` : lang === "es" ? `Precio (${cur})` : `Price (${cur})`}</label><input className="input-field" type="number" value={editVariantForm.price} onChange={e => setEditVariantForm(f => ({...f, price: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={cur} /></div>
-                                              <div><label style={veldLabel}>{lang === "nl" ? "Duur (min)" : lang === "es" ? "Duración (min)" : "Duration (min)"}</label><input className="input-field" type="number" value={editVariantForm.duration} onChange={e => setEditVariantForm(f => ({...f, duration: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "min" : "min"} /></div>
+                                              <div><label style={veldLabel}>{lang === "nl" ? "Duur" : lang === "es" ? "Duración" : "Duration"}</label><DurationInput lang={lang} value={editVariantForm.duration} onChange={v => setEditVariantForm(f => ({...f, duration: v}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} /></div>
                                             </div>
                                             <div style={{ marginBottom: 8 }}>
                                               <div style={veldLabel}>{lang === "nl" ? "Omschrijving" : lang === "es" ? "Descripción" : "Description"}</div>
@@ -22761,14 +22759,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                                 placeholder={lang === "nl" ? "bijv. Nail art" : lang === "es" ? "p. ej. Nail art" : "e.g. Nail art"}
                                               />
                                             </div>
-                                            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                                            <div style={{ display: "flex", alignItems: "flex-end", gap: 8, marginBottom: 8 }}>
                                               <div style={{ flex: 1, minWidth: 0 }}>
                                                 <label style={veldLabel}>{lang === "nl" ? `Prijs (${cur})` : lang === "es" ? `Precio (${cur})` : `Price (${cur})`}</label>
                                                 <input className="input-field" type="number" value={editExtraForm.price} onChange={ev => setEditExtraForm(f => ({...f, price: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={cur} />
                                               </div>
                                               <div style={{ flex: 1, minWidth: 0 }}>
-                                                <label style={veldLabel}>{lang === "nl" ? "Extra tijd (min)" : lang === "es" ? "Tiempo extra (min)" : "Extra time (min)"}</label>
-                                                <input className="input-field" type="number" value={editExtraForm.duration} onChange={ev => setEditExtraForm(f => ({...f, duration: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "optioneel" : lang === "es" ? "opcional" : "optional"} />
+                                                <label style={veldLabel}>{lang === "nl" ? "Extra tijd (optioneel)" : lang === "es" ? "Tiempo extra (opcional)" : "Extra time (optional)"}</label>
+                                                <DurationInput lang={lang} label={lang === "nl" ? "Extra tijd" : lang === "es" ? "Tiempo extra" : "Extra time"} value={editExtraForm.duration} onChange={v => setEditExtraForm(f => ({...f, duration: v}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} />
                                               </div>
                                             </div>
                                             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: c.textSub, cursor: "pointer", marginBottom: 8 }}>
@@ -23273,7 +23271,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <div style={{ background: c.bgCard, border: `1px solid ${accent}44`, borderRadius: 12, padding: isMobile ? 14 : 16, marginBottom: 10 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                       <div style={{ ...kopje, fontSize: 13.5 }}>{lang === "nl" ? "Nieuwe dienst" : lang === "es" ? "Nuevo servicio" : "New service"}</div>
-                      <button type="button" aria-label={T3("Sluiten", "Close", "Cerrar")} onClick={() => { setShowNewServiceForm(false); setNewSvc({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "60", category_id: "" }); }}
+                      <button type="button" aria-label={T3("Sluiten", "Close", "Cerrar")} onClick={() => { setShowNewServiceForm(false); setNewSvc({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", duration: "", category_id: "" }); }}
                         style={{ ...iconKnop, border: "none", color: c.textMuted }}>
                         <NavIcon name="xmark" size={13} color="currentColor" />
                       </button>
@@ -23310,8 +23308,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <input className="input-field" placeholder="45" type="number" value={newSvc.price} onChange={e => setNewSvc(s => ({...s, price: e.target.value}))} style={{ fontSize: 13, padding: "11px 13px", width: "100%" }} />
                       </div>
                       <div>
-                        <div style={veldLabel}>{lang === "nl" ? "Duur (minuten)" : lang === "es" ? "Duración (minutos)" : "Duration (minutes)"}</div>
-                        <input className="input-field" placeholder="60" type="number" value={newSvc.duration} onChange={e => setNewSvc(s => ({...s, duration: e.target.value}))} style={{ fontSize: 13, padding: "11px 13px", width: "100%" }} />
+                        <div style={veldLabel}>{lang === "nl" ? "Duur" : lang === "es" ? "Duración" : "Duration"}</div>
+                        <DurationInput lang={lang} placeholder={60} value={newSvc.duration} onChange={v => setNewSvc(s => ({...s, duration: v}))} style={{ fontSize: 13, padding: "11px 13px", width: "100%" }} />
                       </div>
                     </div>
                     {(salonData.categories || []).length > 0 && (

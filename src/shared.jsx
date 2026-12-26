@@ -3191,6 +3191,27 @@ ${appRing ? `
   }
   .input-field:focus { border-color: ${accent}88; background: ${c.bgCardHover}; box-shadow: 0 0 0 3px ${accent}18; }
   .input-field::placeholder { color: ${c.textMuted}; }
+  /* Duur: één veld met twee vakjes, uren en minuten (DurationInput.jsx).
+     contain: de kolom ernaast (prijs) verspringt niet terwijl je typt. */
+  .dur-field { display: flex; align-items: center; min-width: 0; overflow: hidden; cursor: text; contain: inline-size; container-type: inline-size; }
+  .dur-field:focus-within { border-color: ${accent}88; background: ${c.bgCardHover}; box-shadow: 0 0 0 3px ${accent}18; }
+  .dur-part { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 4px; }
+  .dur-part + .dur-part { border-left: 1px solid ${c.inputBorder}; padding-left: 6px; margin-left: 3px; }
+  .dur-part input { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font-size: inherit; line-height: inherit; font-variant-numeric: tabular-nums; }
+  .dur-part input::placeholder { color: ${c.textMuted}; }
+  .dur-part span { flex-shrink: 0; font-size: 0.85em; color: ${c.textMuted}; white-space: nowrap; }
+  .dur-part i { font-style: normal; }
+  /* Smalle telefoon: "u" in plaats van "uur", zodat de cijfers heel blijven. */
+  @container (max-width: 110px) {
+    .dur-part { gap: 2px; }
+    .dur-part + .dur-part { padding-left: 4px; margin-left: 2px; }
+    .dur-part i { display: none; }
+  }
+  @container (max-width: 84px) {
+    .dur-part { gap: 1px; }
+    .dur-part + .dur-part { padding-left: 3px; margin-left: 1px; }
+    .dur-part span { font-size: 0.68em; }
+  }
   /* iOS Safari negeert width/flex op datumvelden zolang appearance native is:
      in een Van/Tot-grid knalt het gevulde veld dan uit zijn kolom en krimpt
      het lege veld tot een pilletje dat eroverheen valt. Appearance uitzetten
@@ -4606,7 +4627,9 @@ function AtelierSkin() {
       .atelier .btn-ghost:hover { border-color: ${AT.EARTH}; background: ${AT.PUTTY}55; }
       .atelier .input-field { background: ${AT_COLORS.inputBg}; border: 1px solid ${AT_COLORS.inputBorder}; color: ${AT.ESPRESSO}; font-family: var(--body-font, 'Jost', sans-serif); outline: none; }
       .atelier .input-field::placeholder { color: ${AT.EARTH}; }
-      .atelier .input-field:focus { border-color: ${AT.EARTH}; }
+      .atelier .input-field:focus, .atelier .dur-field:focus-within { border-color: ${AT.EARTH}; }
+  .atelier .dur-part span, .atelier .dur-part input::placeholder { color: ${AT_COLORS.textLabel}; }
+  .atelier .dur-part + .dur-part { border-left-color: ${AT.MUSHROOM}; }
       .atelier select, .atelier option { color: ${AT.ESPRESSO}; }
       .atelier ::selection { background: ${AT.PUTTY}; }
       .atelier .lang-toggle { background: ${AT_COLORS.bgCard}; border: 1px solid ${AT.PUTTY}; border-radius: ${AT_RADIUS}px; }

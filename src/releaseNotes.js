@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 26-12-2026: duur in uren en minuten (src/DurationInput.jsx, src/duration.js):
+    // diensten, opties, extra's, afspraak bewerken, prijslijst inlezen, staff-app.
+    id: "2026-12-26",
+    date: "2026-12-26",
+    title: { nl: "Duur in uren en minuten", en: "Duration in hours and minutes", es: "Duración en horas y minutos" },
+    items: [
+      {
+        kind: "improved", audience: ["owner", "staff"],
+        text: {
+          nl: "Je kunt een duur nu invullen in uren en minuten, bijvoorbeeld 1 uur 30.",
+          en: "You can now fill in a duration in hours and minutes, for example 1 hour 30.",
+          es: "Ahora puedes indicar la duración en horas y minutos, por ejemplo 1 hora 30.",
+        },
+      },
+    ],
+  },
+  {
     // 25-12-2026: tik op een tijd in de dagweergave = formulier op die tijd
     // (src/dayTap.js, TTNB). Uurlabels links werken ook als dat uur bezet is.
     id: "2026-12-25",
