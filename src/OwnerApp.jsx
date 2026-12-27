@@ -64,12 +64,14 @@ import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from ".
 import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, SetNote, SetButton } from "./settingsUI.jsx";
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
+import ScannerReady from "./ScannerReady.jsx";
+import { normCode, wantsCamera, rememberCamera, openScanCamera, useScannerKeys } from "./scanInput.js";
 
-// Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
-// geladen (~100KB) zodat het de dashboard-bundle niet raakt; werkt daarmee
-// ook op iOS Safari, waar de native BarcodeDetector ontbreekt. Continuous:
-// blijft scannen tot de gebruiker sluit (kassa-modus); per code 2s debounce
-// tegen dubbel piepen. Handmatige invoer eronder als camera-fallback.
+// Barcode scannen (kassa + productformulier). Op een computer staat eerst de
+// vaste scanner klaar (scanInput.js), op telefoon en tablet meteen de camera.
+// Blijft scannen tot de gebruiker sluit (kassa-modus). Zolang hetzelfde product
+// voor de camera ligt telt het één keer. onDetect geeft terug wat er met de
+// code gebeurde (tekst onder in beeld). Code intypen kan altijd.
 function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
   const videoRef = useRef(null);
   const controlsRef = useRef(null);
@@ -77,28 +79,23 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
   const [camError, setCamError] = useState(null);
   const [manual, setManual] = useState("");
   const [lastHit, setLastHit] = useState("");
+  const [cam, setCam] = useState(wantsCamera);
+  const detectRef = useRef(null);
+  useEffect(() => { detectRef.current = (code) => { const said = onDetect(code); setLastHit(typeof said === "string" ? said : code); }; });
+  useScannerKeys({ enabled: true, onScan: (code) => { setManual(""); detectRef.current(code); } });
 
   useEffect(() => {
+    if (!cam) return;
     let cancelled = false;
     (async () => {
       try {
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
-        const reader = new BrowserMultiFormatReader();
-        const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: "environment" } },
-          videoRef.current,
-          (result) => {
-            if (!result) return;
-            const code = String(result.getText() || "").trim();
-            if (!code) return;
-            const now = Date.now();
-            if (code === lastRef.current.code && now - lastRef.current.at < 2000) return;
-            lastRef.current = { code, at: now };
-            try { if (navigator.vibrate) navigator.vibrate(60); } catch { /* iOS */ }
-            setLastHit(code);
-            onDetect(code);
-          }
-        );
+        const controls = await openScanCamera(videoRef.current, (code) => {
+          const now = Date.now(), same = code === lastRef.current.code && now - lastRef.current.at < 2000;
+          lastRef.current = { code, at: now };
+          if (same) return;
+          try { if (navigator.vibrate) navigator.vibrate(60); } catch { /* iOS */ }
+          detectRef.current(code);
+        });
         if (cancelled) { try { controls.stop(); } catch { /* already gone */ } return; }
         controlsRef.current = controls;
       } catch (e) {
@@ -109,7 +106,7 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
     })();
     return () => { cancelled = true; try { controlsRef.current?.stop(); } catch { /* noop */ } };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [cam]);
 
   return createPortal((
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 400, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
@@ -119,7 +116,9 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
           <button onClick={onClose} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 4 }}>×</button>
         </div>
         {hint && <div style={{ fontSize: 11, color: c.textSub, marginBottom: 10 }}>{hint}</div>}
-        {!camError ? (
+        {!cam ? (
+          <ScannerReady lang={lang} c={c} accent={accent} last={lastHit} style={{ marginBottom: 10 }} onCamera={() => { rememberCamera(true); setLastHit(""); setCam(true); }} />
+        ) : !camError ? (
           <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", marginBottom: 10 }}>
             <video ref={videoRef} style={{ width: "100%", display: "block", maxHeight: 300, objectFit: "cover" }} muted playsInline />
             {/* Richtlijn-balk zodat je weet waar je de code houdt */}
@@ -131,8 +130,8 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
         ) : (
           <div style={{ fontSize: 12, color: c.warning, marginBottom: 10, lineHeight: 1.5 }}>{camError}</div>
         )}
-        <form onSubmit={e => { e.preventDefault(); const v = manual.trim(); if (v) { onDetect(v); setManual(""); } }} style={{ display: "flex", gap: 6 }}>
-          <input className="input-field" inputMode="numeric" placeholder={lang === "nl" ? "Of typ de code…" : lang === "es" ? "O escribe el código…" : "Or type the code…"} value={manual} onChange={e => setManual(e.target.value)} style={{ flex: 1, fontSize: 12 }} />
+        <form onSubmit={e => { e.preventDefault(); const v = manual.trim(); if (v) { detectRef.current(v); setManual(""); } }} style={{ display: "flex", gap: 6 }}>
+          <input className="input-field" data-scan-manual autoFocus={!cam} inputMode="numeric" placeholder={lang === "nl" ? "Of typ de code…" : lang === "es" ? "O escribe el código…" : "Or type the code…"} value={manual} onChange={e => setManual(e.target.value)} style={{ flex: 1, fontSize: 12 }} />
           <button type="submit" className="btn-ghost" style={{ padding: "10px 14px", fontSize: 11 }}>OK</button>
         </form>
       </div>
@@ -8524,6 +8523,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
   const kassaMatchesNow = () => (salonData.products || []).filter(p => p.active).filter(p => {
     if (!kassaSearch.trim()) return true;
+    if (p.barcode && normCode(p.barcode) === normCode(kassaSearch)) return true;
     return `${p.name_nl || ""} ${p.name_en || ""} ${p.name_es || ""} ${p.supplier || ""} ${p.barcode || ""}`.toLowerCase().includes(kassaSearch.trim().toLowerCase());
   });
   const kassaShownOf = (matches) => matches.filter((p, i) => i < kassaShown || (productSaleSel[p.id] || 0) > 0);
@@ -8560,6 +8560,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // lijst zelf en het oogje in de kop.
   const productMatchesNow = () => (salonData.products || []).filter(p => {
     if (!productSearch.trim()) return true;
+    if (p.barcode && normCode(p.barcode) === normCode(productSearch)) return true;
     const hay = `${p.name_nl || ""} ${p.name_en || ""} ${p.name_es || ""} ${p.supplier || ""} ${p.barcode || ""}`.toLowerCase();
     return hay.includes(productSearch.trim().toLowerCase());
   });
@@ -13250,15 +13251,24 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     } catch (e) { console.error("voorraad bijstellen:", e); /* sale already recorded; stock can be corrected manually */ }
   };
   const decrementStock = (items) => adjustStock(items, -1);
-  // Kassa-invoer via barcode: camera-scan én vaste USB-scanner komen hier
-  // samen. Een USB-scanner gedraagt zich als toetsenbord (typt de code +
-  // Enter in het zoekveld); de camera geeft dezelfde string. Match op het
-  // exacte barcode-veld van een actief product → +1 in het mandje.
+  // Kassa-invoer via barcode: camera en vaste scanner komen hier samen
+  // (scanInput.js). Match op de barcode van een actief product → +1 in het
+  // mandje. Staat een code bij meer producten (elke kleur dezelfde barcode),
+  // dan tonen we die en kies je zelf. Geeft terug wat er gebeurde.
+  const kassaHitsOf = (code) => (salonData.products || []).filter(x => x.active && x.barcode && normCode(x.barcode) === normCode(code));
   const handleKassaCode = (code) => {
-    const p = (salonData.products || []).find(x => x.active && (x.barcode || "").trim() === code.trim());
+    const hits = kassaHitsOf(code), p = hits[0];
     if (!p) {
-      toast.show(lang === "nl" ? `Onbekende barcode: ${code}` : lang === "es" ? `Código desconocido: ${code}` : `Unknown barcode: ${code}`, "error");
-      return false;
+      const msg = lang === "nl" ? `Onbekende barcode: ${code}` : lang === "es" ? `Código desconocido: ${code}` : `Unknown barcode: ${code}`;
+      toast.show(msg, "error");
+      return msg;
+    }
+    if (hits.length > 1) {
+      setLastSale(null); setScanTarget(null);
+      setKassaSearch(p.barcode.trim()); setKassaShown(Math.max(KASSA_FOLD, hits.length));
+      const msg = lang === "nl" ? `Deze barcode staat bij ${hits.length} producten. Tik het juiste aan.` : lang === "es" ? `Este código está en ${hits.length} productos. Toca el correcto.` : `This barcode belongs to ${hits.length} products. Tap the right one.`;
+      toast.show(msg);
+      return msg;
     }
     // Scannen start meteen de volgende verkoop \u2014 het bevestigingsscherm van
     // de vorige klant mag niet in de weg blijven staan.
@@ -13266,8 +13276,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setProductSaleSel(s => ({ ...s, [p.id]: Math.min(20, (s[p.id] || 0) + 1) }));
     setKassaSearch("");
     toast.show(`+1 ${prodName(p)}`);
-    return true;
+    return `+1 ${prodName(p)}`;
   };
+  // Vaste scanner in de Kassa en in "Product verkopen": werkt waar de cursor
+  // ook staat. Staat hij in een ander veld (kadoboncode, naam), dan pakken we
+  // alleen de barcode van een product; de rest blijft in dat veld staan.
+  useScannerKeys({
+    enabled: !scanTarget && !stockCountOpen && salonData?.plan === "professional" && (!!productSaleFor || (view === "kassa" && (pcLocked || kassaTab === "sell"))),
+    takes: (code, field) => !field || field.hasAttribute("data-kassa-search") || kassaHitsOf(code).length > 0,
+    onScan: (code) => {
+      if (confirmState || saleDetail || showVouchers) return;
+      if (kassaCheckoutBusy) { toast.show(lang === "nl" ? "Even wachten, de verkoop wordt nog afgerond." : lang === "es" ? "Un momento, la venta aún se está cerrando." : "One moment, the sale is still being completed."); return; }
+      handleKassaCode(code);
+    },
+  });
 
   // ── Kadobon inwisselen ─────────────────────────────────────
   // Zoekt de bon op code (hoofdletterongevoelig) en zet 'm klaar. Het echte
@@ -16336,7 +16358,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 toetsenbord typt + Enter geeft) direct in dit veld landt; de
                 De scanknop opent de camera-scanner voor telefoons/tablets. */}
             <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-              <input className="input-field" autoFocus value={kassaSearch}
+              <input className="input-field" data-kassa-search autoFocus value={kassaSearch}
                 placeholder={lang === "nl" ? "Zoek of scan barcode…" : lang === "es" ? "Busca o escanea…" : "Search or scan barcode…"}
                 onChange={e => setKassaSearch(e.target.value)}
                 onKeyDown={e => {
@@ -16346,8 +16368,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   if (!q) return;
                   // Exacte barcode-match eerst (USB-scanner pad); anders: is er
                   // precies één zoekresultaat, tel die op (snel toetsenbord-pad).
-                  if (handleKassaCode(q)) return;
-                  const matches = (salonData.products || []).filter(p => p.active && `${p.name_nl || ""} ${p.name_en || ""} ${p.barcode || ""}`.toLowerCase().includes(q.toLowerCase()));
+                  if (kassaHitsOf(q).length) { handleKassaCode(q); return; }
+                  const matches = kassaMatchesNow();
+                  if (matches.length === 0) { handleKassaCode(q); return; }
                   if (matches.length === 1) {
                     setProductSaleSel(s => ({ ...s, [matches[0].id]: Math.min(20, (s[matches[0].id] || 0) + 1) }));
                     setKassaSearch("");
@@ -16355,7 +16378,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   }
                 }}
                 style={{ flex: 1, fontSize: 12 }} />
-              <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={lang === "nl" ? "Scan met camera" : lang === "es" ? "Escanear con la cámara" : "Scan with camera"} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+              <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
             </div>
             {(() => {
               // Zelfde vouw als op de Kassa-pagina: eerst 6, dan "Toon meer";
@@ -16417,10 +16440,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         </div>
       ), document.body)}
 
-      {/* Barcode-scanner (camera). Doel bepaalt wat er met de code gebeurt:
-          kassa = product +1 en blijven scannen; new/edit = veld vullen en
-          sluiten. USB-scanners hebben deze modal niet nodig — die typen
-          rechtstreeks in het kassa-zoekveld of het barcode-veld. */}
+      {/* Barcode scannen. Doel bepaalt wat er met de code gebeurt: kassa =
+          product +1 en blijven scannen; new/edit = veld vullen en sluiten. Een
+          vaste scanner werkt in de Kassa ook zonder dit venster. */}
       {stockCountOpen && (
         <StockCount ownerId={salonData.owner_id} products={salonData.products} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast}
           onClose={() => setStockCountOpen(false)}
@@ -16439,7 +16461,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             : (lang === "nl" ? "Scan de streepjescode op het product om het veld te vullen." : lang === "es" ? "Escanea el código del producto para rellenar el campo." : "Scan the product's barcode to fill the field.")}
           onClose={() => setScanTarget(null)}
           onDetect={(code) => {
-            if (scanTarget === "kassa") { handleKassaCode(code); return; }
+            if (scanTarget === "kassa") return handleKassaCode(code);
             if (scanTarget === "new") setNewProduct(f => ({ ...f, barcode: code }));
             if (scanTarget === "edit") setEditProductForm(f => ({ ...f, barcode: code }));
             setScanTarget(null);
@@ -17552,7 +17574,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               return (
                 <div className="vl-card" data-kassa-products style={{ padding: 16 }}>
                   <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-                    <input className="input-field" autoFocus={!isMobile} value={kassaSearch}
+                    <input className="input-field" data-kassa-search autoFocus={!isMobile} value={kassaSearch}
                       placeholder={L("Zoek of scan barcode…", "Search or scan barcode…", "Busca o escanea…")}
                       onChange={e => setKassaSearch(e.target.value)}
                       onKeyDown={e => {
@@ -17563,9 +17585,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         // Exacte barcode (USB-scanner typt code + Enter) gaat via
                         // handleKassaCode; anders telt de naamzoekopdracht. "Onbekende
                         // barcode" alleen als er helemaal niets past.
-                        const exact = activeProducts.some(p => (p.barcode || "").trim() === q);
                         const matches = kassaMatchesNow();
-                        if (exact) { handleKassaCode(q); return; }
+                        if (kassaHitsOf(q).length) { handleKassaCode(q); return; }
                         if (matches.length === 0) {
                           if (/\d/.test(q) && !/\s/.test(q)) { handleKassaCode(q); return; }
                           toast.show(L(`Geen product gevonden: ${q}`, `No product found: ${q}`, `Ningún producto encontrado: ${q}`), "error");
@@ -17579,7 +17600,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         }
                       }}
                       style={{ flex: 1, fontSize: 12 }} />
-                    <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={L("Scan met camera", "Scan with camera", "Escanear con la cámara")} aria-label={L("Scan met camera", "Scan with camera", "Escanear con la cámara")} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                    <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={L("Scan barcode", "Scan barcode", "Escanear código")} aria-label={L("Scan barcode", "Scan barcode", "Escanear código")} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
                   </div>
                   {activeProducts.length > 0 && !searching && (
                     <div data-kassa-filter role="group" style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
@@ -23779,7 +23800,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               <label style={veldLabel}>{lang === "nl" ? "Barcode (EAN)" : lang === "es" ? "Código de barras" : "Barcode (EAN)"}</label>
                               <div style={{ display: "flex", gap: 6 }}>
                                 <input className="input-field" inputMode="numeric" value={editProductForm.barcode} onChange={ev => setEditProductForm(f => ({...f, barcode: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "scan of typ" : lang === "es" ? "escanea o escribe" : "scan or type"} />
-                                <button type="button" className="btn-ghost" onClick={() => setScanTarget("edit")} title={lang === "nl" ? "Scan met camera" : lang === "es" ? "Escanear con la cámara" : "Scan with camera"} style={{ padding: "0 12px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                                <button type="button" className="btn-ghost" onClick={() => setScanTarget("edit")} title={lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"} style={{ padding: "0 12px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
                               </div>
                             </div>
                           </div>
@@ -23977,7 +23998,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           <label style={veldLabel}>{lang === "nl" ? "Barcode (EAN)" : lang === "es" ? "Código de barras" : "Barcode (EAN)"}</label>
                           <div style={{ display: "flex", gap: 6 }}>
                             <input className="input-field" inputMode="numeric" value={newProduct.barcode} onChange={e => setNewProduct(f => ({...f, barcode: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "scan of typ" : lang === "es" ? "escanea o escribe" : "scan or type"} />
-                            <button type="button" className="btn-ghost" onClick={() => setScanTarget("new")} title={lang === "nl" ? "Scan met camera" : lang === "es" ? "Escanear con la cámara" : "Scan with camera"} style={{ padding: "0 12px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                            <button type="button" className="btn-ghost" onClick={() => setScanTarget("new")} title={lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"} style={{ padding: "0 12px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
                           </div>
                         </div>
                       </div>

@@ -9,26 +9,21 @@
 //   Is het intussen op een ander apparaat geteld, dan komt applied=false terug
 //   en vraagt het scherm wat de bedoeling is.
 // - Eigen cijferblok in plaats van een invoerveld: na een scan opent iOS het
-//   toetsenbord niet vanzelf. Een gewoon toetsenbord werkt ook. Een USB-scanner
-//   typt een code + Enter: in het zoekveld opent dat het product, en midden in
-//   een aantal wordt het herkend (te snel getypt) en genegeerd.
+//   toetsenbord niet vanzelf. Een gewoon toetsenbord werkt ook.
+// - Een vaste scanner werkt altijd, waar de cursor ook staat (scanInput.js).
+//   Is er al een aantal ingetikt, dan gaat dat niet verloren: eerst opslaan.
 // - De camera blijft aan terwijl je een aantal intikt, anders vraagt een iPhone
 //   telkens opnieuw om toestemming en kost elk product een seconde extra.
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { NavIcon, selRing, fetchAllRows, dateLocale } from "./shared.jsx";
+import { normCode, looksScannable, wantsCamera, rememberCamera, openScanCamera, useScannerKeys, SCAN_GAP } from "./scanInput.js";
+import ScannerReady from "./ScannerReady.jsx";
 
 const COLS = "id, name_nl, name_en, name_es, barcode, supplier, photo_url, active, stock, stock_counted_at, position";
 const PAGE = 40;
 
-// Code vergelijken: spaties weg, en bij een echte barcode ook de nullen vooraan
-// (een UPC van 12 cijfers komt uit sommige scanners als EAN met een 0 ervoor).
-const normCode = (s) => {
-  const t = String(s || "").replace(/\s/g, "").toUpperCase();
-  return /^\d{8,}$/.test(t) ? t.replace(/^0+/, "") : t;
-};
-const looksScannable = (s) => /^(\d{8}|\d{12,14})$/.test(String(s || "").replace(/\s/g, ""));
 const plain = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 // Breekt een vraag af na 15 s, zodat een slechte verbinding achter in de
@@ -53,10 +48,7 @@ function ScanStrip({ onCode, hidden, lang, c, accent }) {
     let stopped = false, controls = null;
     (async () => {
       try {
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
-        const got = await new BrowserMultiFormatReader().decodeFromConstraints({ video: { facingMode: "environment" } }, videoRef.current, (res) => {
-          const code = String(res?.getText?.() || "").trim();
-          if (!code) return;
+        const got = await openScanCamera(videoRef.current, (code) => {
           // Zolang hetzelfde product voor de camera ligt telt het één keer.
           const now = Date.now(), same = code === last.current.code && now - last.current.seen < 2500;
           last.current = { code, seen: now };
@@ -99,6 +91,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [scanning, setScanning] = useState(false);
+  const [cam, setCam] = useState(wantsCamera); // computer: eerst de vaste scanner
   const [open, setOpen] = useState(null); // { id, via, code }
   const [choose, setChoose] = useState(null); // producten met dezelfde code
   const [unknown, setUnknown] = useState(""); // gescande code zonder product
@@ -204,7 +197,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     const v = q.trim();
     if (!v) return;
     if (unknown) { if (list.length === 1) openProduct(list[0], scanning ? "scan" : "list", unknown); return; }
-    if (rows.some(p => p.barcode && normCode(p.barcode) === normCode(v)) || looksScannable(v)) { onCode(v, scanning ? "scan" : "list"); return; }
+    if (rows.some(p => p.barcode && normCode(p.barcode) === normCode(v)) || looksScannable(v)) { onCode(v, "scan"); return; }
     if (list.length === 1) { setQ(""); openProduct(list[0], "list"); }
   };
 
@@ -213,7 +206,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   const n = amount === "" ? null : parseInt(amount, 10);
   const backToWork = () => { setOpen(null); setAmount(""); setNote(""); };
   const atSearch = !!since && !open && !choose && !finish;
-  useEffect(() => { if (atSearch && !isMobile) searchRef.current?.focus(); }, [atSearch, unknown, isMobile]);
+  useEffect(() => { if (atSearch && !isMobile) searchRef.current?.focus(); }, [atSearch, unknown, isMobile, scanning, cam]);
 
   const save = async (mode) => {
     if (busy || !cur || n == null) return;
@@ -255,26 +248,38 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
 
   const press = (k) => setAmount(a => (k === "del" ? a.slice(0, -1) : (a === "0" ? "" : a) + k).slice(0, 5));
 
-  // Gewoon toetsenbord, en een USB-scanner die per ongeluk in het aantal typt.
-  const burst = useRef({ n: 0, at: 0, before: "", scan: false });
+  // Vaste scanner: opent het product, ook als de cursor ergens anders staat.
+  // Ligt er al een product open zonder aantal, dan is dit gewoon het volgende.
+  const burst = useRef({ n: 0, at: 0, before: "" });
+  useScannerKeys({
+    enabled: true,
+    onScan: (code) => {
+      if (!since || finish || busy) return;
+      if (!cur) { onCode(code, "scan"); return; }
+      const typed = burst.current.before;
+      setAmount(typed);
+      // Scanner op een standaard leest een product dat blijft liggen vaker.
+      if (normCode(cur.barcode) === normCode(code) || (open.code && normCode(open.code) === normCode(code))) return;
+      if (typed === "") { onCode(code, "scan"); return; }
+      setNote(L("Dat was een ander product. Sla dit aantal eerst op en scan dan opnieuw.", "That was another product. Save this amount first, then scan again.", "Ese era otro producto. Guarda primero esta cantidad y escanea de nuevo."));
+    },
+  });
+
+  // Gewoon toetsenbord. Cijfers in scannertempo horen niet bij het aantal.
   const keyRef = useRef(null);
   useEffect(() => {
     keyRef.current = (e) => {
       if (e.key === "Escape") { e.preventDefault(); if (finish) setFinish(""); else if (cur) backToWork(); else if (choose || unknown) { setChoose(null); setUnknown(""); } else close(); return; }
       if (!cur || finish || e.metaKey || e.ctrlKey || e.altKey) return;
       const b = burst.current;
-      if (/^\d$/.test(e.key)) {
+      if (e.key.length === 1) {
+        if (e.timeStamp - b.at <= SCAN_GAP) b.n += 1; else { b.n = 1; b.before = amount; }
+        b.at = e.timeStamp;
+        if (!/^\d$/.test(e.key)) return;
         e.preventDefault();
-        const now = Date.now();
-        if (now - b.at < 40) b.n += 1; else { b.n = 1; b.before = amount; b.scan = false; }
-        b.at = now;
-        if (b.n >= 6) { b.scan = true; setAmount(b.before); } else if (!b.scan) press(e.key);
+        if (b.n >= 6) setAmount(b.before); else press(e.key);
       } else if (e.key === "Backspace") { e.preventDefault(); press("del"); }
-      else if (e.key === "Enter") {
-        e.preventDefault();
-        if (b.scan) { b.scan = false; b.n = 0; setNote(L("Dat was een barcode. Vul eerst het aantal in en sla op.", "That was a barcode. First enter the amount and save.", "Eso era un código de barras. Primero introduce la cantidad y guarda.")); return; }
-        save(mainMode);
-      }
+      else if (e.key === "Enter") { e.preventDefault(); save(mainMode); }
     };
   });
   useEffect(() => {
@@ -512,10 +517,11 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
             </div>
           )}
         </div>
-        {running && scanning && <ScanStrip onCode={code => onCode(code, "scan")} hidden={!!deep} lang={lang} c={c} accent={accent} />}
+        {running && scanning && cam && <ScanStrip onCode={code => onCode(code, "scan")} hidden={!!deep} lang={lang} c={c} accent={accent} />}
+        {running && scanning && !cam && !deep && <ScannerReady lang={lang} c={c} accent={accent} style={{ margin: "0 16px 12px" }} onCamera={() => { rememberCamera(true); setCam(true); }} />}
         {running && !deep && (
           <div style={{ display: "flex", gap: 8, padding: "0 16px 12px", flexShrink: 0 }}>
-            {search(L("Zoek op naam of code", "Search by name or code", "Buscar por nombre o código"))}
+            {search(cam ? L("Zoek op naam of code", "Search by name or code", "Buscar por nombre o código") : L("Scan, of zoek op naam", "Scan, or search by name", "Escanea o busca por nombre"))}
             <button type="button" className={scanning ? "btn-ghost" : "btn-primary"} data-count-scan onClick={() => setScanning(s => !s)}
               style={{ width: "auto", height: 46, padding: "0 16px", borderRadius: 8, fontSize: 12, flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 8 }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 8V5a1 1 0 0 1 1-1h3M17 4h3a1 1 0 0 1 1 1v3M21 16v3a1 1 0 0 1-1 1h-3M7 20H4a1 1 0 0 1-1-1v-3M8 8v8M11.5 8v8M16 8v8" /></svg>

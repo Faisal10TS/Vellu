@@ -14,6 +14,39 @@
 
 export const RELEASES = [
   {
+    // 27-12-2026: vaste scanner werkt overal in de Kassa en bij Voorraad tellen
+    // (src/scanInput.js), camera leest het hele beeld, gedeelde barcode = kiezen.
+    id: "2026-12-27e",
+    date: "2026-12-27",
+    title: { nl: "Scannen met je barcodescanner", en: "Scan with your barcode scanner", es: "Escanea con tu lector de códigos" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Hangt er een barcodescanner aan je computer? Scan gewoon een product, in de Kassa of bij Voorraad tellen. Je hoeft nergens op te klikken.",
+          en: "Got a barcode scanner on your computer? Just scan a product, in Sales or while counting stock. No need to click anything first.",
+          es: "¿Tienes un lector de códigos en el ordenador? Escanea un producto, en Caja o al contar existencias. No hace falta pulsar nada.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Scannen met de camera gaat beter: de barcode hoeft niet meer precies in het midden.",
+          en: "Scanning with the camera works better: the barcode no longer has to be exactly in the middle.",
+          es: "Escanear con la cámara funciona mejor: el código ya no tiene que estar justo en el centro.",
+        },
+      },
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Hebben meer producten dezelfde barcode, dan kies je in de Kassa zelf het juiste.",
+          en: "If several products share one barcode, you now pick the right one in Sales.",
+          es: "Si varios productos comparten código, ahora eliges el correcto en Caja.",
+        },
+      },
+    ],
+  },
+  {
     // 27-12-2026: Voorraad tellen (src/StockCount.jsx, count_product_stock).
     id: "2026-12-27d",
     date: "2026-12-27",
