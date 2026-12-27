@@ -79,6 +79,7 @@ export function openingHoursSpec(weekly) {
 export function priceRangeOf(services, sym, cc) {
   let low = Infinity, high = 0;
   for (const s of services || []) {
+    if (s.price_on_request === true) continue; // prijs op aanvraag: geen bedrag naar buiten
     const vs = (s.variants || []).map(v => parseFloat(v.price)).filter(n => Number.isFinite(n) && n > 0);
     const from = s.variants?.length > 0 ? variantFromPrice(s.variants) : parseFloat(s.price);
     const top = s.variants?.length > 0 ? Math.max(0, ...vs) : parseFloat(s.price);

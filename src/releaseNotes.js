@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 27-12-2026: Diensten > dienst > "Prijs op aanvraag"
+    // (services.price_on_request, isOnRequest in src/salonPage.js).
+    id: "2026-12-27c",
+    date: "2026-12-27",
+    title: { nl: "Prijs op aanvraag", en: "Price on request", es: "Precio a consultar" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Zet een dienst op 'Prijs op aanvraag', bijvoorbeeld een cursus. Klanten zien dan een contactknop in plaats van een prijs en boeken hem niet zelf online.",
+          en: "Set a service to 'Price on request', for example a course. Clients then see a contact button instead of a price and can't book it online themselves.",
+          es: "Marca un servicio como 'Precio a consultar', por ejemplo un curso. Los clientes ven un botón de contacto en lugar del precio y no lo reservan online.",
+        },
+      },
+    ],
+  },
+  {
     // 27-12-2026: Instellingen > Salon > Stijl > "Duur van behandelingen"
     // (profiles.duration_display, fmtDur in src/duration.js).
     id: "2026-12-27b",

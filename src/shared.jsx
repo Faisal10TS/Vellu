@@ -3617,6 +3617,12 @@ ${appRing ? `  .vl-tile.primary { box-shadow: inset 0 0 0 2px ${c.bg}, 0 10px 22
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0;
   }
   .profile-service-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+  /* Prijs op aanvraag: tekst in plaats van een bedrag, en de knop is een link. */
+  .profile-service-row.on-request { cursor: default; }
+  /* Hele omschrijving, ook op de telefoon: er is geen vervolgscherm met de rest. */
+  .profile-service-row.on-request .profile-service-desc { display: block !important; -webkit-line-clamp: unset !important; overflow: visible !important; overflow-wrap: anywhere; }
+  .profile-service-row.on-request .profile-service-price { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; max-width: 88px; text-align: right; white-space: normal; }
+  .profile-service-row.on-request .profile-service-book-btn { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
   .profile-service-from { font-family: var(--body-font, 'Jost', sans-serif); font-size: 11px; color: ${c.textMuted}; margin-right: 4px; }
   .profile-service-meta {
     font-size: 12px; color: ${c.textLabel};

@@ -22,17 +22,17 @@ export const PAGE_TEXT = {
   nl: {
     from: "Vanaf", min: "min", reviews: "Reviews", profileServices: "Diensten", profileContact: "Contact",
     contactUs: "Contact opnemen", openingHours: "Openingstijden", closed: "gesloten", poweredBy: "Aangedreven door",
-    heroBook: "Afspraak boeken", options: "opties",
+    heroBook: "Afspraak boeken", options: "opties", onRequest: "Prijs op aanvraag",
   },
   en: {
     from: "From", min: "min", reviews: "Reviews", profileServices: "Services", profileContact: "Contact",
     contactUs: "Contact us", openingHours: "Opening hours", closed: "closed", poweredBy: "Powered by",
-    heroBook: "Book an appointment", options: "options",
+    heroBook: "Book an appointment", options: "options", onRequest: "Price on request",
   },
   es: {
     from: "Desde", min: "min", reviews: "Reseñas", profileServices: "Servicios", profileContact: "Contacto",
     contactUs: "Contáctanos", openingHours: "Horario de apertura", closed: "cerrado", poweredBy: "Con tecnología de",
-    heroBook: "Reservar cita", options: "opciones",
+    heroBook: "Reservar cita", options: "opciones", onRequest: "Precio a consultar",
   },
 };
 // Net als T: een onbekende taal valt terug op Engels.
@@ -101,6 +101,12 @@ export function withBookableServices(salon) {
   const services = all.filter(s => staff.some(m => !m.service_ids || m.service_ids.length === 0 || m.service_ids.includes(s.id)));
   return services.length === all.length ? salon : { ...salon, services };
 }
+
+// Prijs op aanvraag (services.price_on_request, 27-12-2026, cursussen van
+// Tammy Taylor Bonaire): wel op de pagina, met "Prijs op aanvraag" en een
+// contactknop, maar niet online te boeken. Ook zonder duur: het blok in de
+// agenda zegt een klant niets over een cursus. book-appointment weigert hem.
+export const isOnRequest = (s) => s?.price_on_request === true;
 
 export const svcNameOf = (s, lang) => lang === "nl"
   ? (s.name_nl || s.name_en || s.name || "")

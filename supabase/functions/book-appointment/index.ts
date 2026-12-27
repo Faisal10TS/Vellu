@@ -406,7 +406,10 @@ serve(async (req) => {
     .select("id, name_nl, name_en, name_es, price, duration, owner_id")
     .in("id", service_ids)
     .eq("owner_id", salon.id)
-    .eq("visible", true);
+    .eq("visible", true)
+    // Prijs op aanvraag (27-12-2026): staat op de pagina met een contactknop,
+    // maar is niet online te boeken. Zelfde weigering als een verborgen dienst.
+    .eq("price_on_request", false);
   if (svcErr) return err(500, "db_error_services", origin);
   if (!services || services.length !== service_ids.length) return err(400, "invalid_service", origin);
 

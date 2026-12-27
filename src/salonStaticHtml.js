@@ -23,7 +23,7 @@ import { regularWeeklyHours, dayHoursText, DEFAULT_HOURS, DAY_FULL_NL, DAY_FULL_
 import { igHandle } from "./instagram.js";
 import { jsonLdText } from "./salonSchema.js";
 import {
-  pageTextOf, salonNamePlace, sortServicesForPage, withBookableServices,
+  pageTextOf, salonNamePlace, sortServicesForPage, withBookableServices, isOnRequest,
   svcNameOf, svcDescOf, svcDurationOf, variantNamesOf, ratingLine, salonLdOf, ksNoticeOf,
 } from "./salonPage.js";
 
@@ -87,12 +87,13 @@ export function salonMainHtml(salon, lang) {
     out.push(`<ul>`);
     for (const s of salon.services) {
       const desc = svcDescOf(s, lang) || variantNamesOf(s, lang);
-      const meta = [svcDurationOf(s, lang, salon.duration_display)];
+      const ask = isOnRequest(s);
+      const meta = ask ? [] : [svcDurationOf(s, lang, salon.duration_display)];
       if (s.variants?.length > 1) meta.push(`${s.variants.length} ${t.options}`);
-      const price = s.variants?.length > 0
+      const price = ask ? t.onRequest : s.variants?.length > 0
         ? `${t.from} ${priceLabel(cur, variantFromPrice(s.variants), cc)}`
         : priceLabel(cur, parseFloat(s.price), cc);
-      out.push(`<li><h3>${esc(svcNameOf(s, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}<p>${meta.map(esc).join(" · ")}</p><p>${esc(price)}</p></li>`);
+      out.push(`<li><h3>${esc(svcNameOf(s, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}${meta.length ? `<p>${meta.map(esc).join(" · ")}</p>` : ""}<p>${esc(price)}</p></li>`);
     }
     out.push(`</ul>`);
   }

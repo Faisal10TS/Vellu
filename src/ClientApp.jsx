@@ -9,7 +9,7 @@ import { jsonLdText } from "./salonSchema.js";
 // Wat de profielpagina toont (dienstnamen, duur, uren, beoordeling, JSON-LD)
 // komt uit gewone JS-modules die api/og.js ook gebruikt: de HTML voor
 // crawlers zonder JavaScript zegt zo precies hetzelfde als deze pagina.
-import { withBookableServices, svcNameOf, svcDescOf, svcDurationOf, variantNamesOf, averageRating, ratingText, ratingLine, reviewCountText, ksNoticeOf, salonLdOf, pageTextOf } from "./salonPage.js";
+import { withBookableServices, svcNameOf, svcDescOf, svcDurationOf, variantNamesOf, averageRating, ratingText, ratingLine, reviewCountText, ksNoticeOf, salonLdOf, pageTextOf, isOnRequest } from "./salonPage.js";
 import { regularWeeklyHours, dayHoursText } from "./salonHours.js";
 import { igHandle } from "./instagram.js";
 import { fmtDur } from "./duration.js";
@@ -2080,7 +2080,10 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // Hoofdcategorieën (05-12-2026). Filterwaarde: "all", een categorie-id of
   // "g:"+hoofdcategorie-id. Zonder hoofdcategorieën precies het oude gedrag.
   const categoryGroups = initialSalon.categoryGroups || [];
-  const filteredServices = servicesForFilter(initialSalon.services, categories, activeCategory);
+  // In het boeken zelf alleen wat online te boeken is: "prijs op aanvraag"
+  // staat op de pagina met een contactknop (isOnRequest, salonPage.js).
+  const flowServices = (initialSalon.services || []).filter(s => !isOnRequest(s));
+  const filteredServices = servicesForFilter(flowServices, categories, activeCategory);
   // Tweede, lichtere rij onder de gewone knoppen: alleen bij een gekozen
   // hoofdcategorie met 2+ categorieën (chipRows).
   const renderSubCats = (row2, active, onPick, small) => row2 && (
@@ -2714,7 +2717,9 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     // Carry over the category the user was browsing on the profile page so
      // the booking-flow filter starts on the same tab. Falls back to "all"
      // when the user opened booking from outside a category context.
-    setActiveCategory(profileCategory || "all");
+    // Ook "all" als daar niets online te boeken is (alleen prijs op aanvraag).
+    const carried = profileCategory || "all";
+    setActiveCategory(servicesForFilter(flowServices, categories, carried).length > 0 ? carried : "all");
     if (hasLocations) setSelectedLocation(null);
     setMode("booking");
   };
@@ -2735,7 +2740,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     if (!parts.length) return null;
     const items = [];
     for (const p of parts) {
-      const svc = (initialSalon.services || []).find(s => s.id === p.s);
+      const svc = flowServices.find(s => s.id === p.s);
       if (!svc || items.some(it => it.service.id === svc.id)) { if (lenient) continue; return null; }
       const variants = svc.variants || [];
       const variant = p.v ? (variants.find(v => v.id === p.v) || null) : null;
@@ -2849,7 +2854,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     }
     const sid = q.get("book");
     if (!sid) return;
-    const svc = (initialSalon.services || []).find(s => s.id === sid);
+    const svc = flowServices.find(s => s.id === sid);
     if (svc) {
       // v=<id> of v=<id>*<aantal> (een optie per stuk; zelfde grens als setVariantQty)
       const [vid, vn] = (q.get("v") || "").split("*");
@@ -4215,6 +4220,19 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // met een link naar het snelste contact dat de salon heeft (WhatsApp, bellen,
   // mailen, Instagram). Als functie aangeroepen, net als NextSlotCard.
   const soonNoteVisible = minAdvanceHours > 0 && Object.values(dayAvailability).includes("soon");
+  // Snelste contact dat de salon heeft: WhatsApp (met kant-en-klaar bericht),
+  // bellen, mailen, Instagram. Niets ingevuld = null.
+  const salonContact = (msg) => {
+    const wa = String(initialSalon.whatsapp_number || "").trim();
+    const tel = String(initialSalon.salon_phone || "").replace(/[^\d+]/g, "");
+    const mail = String(initialSalon.salon_email || "").trim();
+    const ig = igHandle(initialSalon.salon_instagram);
+    const [kind, href] = wa ? ["whatsapp", getWhatsAppUrl(wa, msg, initialSalon.country_code)]
+      : tel.replace(/\D/g, "").length >= 6 ? ["phone", `tel:${tel}`]
+      : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? ["mail", `mailto:${mail}`]
+      : ig ? ["instagram", `https://instagram.com/${ig}`] : [];
+    return href ? { kind, href, props: /^https:/.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {} } : null;
+  };
   const SoonNote = (mt) => {
     if (!soonNoteVisible) return null;
     const h = minAdvanceHours;
@@ -4225,21 +4243,12 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     const ask = lang === "nl" ? "Eerder nodig?" : lang === "es" ? "¿Lo necesitas antes?" : "Need it sooner?";
     const linkText = lang === "nl" ? "Neem contact op met de salon" : lang === "es" ? "Contacta con el salón" : "Contact the salon";
     const name = initialSalon.name || "";
-    const wa = String(initialSalon.whatsapp_number || "").trim();
-    const tel = String(initialSalon.salon_phone || "").replace(/[^\d+]/g, "");
-    const mail = String(initialSalon.salon_email || "").trim();
-    const ig = igHandle(initialSalon.salon_instagram);
-    const href = wa
-      ? getWhatsAppUrl(wa, lang === "nl" ? `Hoi ${name}, ik wil graag een afspraak eerder dan ik online kan boeken. Is er nog plek?` : lang === "es" ? `Hola ${name}, quiero una cita antes de lo que puedo reservar online. ¿Tienen un hueco?` : `Hi ${name}, I'd like an appointment sooner than I can book online. Do you have a spot?`, initialSalon.country_code)
-      : tel.replace(/\D/g, "").length >= 6 ? `tel:${tel}`
-      : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? `mailto:${mail}`
-      : ig ? `https://instagram.com/${ig}` : null;
-    const external = !!href && /^https:/.test(href);
+    const contact = salonContact(lang === "nl" ? `Hoi ${name}, ik wil graag een afspraak eerder dan ik online kan boeken. Is er nog plek?` : lang === "es" ? `Hola ${name}, quiero una cita antes de lo que puedo reservar online. ¿Tienen un hueco?` : `Hi ${name}, I'd like an appointment sooner than I can book online. Do you have a spot?`);
     return (
       <div data-soon-note style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, lineHeight: 1.5, color: c.textSub, margin: `${mt}px 0 20px` }}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
         <span>
-          {lead}{href ? <> {ask} <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})} style={{ color: c.text, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>{linkText}</a>.</> : null}
+          {lead}{contact ? <> {ask} <a href={contact.href} {...contact.props} style={{ color: c.text, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>{linkText}</a>.</> : null}
         </span>
       </div>
     );
@@ -4482,8 +4491,15 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                   const hasPhoto = s.photos?.length > 0;
                   const ik = svcIconKey(s);
                   const noThumb = !hasPhoto && ik === "none";
+                  // Prijs op aanvraag: geen boeking maar een contactknop.
+                  const ask = isOnRequest(s);
+                  const contact = ask ? salonContact(lang === "nl"
+                    ? `Hoi ${initialSalon.name || ""}, ik heb interesse in "${svcName(s)}". Kunnen jullie me meer vertellen over de mogelijkheden en de prijs?`
+                    : lang === "es"
+                    ? `Hola ${initialSalon.name || ""}, me interesa "${svcName(s)}". ¿Me pueden dar más información sobre las opciones y el precio?`
+                    : `Hi ${initialSalon.name || ""}, I'm interested in "${svcName(s)}". Could you tell me more about the options and the price?`) : null;
                   return (
-                  <div key={s.id} className={`profile-service-row${noThumb ? " no-thumb" : ""}`} data-service-card onClick={() => enterBooking(s)}>
+                  <div key={s.id} className={`profile-service-row${noThumb ? " no-thumb" : ""}${ask ? " on-request" : ""}`} data-service-card onClick={ask ? undefined : () => enterBooking(s)}>
                     {!noThumb && (
                     <div className="profile-service-thumb" style={{ display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative", ...(hasPhoto ? {} : { background: `${accent}14`, borderColor: `${accent}33` }) }}>
                       {hasPhoto ? <img src={thumbOf(s.photos[0].url || s.photos[0], cropThumbSize(s.photos[0], 240))} alt={svcName(s)} loading="lazy" onError={thumbFallback(s.photos[0].url || s.photos[0], e => { e.target.style.display = "none"; })} style={{ width: "100%", height: "100%", ...cropImgStyle(s.photos[0]), position: "absolute", inset: 0, zIndex: 1 }} /> : null}
@@ -4506,10 +4522,10 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         return null;
                       })()}
                       <div className="profile-service-meta">
-                        <span className={`profile-service-duration-pill${durLong ? " long" : ""}`}>
+                        {!ask && <span className={`profile-service-duration-pill${durLong ? " long" : ""}`}>
                           <NavIcon name="clock" size={10} color={c.textSub} />
                           {svcDuration(s)}
-                        </span>
+                        </span>}
                         {s.variants?.length > 1 && (
                           <span className="profile-service-duration-pill">
                             {s.variants.length} {pageTextOf(lang).options}
@@ -4520,11 +4536,17 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     {/* Prijs boven de Boek-knop, rechts uitgelijnd (mockup 15-09). */}
                     <div className="profile-service-side">
                       <div className="profile-service-price">
-                        {s.variants?.length > 0 ? <><span className="profile-service-from">{t.from}</span>{fmtPrice(cur, variantFromPrice(s.variants))}</> : `${fmtPrice(cur, parseFloat(s.price))}`}
+                        {ask ? pageTextOf(lang).onRequest : s.variants?.length > 0 ? <><span className="profile-service-from">{t.from}</span>{fmtPrice(cur, variantFromPrice(s.variants))}</> : `${fmtPrice(cur, parseFloat(s.price))}`}
                       </div>
+                      {ask ? (contact && (
+                        <a href={contact.href} {...contact.props} className="profile-service-book-btn" data-ask={contact.kind} aria-label={`${pageTextOf(lang).contactUs}: ${svcName(s)}`}>
+                          {contact.kind === "whatsapp" && <WhatsAppLogo size={12} />}Contact{lang === "es" ? "ar" : ""}
+                        </a>
+                      )) : (
                       <button type="button" className="profile-service-book-btn" aria-label={`${t.book}: ${svcName(s)}`} onClick={e => { e.stopPropagation(); enterBooking(s); }}>
                         {t.book}
                       </button>
+                      )}
                     </div>
                   </div>
                   );
@@ -5594,7 +5616,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 
                 {/* Category tabs — scrollable with arrows for long lists */}
                 {(() => {
-                  const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, initialSalon.services, activeCategory, lang);
+                  const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, flowServices, activeCategory, lang);
                   if (row1.length === 0) return null;
                   const knop = (id, label) => (
                     <div
@@ -6414,7 +6436,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     
                     {/* Category tabs — scrollable with arrows for long lists */}
                     {(() => {
-                      const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, initialSalon.services, activeCategory, lang);
+                      const { row1, row1Active, row2, row2Active } = chipRows(categories, categoryGroups, flowServices, activeCategory, lang);
                       if (row1.length === 0) return null;
                       const knop = (id, label) => (
                         <div

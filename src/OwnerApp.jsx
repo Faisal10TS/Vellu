@@ -22217,7 +22217,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const heroPhoto = s.photos?.[0]?.url || s.photos?.[0];
                   const svcIconKey = serviceIconKeyOf(s, salonData.categories);
                   const minVariantPrice = variantCount > 0 ? variantFromPrice(s.variants) : null;
-                  const displayPrice = minVariantPrice !== null ? `${t.from} ${fmtAmt(cur, minVariantPrice)}` : `${fmtAmt(cur, parseFloat(s.price))}`;
+                  // Prijs op aanvraag: het bedrag (alleen voor de eigen agenda) staat in Bewerk.
+                  const displayPrice = s.price_on_request ? T3("Op aanvraag", "On request", "A consultar") : minVariantPrice !== null ? `${t.from} ${fmtAmt(cur, minVariantPrice)}` : `${fmtAmt(cur, parseFloat(s.price))}`;
 
                   return (
                     <SortableService key={s.id} id={s.id}>{({ setNodeRef, style: sortStyle, attributes, listeners }) => (
@@ -22443,6 +22444,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     update(d => { d.services = d.services.map(x => x.id === s.id ? { ...x, visible: next } : x); return d; });
                                   }}>
                                   {s.visible !== false ? T3("Zichtbaar", "Visible", "Visible") : T3("Verborgen", "Hidden", "Oculto")}
+                                </SetButton>
+                                {/* Prijs op aanvraag (27-12-2026): klanten zien geen bedrag maar een
+                                    contactknop en kunnen hem niet online boeken (isOnRequest). */}
+                                <SetButton icon="tag" tone={s.price_on_request ? "primary" : undefined} aria-pressed={!!s.price_on_request} data-on-request
+                                  title={T3("Klanten zien geen prijs maar een contactknop, en kunnen hem niet online boeken", "Clients see a contact button instead of a price, and can't book it online", "Los clientes ven un botón de contacto en lugar del precio y no pueden reservarlo online")}
+                                  style={s.price_on_request ? undefined : { color: c.textMuted, borderColor: c.inputBorder }}
+                                  onClick={async () => {
+                                    const next = !s.price_on_request;
+                                    const { error } = await supabase.from("services").update({ price_on_request: next }).eq("id", s.id);
+                                    if (error) { toast.show(t.somethingWrong, "error"); return; }
+                                    update(d => { d.services = d.services.map(x => x.id === s.id ? { ...x, price_on_request: next } : x); return d; });
+                                    if (next) toast.show(T3("Klanten zien nu een contactknop in plaats van een prijs", "Clients now see a contact button instead of a price", "Los clientes ven ahora un botón de contacto en lugar del precio"));
+                                  }}>
+                                  {T3("Prijs op aanvraag", "Price on request", "Precio a consultar")}
                                 </SetButton>
                                 <SetButton icon="xmark" tone="danger"
                                   onClick={async () => { if (await showConfirm(lang === "nl" ? "Dienst verwijderen?" : lang === "es" ? "¿Eliminar servicio?" : "Delete service?")) deleteService(s.id); }}>
