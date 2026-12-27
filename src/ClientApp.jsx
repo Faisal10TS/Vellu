@@ -1707,6 +1707,11 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     // zelf plus de dag die daarbij hoort.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPick, date]);
+  // Wat de klant zelf aantikt wint altijd van een "Kies" waarvan de toets nog
+  // loopt: zonder dit zette het late antwoord de eerste vrije tijd over zijn
+  // eigen keuze heen (27-12-2026). pendingPick leegmaken breekt die toets af.
+  const pickTime = (tt) => { setPendingPick(null); setTime(tt); };
+  const pickDate = (ds) => { setPendingPick(null); setDate(ds); setTime(null); };
   const isScrollingToTab = useRef(false);
   const emailLookupRef = useRef(0);
 
@@ -2689,6 +2694,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     setPreferredStaff(staff);
     const canDo = staff && service && (!staff.service_ids || staff.service_ids.length === 0 || staff.service_ids.includes(service.id));
     setSelectedServices(service ? [{ service, variant: null, extras: [], staff: canDo ? staff : null }] : []);
+    setPendingPick(null);
     setTime(null);
     setDone(false);
     setPrepayInfo(null);
@@ -3420,7 +3426,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
     if (!firstOpenDate || firstOpenDate === date) return null;
     const label = capFirst(parseDate(firstOpenDate).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" }));
     return (
-      <button type="button" onClick={() => { setDate(firstOpenDate); setTime(null); }}
+      <button type="button" onClick={() => pickDate(firstOpenDate)}
         style={{ background: `${accent}12`, border: `1px solid ${accent}44`, color: accentText, borderRadius: 12, padding: "10px 16px", fontSize: 12.5, fontWeight: 500, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8, lineHeight: 1.4 }}>
         <NavIcon name="calendar" size={14} color={accentText} />
         <span>{lang === "nl" ? "Eerste beschikbare dag: " : lang === "es" ? "Primera disponibilidad: " : "First available: "}<b>{label}</b></span>
@@ -5568,7 +5574,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 <PTitle sub={t.selectLocationSub}>{t.selectLocation}</PTitle>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   {(initialSalon.locations || []).map(loc => (
-                    <div key={loc.id} className={`service-card ${selectedLocation?.id === loc.id ? "sel" : ""}`} onClick={() => { setSelectedLocation(loc); autoDateRef.current = fmt(getToday()); setDate(autoDateRef.current); setTime(null); }}>
+                    <div key={loc.id} className={`service-card ${selectedLocation?.id === loc.id ? "sel" : ""}`} onClick={() => { setSelectedLocation(loc); autoDateRef.current = fmt(getToday()); pickDate(autoDateRef.current); }}>
                       <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 4 }}>{loc.name}</div>
                       {loc.address && <div style={{ fontSize: 11, color: c.textLabel }}>{loc.address}{loc.city ? `, ${loc.city}` : ""}</div>}
                       {loc.phone && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4 }}><NavIcon name="phone" size={10} color={c.textMuted} /> {loc.phone}</div>}
@@ -5960,8 +5966,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                             <div key={i} role="button" tabIndex={isOff ? -1 : 0} data-month={ds.slice(0, 7)}
                               aria-label={`${DAY[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}${isClosed ? ` (${lang === "nl" ? "gesloten" : lang === "es" ? "cerrado" : "closed"})` : isSoon ? ` (${lang === "nl" ? "te vroeg om online te boeken" : lang === "es" ? "aún no se puede reservar online" : "too soon to book online"})` : isFull ? ` (${lang === "nl" ? "volgeboekt" : lang === "es" ? "todo reservado" : "fully booked"})` : ""}`}
                               aria-disabled={isOff}
-                              onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isOff) { e.preventDefault(); setDate(ds); setTime(null); } }}
-                              onClick={() => { if (!isOff) { setDate(ds); setTime(null); } }}
+                              onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isOff) { e.preventDefault(); pickDate(ds); } }}
+                              onClick={() => { if (!isOff) pickDate(ds); }}
                               style={{
                                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
                                 padding: "10px 14px", borderRadius: 10, cursor: isOff ? "not-allowed" : "pointer",
@@ -6070,8 +6076,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                               const isSel = time === tt;
                               return (
                                 <div key={tt} role="button" tabIndex={0} aria-pressed={isSel}
-                                  onClick={() => setTime(tt)}
-                                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setTime(tt); } }}
+                                  onClick={() => pickTime(tt)}
+                                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickTime(tt); } }}
                                   style={{
                                     padding: "10px 20px", borderRadius: 8, cursor: "pointer", minHeight: 40, display: "inline-flex", alignItems: "center",
                                     background: isSel ? accent : c.bgCard,
@@ -6382,7 +6388,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 {renderKsNotice("flow")}
                     <PTitle sub={t.selectLocationSub}>{t.selectLocation}</PTitle>
                     {(initialSalon.locations || []).map(loc => (
-                      <div key={loc.id} className={`service-card ${selectedLocation?.id === loc.id ? "sel" : ""}`} onClick={() => { setSelectedLocation(loc); autoDateRef.current = fmt(getToday()); setDate(autoDateRef.current); setTime(null); }}>
+                      <div key={loc.id} className={`service-card ${selectedLocation?.id === loc.id ? "sel" : ""}`} onClick={() => { setSelectedLocation(loc); autoDateRef.current = fmt(getToday()); pickDate(autoDateRef.current); }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                           <div>
                             <div style={{ fontWeight: 500, fontSize: 14 }}>{loc.name}</div>
@@ -6673,7 +6679,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         // the customer can select it and join that day's waitlist.
                         const isFull = !isClosed && dayAvailability[ds] === "full";
                         return (
-                          <div key={i} className={`day-chip ${isSel ? "sel" : ""}`} data-month={ds.slice(0, 7)} role="button" tabIndex={isOff ? -1 : 0} aria-label={`${DAY[d.getDay()]} ${d.getDate()}${isClosed ? (lang === "nl" ? " gesloten" : lang === "es" ? " cerrado" : " closed") : isSoon ? " " + (lang === "nl" ? "te vroeg om online te boeken" : lang === "es" ? "aún no se puede reservar online" : "too soon to book online") : isFull ? (lang === "nl" ? " volgeboekt" : lang === "es" ? " completo" : " fully booked") : ""}`} aria-disabled={isOff} onClick={() => { if (!isOff) { setDate(ds); setTime(null); } }} onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isOff) { e.preventDefault(); setDate(ds); setTime(null); } }} style={isClosed ? { opacity: 0.35, cursor: "not-allowed" } : isSoon ? { opacity: 0.55, cursor: "not-allowed" } : isFull ? { opacity: 0.5 } : {}}>
+                          <div key={i} className={`day-chip ${isSel ? "sel" : ""}`} data-month={ds.slice(0, 7)} role="button" tabIndex={isOff ? -1 : 0} aria-label={`${DAY[d.getDay()]} ${d.getDate()}${isClosed ? (lang === "nl" ? " gesloten" : lang === "es" ? " cerrado" : " closed") : isSoon ? " " + (lang === "nl" ? "te vroeg om online te boeken" : lang === "es" ? "aún no se puede reservar online" : "too soon to book online") : isFull ? (lang === "nl" ? " volgeboekt" : lang === "es" ? " completo" : " fully booked") : ""}`} aria-disabled={isOff} onClick={() => { if (!isOff) pickDate(ds); }} onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !isOff) { e.preventDefault(); pickDate(ds); } }} style={isClosed ? { opacity: 0.35, cursor: "not-allowed" } : isSoon ? { opacity: 0.55, cursor: "not-allowed" } : isFull ? { opacity: 0.5 } : {}}>
                             <span style={{ fontSize: 10, color: isSel ? c.btnOnDark : c.textLabel }}>{DAY[d.getDay()]}</span>
                             <span style={{ fontSize: 15, fontWeight: 600, color: isSel ? c.btnOnDark : c.text, marginTop: 2 }}>{d.getDate()}</span>
                             <span style={{ fontSize: 10, color: isSel ? c.btnOnDark : isFull ? c.danger : c.textMuted, fontWeight: isFull ? 700 : undefined }}>{isClosed ? (lang === "nl" ? "gesloten" : lang === "es" ? "cerrado" : "closed") : isSoon ? (lang === "nl" ? "te vroeg" : lang === "es" ? "aún no" : "too soon") : isFull ? (lang === "nl" ? "vol" : lang === "es" ? "completo" : "full") : MON[d.getMonth()]}</span>
@@ -6702,8 +6708,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                             return (
                               <div key={tt} className={`time-chip ${time === tt ? "sel" : ""}`}
                                 role="button" tabIndex={booked ? -1 : 0} aria-pressed={time === tt} aria-disabled={booked}
-                                onClick={() => { if (!booked) setTime(tt); }}
-                                onKeyDown={chipKeys(() => { if (!booked) setTime(tt); })}
+                                onClick={() => { if (!booked) pickTime(tt); }}
+                                onKeyDown={chipKeys(() => { if (!booked) pickTime(tt); })}
                                 style={{ minHeight: 40, display: "flex", alignItems: "center", justifyContent: "center", ...(booked ? { opacity: 0.25, cursor: "not-allowed", textDecoration: "line-through" } : {}) }}
                               >{fmtTime(tt)}</div>
                             );
