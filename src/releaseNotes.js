@@ -14,6 +14,22 @@
 
 export const RELEASES = [
   {
+    // 27-12-2026: Voorraad tellen (src/StockCount.jsx, count_product_stock).
+    id: "2026-12-27d",
+    date: "2026-12-27",
+    title: { nl: "Voorraad tellen met je telefoon", en: "Count your stock with your phone", es: "Cuenta tus existencias con el teléfono" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Scan een product, tik in hoeveel er liggen en pak het volgende. Je vindt het bij Instellingen, Diensten & producten, Voorraad.",
+          en: "Scan a product, enter how many there are and take the next one. You'll find it under Settings, Services & products, Stock.",
+          es: "Escanea un producto, indica cuántos hay y pasa al siguiente. Está en Ajustes, Servicios y productos, Existencias.",
+        },
+      },
+    ],
+  },
+  {
     // 27-12-2026: Diensten > dienst > "Prijs op aanvraag"
     // (services.price_on_request, isOnRequest in src/salonPage.js).
     id: "2026-12-27c",

@@ -63,6 +63,7 @@ import { cropImgStyle } from "./photoCrop.js";
 import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from "./settingsUI.jsx";
 import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, SetNote, SetButton } from "./settingsUI.jsx";
 import { clientDupePairs } from "./clientDupes.js";
+import StockCount from "./StockCount.jsx";
 
 // Camera barcode scanner (kassa + productformulier). ZXing wordt lazy
 // geladen (~100KB) zodat het de dashboard-bundle niet raakt; werkt daarmee
@@ -8613,6 +8614,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Barcode-scanner: welk doel de gescande code krijgt — "kassa" telt het
   // product op in de verkoop-modal, "new"/"edit" vullen het barcode-veld.
   const [scanTarget, setScanTarget] = useState(null);
+  const [stockCountOpen, setStockCountOpen] = useState(false); // Voorraad tellen (StockCount.jsx)
   const [kassaSearch, setKassaSearch] = useState("");
   // Kadobon in de kassa: bedrag-invoer; bij afrekenen wordt een code
   // gegenereerd en een gift_vouchers-rij aangemaakt.
@@ -9289,6 +9291,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           page_font: data.page_font || "classic",
           booking_theme: data.booking_theme || "dark",
           duration_display: data.duration_display || "minutes",
+          stock_count_started_at: data.stock_count_started_at || null,
           discount_codes: data.discount_codes || [],
           day_overrides: data.day_overrides || {},
           // kind='block' rows are unavailability (agenda banners, slot
@@ -15985,7 +15988,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       {/* Chatknop weg zolang de rondleiding of "Wat is er nieuw" open is — hij
           zweefde anders over de feedbackregel van dat venster (Faisal, 07-09). */}
       {/* Niet tijdens het prijslijstvenster: de chatknop lag dan over "Voeg … toe". */}
-      {!tourOpen && !whatsNew && !showPriceImport && !showApptImport && !copyExtrasFrom && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
+      {!tourOpen && !whatsNew && !showPriceImport && !showApptImport && !copyExtrasFrom && !stockCountOpen && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
 
       {showApptImport && (
         <AfsprakenImport
@@ -16418,6 +16421,16 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           kassa = product +1 en blijven scannen; new/edit = veld vullen en
           sluiten. USB-scanners hebben deze modal niet nodig — die typen
           rechtstreeks in het kassa-zoekveld of het barcode-veld. */}
+      {stockCountOpen && (
+        <StockCount ownerId={salonData.owner_id} products={salonData.products} lang={lang} c={c} accent={accent} isMobile={isMobile} toast={toast}
+          onClose={() => setStockCountOpen(false)}
+          onSync={(rows, since) => update(d => {
+            const m = new Map(rows.map(r => [r.id, r]));
+            d.products = (d.products || []).map(p => { const r = m.get(p.id); return r ? { ...p, stock: r.stock, stock_counted_at: r.stock_counted_at, barcode: r.barcode } : p; });
+            d.stock_count_started_at = since;
+            return d;
+          })} />
+      )}
       {scanTarget && (
         <BarcodeScannerModal
           c={c} accent={accent} lang={lang}
@@ -24045,6 +24058,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 );
                 return (
                   <SetSection id="voorraad" icon="clipboard" title={T3("Voorraad", "Stock", "Existencias")}>
+                    {/* Voorraad tellen (27-12-2026): eigen scherm, zie StockCount.jsx. */}
+                    <SetRow label={T3("Voorraad tellen", "Count stock", "Contar existencias")}
+                      hint={(() => {
+                        const van = salonData.stock_count_started_at;
+                        if (!van) return T3("Scan of zoek een product en tik in hoeveel er liggen.", "Scan or search a product and enter how many there are.", "Escanea o busca un producto e indica cuántos hay.");
+                        const actief = (salonData.products || []).filter(p => p.active !== false);
+                        const geteld = actief.filter(p => p.stock_counted_at && Date.parse(p.stock_counted_at) >= Date.parse(van)).length;
+                        return T3(`Telling loopt: ${geteld} van ${actief.length} geteld.`, `Count in progress: ${geteld} of ${actief.length} counted.`, `Recuento en curso: ${geteld} de ${actief.length} contados.`);
+                      })()}
+                      control={
+                        <SetButton tone="primary" icon="barcode" data-stock-count-open onClick={() => setStockCountOpen(true)}>
+                          {salonData.stock_count_started_at ? T3("Verder", "Continue", "Seguir") : T3("Tellen", "Count", "Contar")}
+                        </SetButton>
+                      } />
                     <SetRow label={lang === "nl" ? "Bestellijst" : lang === "es" ? "Lista de pedidos" : "Order list"}
                       hint={T3("Onder je minimum, per leverancier.", "Below your minimum, per supplier.", "Por debajo de tu mínimo, por proveedor.")}
                       more={T3("Het minimum stel je per product in met het potlood. Het tekort is wat je bijbestelt om weer op dat minimum te komen.",
