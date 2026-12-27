@@ -82,6 +82,10 @@ const MONITORED = [
   // Fouten zoeken we 24 uur terug (badLookbackHours): de waakhond draait één
   // keer per dag, en met 2 uur zag hij alleen de runs van 10:00-12:00 UTC.
   { name: "send-followups-early", schedule: "every 15 min at :07/:22/:37/:52 (pg_cron)", maxAgeHours: 2, badLookbackHours: 24 },
+  // Nieuwsbrief in delen (sinds 27-12-2026, pg_cron newsletter-parts-hourly op
+  // :10 → send-newsletter): elke run een hartslag, ook als er niets loopt.
+  // Ligt hij stil, dan krijgt de rest van een grote klantenlijst niets.
+  { name: "newsletter-parts", schedule: "hourly at :10 (pg_cron)", maxAgeHours: 3, badLookbackHours: 24 },
 ];
 
 // Alleen de planner (pg_cron met x-cron-secret uit de vault, of Vercel's

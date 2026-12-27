@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 27-12-2026: nieuwsbrief in delen vanaf 501 ontvangers (send-newsletter,
+    // newsletter_campaigns, pg_cron newsletter-parts-hourly). Eén druk op de
+    // knop; kleine lijsten gaan nog in één keer.
+    id: "2026-12-27",
+    date: "2026-12-27",
+    title: { nl: "Nieuwsbrief naar een grote klantenlijst", en: "Newsletter to a large client list", es: "Boletín para una lista grande de clientes" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Heb je meer dan 500 klanten? Dan verstuurt Vellu je nieuwsbrief vanzelf in delen, elke dag een deel. Je drukt één keer op versturen en ziet hoe ver hij is.",
+          en: "More than 500 clients? Vellu now sends your newsletter in parts by itself, one part a day. You press send once and can see how far it is.",
+          es: "¿Más de 500 clientes? Vellu envía tu boletín por partes de forma automática, una parte cada día. Pulsas enviar una sola vez y ves cuánto falta.",
+        },
+      },
+    ],
+  },
+  {
     // 26-12-2026: duur in uren en minuten (src/DurationInput.jsx, src/duration.js):
     // diensten, opties, extra's, afspraak bewerken, prijslijst inlezen, staff-app.
     id: "2026-12-26",

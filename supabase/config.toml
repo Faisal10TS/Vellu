@@ -361,7 +361,10 @@ entrypoint = "./functions/check-translations/index.ts"
 
 [functions.send-newsletter]
 enabled = true
-# Nieuwsbrief versturen door de ingelogde eigenaar (gebruikers-JWT). Live
-# verify_jwt=true.
-verify_jwt = true
+# Nieuwsbrief versturen door de ingelogde eigenaar, plus de planner die elk uur
+# het volgende deel van een grote lijst stuurt (pg_cron, x-cron-secret).
+# verify_jwt=false sinds 27-12-2026: de poort weigert de publieke sleutel van
+# pg_cron (UNAUTHORIZED_LEGACY_JWT). De functie controleert zelf: planner tegen
+# het cron-geheim, ieder ander via auth.getUser(jwt), anders 401.
+verify_jwt = false
 entrypoint = "./functions/send-newsletter/index.ts"

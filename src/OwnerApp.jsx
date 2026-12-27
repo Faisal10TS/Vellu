@@ -981,13 +981,96 @@ function BirthdayCodesBlock({ lang, c, accent, toast, askConfirm = null, pct, da
 // here we just show the count and collect subject + message. Sending is a
 // real, irreversible side-effect (emails go out), so it requires an explicit
 // in-component confirmation step before firing.
+//
+// Grote lijst (meer dan 500, sinds 27-12-2026): send-newsletter stuurt het
+// eerste deel meteen en de rest vanzelf, elke dag een deel (rij in
+// newsletter_campaigns). De eigenaar drukt één keer; zolang hij loopt staat
+// hier de voortgang in plaats van het formulier.
+function NewsletterProgress({ run, lang, c, accent, onStop, stopping }) {
+  const [asking, setAsking] = useState(false);
+  const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const num = (n) => Number(n || 0).toLocaleString(dateLocale(lang));
+  const day = newsletterDay(run.ends_on, lang);
+  const pct = run.total ? Math.min(100, Math.round((100 * run.sent) / run.total)) : 0;
+  const paused = run.status === "paused";
+  return (
+    <div data-newsletter-run={run.status}>
+      <div style={{ fontSize: 14, fontWeight: 600, color: c.text, marginBottom: 10, overflowWrap: "anywhere" }}>{run.subject}</div>
+      <div role="progressbar" aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.sent} aria-label={L("Voortgang nieuwsbrief", "Newsletter progress", "Progreso del boletín")}
+        style={{ height: 8, borderRadius: 4, background: c.inputBorder, overflow: "hidden", marginBottom: 8 }}>
+        <div style={{ width: `${pct}%`, height: "100%", background: accent, borderRadius: 4 }} />
+      </div>
+      <div style={{ fontSize: 13, color: c.text, marginBottom: 12 }}>
+        {L(`${num(run.sent)} van ${num(run.total)} verstuurd`, `${num(run.sent)} of ${num(run.total)} sent`, `${num(run.sent)} de ${num(run.total)} enviados`)}
+      </div>
+      <SetNote tone={paused ? "warn" : "info"} style={{ marginBottom: 14 }}>
+        {paused
+          ? L("Het versturen staat even stil. Team Vellu kijkt ernaar; jij hoeft niets te doen.", "Sending is on hold for now. Team Vellu is looking into it; you don't need to do anything.", "El envío está en pausa. El equipo de Vellu lo está revisando; no tienes que hacer nada.")
+          : L(`De rest gaat vanzelf, elke dag een deel. Uiterlijk ${day} heeft iedereen hem. Je hoeft niets meer te doen.`, `The rest goes out by itself, one part a day. Everyone will have it by ${day}. You don't need to do anything else.`, `El resto sale solo, una parte cada día. Todos lo tendrán a más tardar el ${day}. No tienes que hacer nada más.`)}
+      </SetNote>
+      {!asking ? (
+        <SetButton onClick={() => setAsking(true)}>{L("Stop met versturen", "Stop sending", "Detener el envío")}</SetButton>
+      ) : (
+        <div style={{ background: c.bg, border: `1px solid ${c.inputBorder}`, borderRadius: 12, padding: 12 }}>
+          <div style={{ fontSize: 12, color: c.text, marginBottom: 10, lineHeight: 1.5 }}>
+            {L(`Stoppen? ${num(run.sent)} klanten hebben hem al, de rest krijgt hem dan niet.`, `Stop? ${num(run.sent)} clients already have it, the rest won't get it.`, `¿Detener? ${num(run.sent)} clientes ya lo tienen; el resto no lo recibirá.`)}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <SetButton tone="danger" disabled={stopping} onClick={onStop}>{L("Ja, stop", "Yes, stop", "Sí, detener")}</SetButton>
+            <SetButton disabled={stopping} onClick={() => setAsking(false)}>{L("Nee, ga door", "No, keep going", "No, continuar")}</SetButton>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+function newsletterDay(day, lang) {
+  if (!day) return "";
+  try { return new Date(`${day}T12:00:00`).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "long" }); } catch { return day; }
+}
+const NEWSLETTER_RUN_COLS = "id, subject, status, total, sent, ends_on, finished_at";
+
 function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [segment, setSegment] = useState("all"); // "all" | "loyal" | "new" | "dormant"
   const [count, setCount] = useState(null);
+  const [plan, setPlan] = useState(null); // { parts, ends_on } bij een lijst die in delen gaat
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
+  const [run, setRun] = useState(null); // laatste nieuwsbrief in delen
+  const [stopping, setStopping] = useState(false);
+
+  // Laatste nieuwsbrief in delen van deze salon (RLS: alleen haar eigen rij).
+  const loadRun = async () => {
+    const { data, error } = await supabase.from("newsletter_campaigns").select(NEWSLETTER_RUN_COLS)
+      .eq("owner_id", ownerId).neq("status", "preparing").order("created_at", { ascending: false }).limit(1);
+    if (error) return null;
+    const last = data?.[0] || null;
+    setRun(last);
+    return last;
+  };
+  useEffect(() => {
+    if (!ownerId) return;
+    loadRun();
+    const again = () => { if (document.visibilityState === "visible") loadRun(); };
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerId]);
+  const isRunning = (r) => r?.status === "sending" || r?.status === "paused";
+
+  const stop = async () => {
+    setStopping(true);
+    try {
+      const { error } = await supabase.functions.invoke("send-newsletter", { body: { action: "stop" } });
+      if (error) throw error;
+      await loadRun();
+    } catch (e) {
+      console.error("Newsletter stop failed:", e);
+      toast.show(lang === "nl" ? "Stoppen is niet gelukt. Probeer het opnieuw." : lang === "es" ? "No se pudo detener. Inténtalo de nuevo." : "Couldn't stop it. Please try again.", "error");
+    } finally { setStopping(false); }
+  };
 
   // Segment definitions surfaced to the owner so they know exactly what
   // filter each option applies. Copy stays generic so it works across
@@ -1013,7 +1096,7 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
         const { data } = await supabase.functions.invoke("send-newsletter", {
           body: { segment, preview_only: true },
         });
-        if (!cancelled) setCount(data?.total ?? 0);
+        if (!cancelled) { setCount(data?.total ?? 0); setPlan(data?.parts > 1 ? { parts: data.parts, ends_on: data.ends_on } : null); }
       } catch {
         if (!cancelled) setCount(0);
       }
@@ -1030,6 +1113,13 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
         body: { subject: subject.trim(), message: message.trim(), segment },
       });
       if (error || !data) throw new Error(error?.message || "send_failed");
+      // Grote lijst: het eerste deel is weg, de rest gaat vanzelf.
+      if (data.campaign) {
+        setRun(data.campaign);
+        setSubject(""); setMessage(""); setConfirming(false);
+        if (data.campaign.status === "sending") toast.show(lang === "nl" ? "Je nieuwsbrief wordt verstuurd" : lang === "es" ? "Tu boletín se está enviando" : "Your newsletter is being sent");
+        return;
+      }
       // send-newsletter antwoordt ook bij een mislukte verzending met 200 en
       // {sent, total, failed}. Alleen als alles weg is: groene melding en de
       // velden leeg; anders blijft de tekst staan zodat er niets opnieuw
@@ -1055,6 +1145,9 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
       setSubject(""); setMessage(""); setConfirming(false);
     } catch (e) {
       console.error("Newsletter send failed:", e);
+      // Verbinding weg terwijl hij wél gestart is (of er liep er al een): dan
+      // tonen we de voortgang, geen "probeer opnieuw".
+      if (isRunning(await loadRun().catch(() => null))) { setConfirming(false); return; }
       toast.show(lang === "nl" ? "Versturen mislukt — probeer opnieuw" : lang === "es" ? "No se pudo enviar — inténtalo de nuevo" : "Send failed — try again", "error");
     } finally {
       setSending(false);
@@ -1065,8 +1158,20 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
   // kaart, kop en uitleg, dus hier geen eigen kaartrand, kop of intro.
   const lbl = { fontSize: 11.5, fontWeight: 600, color: c.textSub, marginBottom: 6, display: "block" };
 
+  if (isRunning(run)) return <NewsletterProgress run={run} lang={lang} c={c} accent={accent} onStop={stop} stopping={stopping} />;
+  // Een week lang zien hoe de vorige is afgelopen.
+  const justEnded = run?.finished_at && Date.now() - Date.parse(run.finished_at) < 7 * 864e5 ? run : null;
+  const endedN = Number(justEnded?.sent || 0).toLocaleString(dateLocale(lang));
+
   return (
     <div>
+      {justEnded && (
+        <SetNote tone={justEnded.status === "done" ? "ok" : "info"} style={{ marginBottom: 14 }}>
+          {justEnded.status === "done"
+            ? (lang === "nl" ? `"${justEnded.subject}" is verstuurd naar ${endedN} klanten.` : lang === "es" ? `"${justEnded.subject}" se envió a ${endedN} clientes.` : `"${justEnded.subject}" was sent to ${endedN} clients.`)
+            : (lang === "nl" ? `"${justEnded.subject}" is gestopt. ${endedN} klanten hebben hem gekregen.` : lang === "es" ? `"${justEnded.subject}" se detuvo. ${endedN} clientes lo recibieron.` : `"${justEnded.subject}" was stopped. ${endedN} clients received it.`)}
+        </SetNote>
+      )}
       <label style={lbl}>{lang === "nl" ? "Doelgroep" : lang === "es" ? "Segmento" : "Segment"}</label>
       {/* Mobiel als 2×2-grid: vier gelijke segment-chips i.p.v. 3+1-wrap. */}
       <div style={(typeof window !== "undefined" && window.innerWidth <= 1024) ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 4 } : { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
@@ -1122,7 +1227,13 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
       ) : (
         <div style={{ background: c.bg, border: `1px solid ${accent}44`, borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 12, color: c.text, marginBottom: 10, lineHeight: 1.5 }}>
-            {lang === "nl"
+            {plan
+              ? (lang === "nl"
+                ? `Versturen naar ${Number(count).toLocaleString(dateLocale(lang))} klanten? Vandaag gaat het eerste deel, daarna elke dag vanzelf het volgende. Uiterlijk ${newsletterDay(plan.ends_on, lang)} heeft iedereen hem. Je hoeft hierna niets meer te doen.`
+                : lang === "es"
+                ? `¿Enviar a ${Number(count).toLocaleString(dateLocale(lang))} clientes? Hoy sale la primera parte y después, cada día, la siguiente sola. Todos lo tendrán a más tardar el ${newsletterDay(plan.ends_on, lang)}. No tienes que hacer nada más.`
+                : `Send to ${Number(count).toLocaleString(dateLocale(lang))} clients? The first part goes out today, then the next part goes by itself every day. Everyone will have it by ${newsletterDay(plan.ends_on, lang)}. You don't need to do anything after this.`)
+              : lang === "nl"
               ? `Versturen naar ${count} klant${count === 1 ? "" : "en"}? Dit kan niet ongedaan gemaakt worden.`
               : lang === "es"
               ? `¿Enviar a ${count} cliente${count === 1 ? "" : "s"}? Esto no se puede deshacer.`
