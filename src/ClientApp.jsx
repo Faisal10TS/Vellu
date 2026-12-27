@@ -5132,6 +5132,8 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // de knop Volgende bleef aan en de server weigerde pas bij Bevestigen. Tot en
   // met stap 2 telt de tijd alleen als hij in de slotlijst staat en niet bezet
   // is (precies wat stap 2 toont); na stap 2 is hij daar al getoetst.
+  // Volgende wacht ook op een "Kies" die nog getoetst wordt (pendingPick): anders
+  // ging de klant door met zijn vorige tijd en versprong die pas in de volgende stap.
   const chosenTimeOk = !!time && (step > 2 || (!!date && !slotsLoading && getAvailableTimes(date).includes(time) && !isTimeSlotBooked(time)));
 
   // Vooruitbetalen alleen aanbieden als book-appointment het ook aanneemt
@@ -6285,7 +6287,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 </button>
               </>}
               {step === 2 && (
-                <button className="btn-primary" disabled={!chosenTimeOk} onClick={() => goToStep(3)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                <button className="btn-primary" disabled={!chosenTimeOk || !!pendingPick} onClick={() => goToStep(3)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
                   {chosenTimeOk ? (
                     <>{t.next} · {parseDate(date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "short", day: "numeric", month: "short" })} {lang === "nl" ? "om" : lang === "es" ? "a las" : "at"} {fmtTime(time)}</>
                   ) : (
@@ -6735,7 +6737,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         </div>
                       );
                     })()}
-                    <button className="btn-primary" disabled={!chosenTimeOk} onClick={() => goToStep(3)}>{t.next}</button>
+                    <button className="btn-primary" disabled={!chosenTimeOk || !!pendingPick} onClick={() => goToStep(3)}>{t.next}</button>
                   </>}
 
                   {/* Step 3 — Details (mobile) */}
@@ -6925,7 +6927,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 )}
                 {step === 2 && (
                   <button className="btn-primary" style={{ width: "auto", padding: "12px 24px", fontSize: 11, flexShrink: 0 }}
-                    disabled={!chosenTimeOk} onClick={() => goToStep(3)}>{t.next}</button>
+                    disabled={!chosenTimeOk || !!pendingPick} onClick={() => goToStep(3)}>{t.next}</button>
                 )}
                 {step === 3 && (
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
