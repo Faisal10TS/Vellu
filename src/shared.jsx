@@ -3628,6 +3628,10 @@ ${appRing ? `  .vl-tile.primary { box-shadow: inset 0 0 0 2px ${c.bg}, 0 10px 22
     background: ${c.inputBg}; border: 1px solid ${c.inputBorder};
     font-size: 11px; color: ${c.textSub}; white-space: nowrap;
   }
+  /* Duur in uren ("45 min – 1 uur 30 min"): mag afbreken op een smalle telefoon. */
+  .profile-service-duration-pill.long { white-space: normal; text-wrap: balance; }
+  .profile-service-duration-pill.long svg { flex-shrink: 0; }
+  @media (max-width: 359px) { .profile-service-duration-pill.long svg { display: none; } }
   .profile-service-details-link { color: ${accentInk}; cursor: pointer; font-size: 11px; }
   .profile-service-details-link:hover { text-decoration: underline; }
   .profile-service-price {

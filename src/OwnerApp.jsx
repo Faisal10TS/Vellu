@@ -40,6 +40,7 @@ import WhatsNewModal from "./WhatsNewModal.jsx";
 import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
 import { tapTimeOf, nearestHalfHour } from "./dayTap.js";
 import DurationInput from "./DurationInput.jsx";
+import { fmtDur } from "./duration.js";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import PushSettingsCard from "./PushSettings.jsx";
 // Belastingmotor: de enige plek waar netto/belasting wordt uitgerekend. Klein
@@ -7546,6 +7547,7 @@ function settingsPayloadOf(sd) {
     cover_zoom: Number(sd.cover_zoom) || 1,
     page_font: sd.page_font || "classic",
     booking_theme: ["auto", "light", "dark"].includes(sd.booking_theme) ? sd.booking_theme : "dark",
+    duration_display: sd.duration_display === "hours" ? "hours" : "minutes",
     discount_codes: sd.discount_codes || [],
     // day_overrides staat hier sinds 02-12-2026 bewust NIET meer
     // in: elke wijziging (blokkeren, deblokkeren, uitzonderingsdag)
@@ -7608,7 +7610,7 @@ const SETTINGS_RAW_KEYS = [
   "loyalty_code_prefix", "loyalty_since", "loyalty_per_staff", "loyalty_scope", "loyalty_show_code",
   "break_minutes", "slot_interval_minutes", "logo_url", "show_logo_on_invoice",
   "cover_image_url", "cover_focal_y", "cover_focal_x", "cover_zoom", "page_font",
-  "booking_theme", "directory_visible", "min_advance_hours", "max_advance_days",
+  "booking_theme", "duration_display", "directory_visible", "min_advance_hours", "max_advance_days",
   "cancel_deadline_hours", "reminder_hours", "reminder_hours_2", "rebook_nudge_days",
   "google_place_id", "review_request_delay", "auto_block_no_show_threshold",
 ];
@@ -7647,6 +7649,7 @@ const SETTINGS_FIELD_TAB = {
   cover_zoom: "salon",
   page_font: "salon",
   booking_theme: "salon",
+  duration_display: "salon",
   directory_visible: "salon",
   // planning
   no_show_fee_enabled: "planning",
@@ -9285,6 +9288,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           cover_zoom: Number(data.cover_zoom) || 1,
           page_font: data.page_font || "classic",
           booking_theme: data.booking_theme || "dark",
+          duration_display: data.duration_display || "minutes",
           discount_codes: data.discount_codes || [],
           day_overrides: data.day_overrides || {},
           // kind='block' rows are unavailability (agenda banners, slot
@@ -21104,6 +21108,23 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           onClick={() => update(d => { d.booking_theme = key; return d; })}
                           onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); update(d => { d.booking_theme = key; return d; }); } }}
                           style={chipStyle(sel)}>{label}</div>
+                      );
+                    })}
+                  </div>
+                </SetRow>
+
+                {/* Duur voor klanten (27-12-2026): 90 min of 1 uur 30 min. Alleen
+                    weergave; de knoppen zijn zelf het voorbeeld (fmtDur). */}
+                <SetRow label={T3("Duur van behandelingen", "Treatment duration", "Duración de los servicios")}
+                  hint={T3("Zo zien klanten de duur op je boekingspagina en in de bevestigingsmail.", "How clients see it on your booking page and in the confirmation email.", "Así la ven tus clientes en tu página de reservas y en el correo de confirmación.")}>
+                  <div role="radiogroup" data-duration-display="1" aria-label={T3("Duur van behandelingen", "Treatment duration", "Duración de los servicios")} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {["minutes", "hours"].map(key => {
+                      const sel = (salonData.duration_display || "minutes") === key;
+                      return (
+                        <div key={key} role="radio" aria-checked={sel} tabIndex={0}
+                          onClick={() => update(d => { d.duration_display = key; return d; })}
+                          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); update(d => { d.duration_display = key; return d; }); } }}
+                          style={chipStyle(sel)}>{fmtDur(90, lang, key)}</div>
                       );
                     })}
                   </div>

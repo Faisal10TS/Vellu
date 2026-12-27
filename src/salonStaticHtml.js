@@ -41,6 +41,7 @@ export function pageSalonOf({ row, reviews, staff, locations }) {
     slug: row.slug,
     ...salonNamePlace(row),
     country_code: row.country_code || "NL",
+    duration_display: row.duration_display || "minutes",
     is_demo: row.is_demo === true,
     new_clients_paused: row.new_clients_paused === true,
     business_hours: row.business_hours || DEFAULT_HOURS,
@@ -86,7 +87,7 @@ export function salonMainHtml(salon, lang) {
     out.push(`<ul>`);
     for (const s of salon.services) {
       const desc = svcDescOf(s, lang) || variantNamesOf(s, lang);
-      const meta = [svcDurationOf(s, t.min)];
+      const meta = [svcDurationOf(s, lang, salon.duration_display)];
       if (s.variants?.length > 1) meta.push(`${s.variants.length} ${t.options}`);
       const price = s.variants?.length > 0
         ? `${t.from} ${priceLabel(cur, variantFromPrice(s.variants), cc)}`

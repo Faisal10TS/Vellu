@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 27-12-2026: Instellingen > Salon > Stijl > "Duur van behandelingen"
+    // (profiles.duration_display, fmtDur in src/duration.js).
+    id: "2026-12-27b",
+    date: "2026-12-27",
+    title: { nl: "Kies hoe klanten de duur zien", en: "Choose how clients see the duration", es: "Elige cómo ven la duración tus clientes" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Laat klanten 90 min zien, of 1 uur 30 min. Je kiest het bij Instellingen, Salon, Stijl.",
+          en: "Show clients 90 min, or 1 h 30 min. You choose it under Settings, Salon, Style.",
+          es: "Muestra a tus clientes 90 min o 1 h 30 min. Lo eliges en Ajustes, Salón, Estilo.",
+        },
+      },
+    ],
+  },
+  {
     // 27-12-2026: nieuwsbrief in delen vanaf 501 ontvangers (send-newsletter,
     // newsletter_campaigns, pg_cron newsletter-parts-hourly). Eén druk op de
     // knop; kleine lijsten gaan nog in één keer.

@@ -688,7 +688,7 @@ if(UUID_RE.test(apId)){
 const a=(await rest(`appointments?id=eq.${encodeURIComponent(apId)}&select=owner_id,service_duration,location_id,client_email&limit=1`))?.[0];
 if(a&&UUID_RE.test(String(a.owner_id||""))){
 const o=encodeURIComponent(a.owner_id);
-const pr2=(await rest(`profiles?id=eq.${o}&select=address,city,country_code,booking_policy,booking_policy_en,booking_policy_es&limit=1`))?.[0]||{};
+const pr2=(await rest(`profiles?id=eq.${o}&select=address,city,country_code,booking_policy,booking_policy_en,booking_policy_es,duration_display&limit=1`))?.[0]||{};
 const polOf=(k)=>String(pr2[k]||"").trim();
 // Welke vestiging: die van de afspraak. Afspraken uit de eigenaar- en
 // medewerkers-app hebben (nog) geen location_id; dan alleen een adres als er
@@ -701,7 +701,7 @@ let addrOk=true;
 if(!loc){const all=(await rest(`locations?owner_id=eq.${o}&active=eq.true&select=name,address,city&limit=2`))||[];if(all.length===1)loc=all[0];else if(all.length>1)addrOk=false;}
 const src=loc&&(String(loc.address||"").trim()||String(loc.city||"").trim())?loc:pr2;
 const st=await rest(`staff_members?owner_id=eq.${o}&select=name`);
-vi={dur:parseInt(String(a.service_duration??""))||0,addr:addrOk?String(src.address||"").trim():"",city:addrOk?String(src.city||"").trim():"",place:String(loc?.name||"").trim(),cc:pr2.country_code||b.country_code||"",staff:(st||[]).map((r)=>String(r?.name||"").trim()).filter(Boolean),pol:(lang==="nl"?polOf("booking_policy"):lang==="es"?(polOf("booking_policy_es")||polOf("booking_policy_en")||polOf("booking_policy")):(polOf("booking_policy_en")||polOf("booking_policy"))).slice(0,3000)};
+vi={dur:parseInt(String(a.service_duration??""))||0,durH:pr2.duration_display==="hours",addr:addrOk?String(src.address||"").trim():"",city:addrOk?String(src.city||"").trim():"",place:String(loc?.name||"").trim(),cc:pr2.country_code||b.country_code||"",staff:(st||[]).map((r)=>String(r?.name||"").trim()).filter(Boolean),pol:(lang==="nl"?polOf("booking_policy"):lang==="es"?(polOf("booking_policy_es")||polOf("booking_policy_en")||polOf("booking_policy")):(polOf("booking_policy_en")||polOf("booking_policy"))).slice(0,3000)};
 // "Nederland" als plaats bij een salon buiten NL (standaard bij aanmelden) niet tonen.
 if(String(vi.cc||"").toUpperCase()!=="NL"&&["nederland","netherlands","the netherlands","holland"].includes(vi.city.toLowerCase()))vi.city="";
 // Stempelkaart: alleen voor de klant van deze afspraak (het adres van de mail
@@ -726,7 +726,9 @@ if(!ex&&callerId){const p=main.indexOf(" + ");if(p>0){ex=main.slice(p+3);main=ma
 return{main,who:hit.nm,ex};});
 const lab=nLab,val=nVal,sub=nSub,cRow=nRow;
 const payTxt=b.payment==="prepaid"?txt(lang,"Vooruitbetaald","Paid in advance","Pagado por adelantado"):b.payment==="online"?txt(lang,"Betaalverzoek na afloop","Payment request afterwards","Solicitud de pago después"):txt(lang,"Betalen bij afspraak","Pay at appointment","Pago en la cita");
-const whenRow=cRow("calendar",lab(txt(lang,"Wanneer","When","Cuándo"))+val(eD)+sub(`${eT}${vi&&vi.dur>0?` · ${vi.dur} min`:""}`),"",false);
+// Duur zoals op de boekingspagina: "90 min" of "1 uur 30 min" (profiles.duration_display); kopie van fmtDur in src/duration.js.
+const durTxt=(n:number,hours:boolean)=>!hours||n<60?`${n} min`:`${Math.floor(n/60)}\u00a0${lang==="nl"?"uur":"h"}${n%60?` ${n%60}\u00a0min`:""}`;
+const whenRow=cRow("calendar",lab(txt(lang,"Wanneer","When","Cuándo"))+val(eD)+sub(`${eT}${vi&&vi.dur>0?` · ${durTxt(vi.dur,vi.durH)}`:""}`),"",false);
 const svcRow=cRow("scissors",lab(txt(lang,"Behandeling","Treatment","Servicio"))+svcParts.map((x)=>val(`${esc(x.main)}${x.who?`<span class="vl-m" style="color:#6b655e;font-weight:400;"> · ${esc(x.who)}</span>`:""}`)+(x.ex?sub(`+ ${esc(x.ex)}`):"")).join("")+(dCode?sub(`${txt(lang,"Kortingscode","Discount code","Código de descuento")}: ${esc(dCode)}`):""),"",false);
 const where=vi?[vi.addr,vi.city].filter(Boolean).join(", "):"";
 const mq=vi?mapsQ(vi.addr,vi.city,vi.cc):"";

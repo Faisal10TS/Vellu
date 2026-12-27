@@ -13,6 +13,7 @@ import { splitPlace, salonJsonLd, priceRangeOf } from "./salonSchema.js";
 import { dateLocaleFor } from "./regionFormat.js";
 import { curSym } from "./money.js";
 import { regularWeeklyHours } from "./salonHours.js";
+import { fmtDur, fmtDurRange } from "./duration.js";
 
 // Vaste woorden van de pagina. De eerste negen zijn ook T-sleutels (shared.jsx
 // leest ze hier, T.nl.closed === PAGE_TEXT.nl.closed), dus elke wijziging
@@ -112,14 +113,13 @@ export const svcDescOf = (s, lang) => (lang === "nl"
 
 // Duur op de dienstregel. Diensten met varianten hebben vaak een nietszeggende
 // eigen duur (0 min): dan het bereik van de varianten ("40–80 min"), één getal
-// als ze allemaal gelijk zijn.
-export function svcDurationOf(s, minLabel) {
+// als ze allemaal gelijk zijn. display = salon.duration_display (duration.js).
+export function svcDurationOf(s, lang, display) {
   const varDurations = (s.variants || []).map(v => parseInt(v.duration)).filter(d => Number.isFinite(d) && d > 0);
   if (varDurations.length > 0) {
-    const lo = Math.min(...varDurations), hi = Math.max(...varDurations);
-    return lo === hi ? `${lo} ${minLabel}` : `${lo}–${hi} ${minLabel}`;
+    return fmtDurRange(Math.min(...varDurations), Math.max(...varDurations), lang, display);
   }
-  return `${s.duration} ${minLabel}`;
+  return fmtDur(s.duration, lang, display);
 }
 
 // Paraplu-diensten (zoals "Harsen" met 13 varianten) zonder eigen

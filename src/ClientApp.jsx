@@ -12,6 +12,7 @@ import { jsonLdText } from "./salonSchema.js";
 import { withBookableServices, svcNameOf, svcDescOf, svcDurationOf, variantNamesOf, averageRating, ratingText, ratingLine, reviewCountText, ksNoticeOf, salonLdOf, pageTextOf } from "./salonPage.js";
 import { regularWeeklyHours, dayHoursText } from "./salonHours.js";
 import { igHandle } from "./instagram.js";
+import { fmtDur } from "./duration.js";
 import { chipRows, servicesForFilter } from "./categoryGroups.js";
 import { cropImgStyle, cropThumbSize, isCropped } from "./photoCrop.js";
 import {
@@ -1162,7 +1163,12 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // (bij varianten hun bereik, "40–80 min"): salonPage.js.
   const svcName = (s) => svcNameOf(s, lang);
   const svcDesc = (s) => svcDescOf(s, lang);
-  const svcDuration = (s) => svcDurationOf(s, t.min);
+  const svcDuration = (s) => svcDurationOf(s, lang, initialSalon.duration_display);
+  // Elke andere duur op deze pagina: "90 min" of "1 uur 30 min" (keuze van de salon).
+  const durText = (mins) => fmtDur(mins, lang, initialSalon.duration_display);
+  // In uren is de tekst langer ("45 min – 1 uur 30 min"): op een smalle telefoon
+  // breekt dan de duur af, niet de prijs ernaast, en wordt er niets afgeknipt.
+  const durLong = initialSalon.duration_display === "hours";
 
   // salon_instagram is tekst van de eigenaar: igHandle (src/instagram.js) geeft
   // alleen een geldige gebruikersnaam terug (letters, cijfers, punt,
@@ -2789,7 +2795,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
             ))}
           </div>
           <div style={{ fontSize: 12, color: c.textSub, marginTop: 3 }}>
-            {staffNames.length > 0 ? `${withWord} ${staffNames.join(", ")} · ` : `${sub} · `}{mins} {t.min} · <span style={{ color: accentText }}>{fmtPrice(cur, total)}</span>
+            {staffNames.length > 0 ? `${withWord} ${staffNames.join(", ")} · ` : `${sub} · `}{durText(mins)} · <span style={{ color: accentText }}>{fmtPrice(cur, total)}</span>
           </div>
         </div>
         <button type="button" className="btn-primary" data-book-again-btn onClick={() => startAgain(r)}
@@ -4494,7 +4500,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         return null;
                       })()}
                       <div className="profile-service-meta">
-                        <span className="profile-service-duration-pill">
+                        <span className={`profile-service-duration-pill${durLong ? " long" : ""}`}>
                           <NavIcon name="clock" size={10} color={c.textSub} />
                           {svcDuration(s)}
                         </span>
@@ -5210,7 +5216,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 {item.variant && <span style={{ fontWeight: 400, color: c.textSub }}> — {lang === "nl" ? item.variant.name_nl : lang === "es" ? (item.variant.name_es || item.variant.name_en || item.variant.name_nl) : (item.variant.name_en || item.variant.name_nl)}</span>}
               </div>
               <div style={{ fontSize: 11, color: c.textLabel, marginTop: 2, display: "flex", justifyContent: "space-between" }}>
-                <span>{itemBaseDuration(item)} {t.min}{item.staff ? ` · ${item.staff.name}` : ""}</span>
+                <span>{durText(itemBaseDuration(item))}{item.staff ? ` · ${item.staff.name}` : ""}</span>
                 {/* Alleen de behandeling zelf: de extra's staan hieronder elk
                     apart, anders telde de lezer ze twee keer. */}
                 <span style={{ color: accentText }}>{(item.service.variants || []).length > 0 && !item.variant ? (lang === "nl" ? "vanaf " : lang === "es" ? "desde " : "from ") : ""}{fmtPrice(cur, itemBasePrice(item))}</span>
@@ -5231,7 +5237,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
             {parseDate(date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" })}
           </div>
           <div style={{ fontSize: 18, fontWeight: 600, color: accentText, marginTop: 4 }}>{fmtTime(time)}</div>
-          {selectedServices.length > 0 && <div style={{ fontSize: 11, color: c.textLabel, marginTop: 4 }}>{t.totalDuration}: {getDuration()} {t.min}</div>}
+          {selectedServices.length > 0 && <div style={{ fontSize: 11, color: c.textLabel, marginTop: 4 }}>{t.totalDuration}: {durText(getDuration())}</div>}
         </div>
       )}
       {selectedServices.length > 0 && (
@@ -5370,7 +5376,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="flow-done-row-label">{lang === "nl" ? "Wanneer" : lang === "es" ? "Cuándo" : "When"}</div>
               <div className="flow-done-row-value">{capFirst(dateLabel)}</div>
-              <div className="flow-done-row-sub">{fmtTime(time)} · {getDuration()} {t.min}</div>
+              <div className="flow-done-row-sub">{fmtTime(time)} · {durText(getDuration())}</div>
             </div>
           </div>
           <div className="flow-done-row">
@@ -5612,7 +5618,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     <span style={{ fontSize: 12, color: accentText, fontWeight: 500 }}>
                       <NavIcon name="check" size={11} color={accentText} /> {selectedServices.length} {selectedServices.length === 1 ? t.serviceSelected : t.servicesSelected}
                     </span>
-                    <span style={{ fontSize: 12, color: c.textSub }}>{getDuration()} {t.min} · {fromPrefix}{fmtPrice(cur, getOriginalPrice())}</span>
+                    <span style={{ fontSize: 12, color: c.textSub }}>{durText(getDuration())} · {fromPrefix}{fmtPrice(cur, getOriginalPrice())}</span>
                   </div>
                 )}
 
@@ -5720,7 +5726,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                   <div>
                                     <div style={{ fontWeight: 500, fontSize: 13, color: c.text }}>{lang === "nl" ? v.name_nl : lang === "es" ? (v.name_es || v.name_en || v.name_nl) : (v.name_en || v.name_nl)}</div>
                                     {v.description_nl && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}><Linkify text={lang === "nl" ? v.description_nl : lang === "es" ? (v.description_es || v.description_en || v.description_nl) : (v.description_en || v.description_nl)} color={accentText} /></div>}
-                                    <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}>{v.duration} {t.min}</div>
+                                    <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}>{durText(v.duration)}</div>
                                   </div>
                                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                     {vSel && v.per_unit && (
@@ -5773,7 +5779,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                       </span>
                                     )}
                                     <span style={{ fontFamily: displayFont, fontSize: 14, color: accentText }}>+{fmtPrice(cur, (parseFloat(e.price) * (e.per_unit ? qty : 1)))}</span>
-                                    {(parseInt(e.duration) || 0) > 0 && <span style={{ fontSize: 10, color: extraSel ? accentText : c.textMuted }}>+{(parseInt(e.duration) || 0) * (e.per_unit ? qty : 1)} {t.min}</span>}
+                                    {(parseInt(e.duration) || 0) > 0 && <span style={{ fontSize: 10, color: extraSel ? accentText : c.textMuted }}>+{durText((parseInt(e.duration) || 0) * (e.per_unit ? qty : 1))}</span>}
                                   </div>
                                 );
                               })}
@@ -6212,7 +6218,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       ))}
                     </div>
                   )}
-                  {[[t.date, parseDate(date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" })],[t.time, time],[t.totalDuration, getDuration() + " " + t.min],[t.name, `${form.firstName} ${form.lastName}`],
+                  {[[t.date, parseDate(date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" })],[t.time, time],[t.totalDuration, durText(getDuration())],[t.name, `${form.firstName} ${form.lastName}`],
                     ...((form.phone || "").trim() ? [[t.phone, form.phone]] : []),
                     ...(form.allergies ? [[t.allergies, form.allergies]] : []),
                     [t.payment, payChoice === "prepay" ? t.payPrepay : t.payArrival]].map(([l,v]) => (
@@ -6266,7 +6272,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 )}
                 <button className="btn-primary" disabled={!canProceedStep1} onClick={() => goToStep(2)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
                   {selectedServices.length > 0 ? (
-                    <>{t.next} · {getDuration()} {t.min} · {fromPrefix}{fmtPrice(cur, getOriginalPrice())}</>
+                    <>{t.next} · {durText(getDuration())} · {fromPrefix}{fmtPrice(cur, getOriginalPrice())}</>
                   ) : (
                     <>{t.noServicesSelected}</>
                   )}
@@ -6432,7 +6438,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                         <span style={{ fontSize: 11, color: accentText, fontWeight: 500 }}>
                           <NavIcon name="check" size={11} color={accentText} /> {selectedServices.length} {selectedServices.length === 1 ? t.serviceSelected : t.servicesSelected}
                         </span>
-                        <span style={{ fontSize: 11, color: c.textSub }}>{getDuration()} {t.min}</span>
+                        <span style={{ fontSize: 11, color: c.textSub }}>{durText(getDuration())}</span>
                       </div>
                     )}
 
@@ -6451,7 +6457,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                       <div key={s.id} data-svc={s.id}>
                         <div className={`service-card ${isSel ? "sel" : ""}`} role="checkbox" tabIndex={0} aria-checked={isSel} onClick={() => toggleServiceSelection(s)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleServiceSelection(s); } }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, ...(durLong ? { flexShrink: 1e6 } : null) }}>
                               {/* Checkbox */}
                               <div style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${isSel ? accent : c.textMuted}`, background: isSel ? accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.2s", flexShrink: 0 }}>
                                 {isSel && <NavIcon name="check" size={12} color={c.btnOnDark} />}
@@ -6499,7 +6505,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                   <div>
                                     <div style={{ fontWeight: 500, fontSize: 13 }}>{lang === "nl" ? v.name_nl : lang === "es" ? (v.name_es || v.name_en || v.name_nl) : (v.name_en || v.name_nl)}</div>
                                     {v.description_nl && <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}><Linkify text={lang === "nl" ? v.description_nl : lang === "es" ? (v.description_es || v.description_en || v.description_nl) : (v.description_en || v.description_nl)} color={accentText} /></div>}
-                                    <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}>{v.duration} {t.min}</div>
+                                    <div style={{ fontSize: 10, color: c.textLabel, marginTop: 2 }}>{durText(v.duration)}</div>
                                   </div>
                                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                     {vSel && v.per_unit && (
@@ -6534,7 +6540,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                                   <div style={{ fontWeight: 500, fontSize: 12 }}>
                                     + {lang === "nl" ? e.name_nl : lang === "es" ? (e.name_es || e.name_en || e.name_nl) : (e.name_en || e.name_nl)}
-                                    {(parseInt(e.duration) || 0) > 0 && <span style={{ fontSize: 10, color: c.textMuted, fontWeight: 400, marginLeft: 6 }}>+{(parseInt(e.duration) || 0) * (e.per_unit ? qty : 1)} {t.min}</span>}
+                                    {(parseInt(e.duration) || 0) > 0 && <span style={{ fontSize: 10, color: c.textMuted, fontWeight: 400, marginLeft: 6, ...(durLong ? { display: "inline-block" } : null) }}>+{durText((parseInt(e.duration) || 0) * (e.per_unit ? qty : 1))}</span>}
                                   </div>
                                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                     {extraSel && e.per_unit && (
@@ -6828,7 +6834,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                           ))}
                         </div>
                       )}
-                      {[[t.date, parseDate(date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" })],[t.time, time],[t.totalDuration, getDuration() + " " + t.min],[t.name, `${form.firstName} ${form.lastName}`],
+                      {[[t.date, parseDate(date).toLocaleDateString(lang === "nl" ? "nl-NL" : lang === "es" ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" })],[t.time, time],[t.totalDuration, durText(getDuration())],[t.name, `${form.firstName} ${form.lastName}`],
                         ...((form.phone || "").trim() ? [[t.phone, form.phone]] : []),
                         ...(form.allergies ? [[t.allergies, form.allergies]] : []),
                         [t.payment, payChoice === "prepay" ? t.payPrepay : t.payArrival]].map(([l,v]) => (

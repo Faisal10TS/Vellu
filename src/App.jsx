@@ -1029,6 +1029,8 @@ function SalonRoute({ lang, setLang }) {
         page_font: data.page_font || "classic",
         // Boekingspagina opent in dark (oude gedrag) | light | auto (apparaat).
         booking_theme: data.booking_theme || "dark",
+        // Duur voor klanten: "minutes" (90 min) of "hours" (1 uur 30 min).
+        duration_display: data.duration_display || "minutes",
         // Uitnodigingscode van de salon: de "Powered by Vellu"-link onderaan
         // de pagina draagt hem mee (zie ClientApp, profile-footer). De view
         // geeft NULL voor de demo-salon, dan gaat de link zonder code.

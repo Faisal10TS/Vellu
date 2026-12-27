@@ -37,3 +37,25 @@ export function joinDur(h, m, typed) {
   if (/[:.,]\d/.test(ms) && mins <= 12) return cap(hoursToMin(ms));
   return cap(mins >= 60 ? mins : hoursToMin(hs) + mins);
 }
+
+// Duur zoals KLANTEN hem zien (27-12-2026, profiles.duration_display, kaart
+// Stijl in Instellingen): "minutes" = "90 min" (standaard), "hours" = "1 uur
+// 30 min" (en/es "1 h 30 min"). Boekingspagina, de HTML voor crawlers en de
+// bevestigingsmail; send-emails heeft een kopie (durTxt), houd die gelijk.
+// Harde spaties binnen een deel, zodat een regel hoogstens tussen uur en min breekt.
+const inHours = (display) => display === "hours";
+const hourWord = (lang) => (lang === "nl" ? "uur" : "h");
+export function fmtDur(minutes, lang, display) {
+  const n = Math.round(Number(minutes));
+  if (!inHours(display) || !(n >= 60)) return `${minutes} min`;
+  const m = n % 60;
+  return `${Math.floor(n / 60)}\u00a0${hourWord(lang)}${m ? ` ${m}\u00a0min` : ""}`;
+}
+// Bereik van varianten: "40–80 min", "1–2 uur" of "40 min – 1 uur 20 min"
+// (past het niet op één regel, dan breekt het na het streepje).
+export function fmtDurRange(lo, hi, lang, display) {
+  if (lo === hi) return fmtDur(lo, lang, display);
+  if (!inHours(display) || hi < 60) return `${lo}–${hi} min`;
+  if (lo % 60 === 0 && hi % 60 === 0) return `${lo / 60}–${hi / 60}\u00a0${hourWord(lang)}`;
+  return `${fmtDur(lo, lang, display).replace(/ /g, "\u00a0")}\u00a0– ${fmtDur(hi, lang, display)}`;
+}
