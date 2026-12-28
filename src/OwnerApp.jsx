@@ -64,8 +64,8 @@ import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from ".
 import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, SetNote, SetButton } from "./settingsUI.jsx";
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
-import ScannerReady, { ScanButton } from "./ScannerReady.jsx";
-import { normCode, wantsCamera, rememberCamera, openScanCamera, useScannerKeys } from "./scanInput.js";
+import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
+import { normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
 
 // Barcode scannen (kassa + productformulier). Op een computer staat eerst de
 // vaste scanner klaar (scanInput.js), op telefoon en tablet meteen de camera.
@@ -79,10 +79,18 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
   const [camError, setCamError] = useState(null);
   const [manual, setManual] = useState("");
   const [lastHit, setLastHit] = useState("");
-  const [cam, setCam] = useState(wantsCamera);
+  const [cam, setCam] = useState(() => !onComputer());
   const detectRef = useRef(null);
   useEffect(() => { detectRef.current = (code) => { const said = onDetect(code); setLastHit(typeof said === "string" ? said : code); }; });
   useScannerKeys({ enabled: true, onScan: (code) => { setManual(""); detectRef.current(code); } });
+  // Ergens in het venster geklikt, dan is de cursor weg uit het invulveld. Wat er
+  // daarna binnenkomt hoort daar toch in te staan, ook van een trage scanner.
+  const manualRef = useRef(null);
+  useEffect(() => {
+    const h = (e) => { if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) manualRef.current?.focus(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
 
   useEffect(() => {
     if (!cam) return;
@@ -117,7 +125,7 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
         </div>
         {hint && <div style={{ fontSize: 11, color: c.textSub, marginBottom: 10 }}>{hint}</div>}
         {!cam ? (
-          <ScannerReady lang={lang} c={c} accent={accent} last={lastHit} style={{ marginBottom: 10 }} onCamera={() => { rememberCamera(true); setLastHit(""); setCam(true); }} />
+          <ScannerReady lang={lang} c={c} accent={accent} last={lastHit} style={{ marginBottom: 10 }} onCamera={() => { setLastHit(""); setCam(true); }} />
         ) : !camError ? (
           <div style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", marginBottom: 10 }}>
             <video ref={videoRef} style={{ width: "100%", display: "block", maxHeight: 300, objectFit: "cover" }} muted playsInline />
@@ -130,8 +138,9 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
         ) : (
           <div style={{ fontSize: 12, color: c.warning, marginBottom: 10, lineHeight: 1.5 }}>{camError}</div>
         )}
+        {cam && onComputer() && <BackToScanner lang={lang} c={c} style={{ margin: "-10px 0 6px" }} onClick={() => { setLastHit(""); setCamError(null); setCam(false); }} />}
         <form onSubmit={e => { e.preventDefault(); const v = manual.trim(); if (v) { detectRef.current(v); setManual(""); } }} style={{ display: "flex", gap: 6 }}>
-          <input className="input-field" data-scan-manual autoFocus={!cam} inputMode="numeric" placeholder={lang === "nl" ? "Of typ de code…" : lang === "es" ? "O escribe el código…" : "Or type the code…"} value={manual} onChange={e => setManual(e.target.value)} style={{ flex: 1, fontSize: 12 }} />
+          <input ref={manualRef} className="input-field" data-scan-manual autoFocus={!cam} inputMode="numeric" placeholder={lang === "nl" ? "Of typ de code…" : lang === "es" ? "O escribe el código…" : "Or type the code…"} value={manual} onChange={e => setManual(e.target.value)} style={{ flex: 1, fontSize: 12 }} />
           <button type="submit" className="btn-ghost" style={{ padding: "10px 14px", fontSize: 11 }}>OK</button>
         </form>
       </div>

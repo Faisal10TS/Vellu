@@ -12,14 +12,19 @@ export const normCode = (s) => {
 };
 export const looksScannable = (s) => /^(\d{8}|\d{12,14})$/.test(String(s || "").replace(/\s/g, ""));
 
-// Muis of trackpad als hoofdbediening = een computer. Daar hangt eerder een
-// vaste scanner aan dan dat iemand een fles voor de webcam wil houden.
-const CAM_KEY = "vellu_scan_camera";
-export const wantsCamera = () => {
-  try { if (localStorage.getItem(CAM_KEY) === "1") return true; } catch { /* privémodus */ }
-  return !(typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches);
+// Op een computer staat ALTIJD eerst de vaste scanner klaar, nooit vanzelf de
+// camera. Dat ging mis bij Tammy Taylor Bonaire (28-12-2026) omdat we (1) de
+// camera onthielden na één klik op "Gebruik de camera" en (2) op "pointer: fine"
+// keken, wat op een Windows-laptop met aanraakscherm onwaar kan zijn. Dus: niets
+// onthouden, en op het soort apparaat kijken.
+export const onComputer = () => {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/Windows NT|CrOS/.test(ua)) return true;
+  if (/Android|iPhone|iPad|iPod/.test(ua)) return false;
+  if (/Macintosh/.test(ua)) return !(navigator.maxTouchPoints > 1); // een iPad noemt zich Mac
+  return !!window.matchMedia?.("(pointer: fine)").matches; // Linux; ook Android-tablets in bureaubladweergave
 };
-export const rememberCamera = (on) => { try { if (on) localStorage.setItem(CAM_KEY, "1"); else localStorage.removeItem(CAM_KEY); } catch { /* privémodus */ } };
 
 // ── Vaste scanner ─────────────────────────────────────────────────────
 // Zo'n scanner is voor de computer een toetsenbord: hij typt de code razendsnel
@@ -27,6 +32,11 @@ export const rememberCamera = (on) => { try { if (on) localStorage.setItem(CAM_K
 // waar de cursor staat. Tijden komen van het toetsenbord zelf (e.timeStamp):
 // hapert de pagina even, dan lijkt gewoon typen niet ineens een scanner.
 export const SCAN_GAP = 50; // ms tussen twee tekens; typen haalt dat niet
+// Een trage of haperende scanner komt boven die 50 ms uit. Dan plakken we de
+// stukken aan elkaar, maar alleen als het samen een geldige barcode is
+// (controlecijfer klopt): gewoon typen wordt zo nooit voor een scan aangezien.
+const SLOW_GAP = 250;
+const checkOk = (s) => /^(\d{8}|\d{12,14})$/.test(s) && [...s].reverse().reduce((n, d, i) => n + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
 const isCode = (s) => /\d/.test(s) && (s.length >= 6 || /^\d{4,5}$/.test(s));
 const setField = (el, value) => {
   const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -37,37 +47,45 @@ const fieldOf = (el) => (el && (el.tagName === "TEXTAREA" || (el.tagName === "IN
 
 // takes(code, veld) = hoort deze scan bij dit scherm? Zo nee, dan blijft de code
 // gewoon in het veld staan waar de cursor stond (bijv. een kadoboncode). Zo ja,
-// dan krijgt dat veld zijn oude tekst terug en gaat de code naar onScan.
+// dan krijgt dat veld zijn oude tekst terug en gaat de code naar onScan, met
+// het tijdstip van het eerste teken erbij.
 export function useScannerKeys({ enabled, takes, onScan }) {
   const cb = useRef({ takes, onScan });
   useEffect(() => { cb.current = { takes, onScan }; });
   useEffect(() => {
     if (!enabled) return;
-    let buf = "", at = 0, el = null, before = "", timer = 0, doneAt = -1e9;
-    const clear = () => { buf = ""; el = null; clearTimeout(timer); };
+    // buf = het stuk in scannertempo, lead = wat er vlak daarvoor al binnen was.
+    let buf = "", lead = "", at = 0, el = null, before = "", began = 0, first = "", firstAt = 0, timer = 0, doneAt = -1e9;
+    const clear = () => { buf = ""; lead = ""; el = null; clearTimeout(timer); };
+    const joined = () => !!lead && lead.length + buf.length >= 12 && checkOk(lead + buf);
     const finish = () => {
-      const code = buf, field = el, was = before;
+      const whole = joined(), code = whole ? lead + buf : buf, field = el, was = whole ? first : before, from = whole ? firstAt : began;
       clear();
       if (cb.current.takes && !cb.current.takes(code, field)) return false;
       if (field?.isConnected && field.value !== was) setField(field, was);
-      rememberCamera(false); // hier werkt een scanner: camera niet meer vanzelf
-      cb.current.onScan(code);
+      cb.current.onScan(code, from);
       return true;
     };
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) { clear(); return; }
       if (e.key === "Shift" || e.key === "CapsLock" || e.key === "NumLock") return;
       if (e.key.length === 1) {
-        if (!buf || e.timeStamp - at > SCAN_GAP) { clear(); el = fieldOf(document.activeElement); before = el ? el.value : ""; }
+        if (!buf || e.timeStamp - at > SCAN_GAP) {
+          const all = lead + buf;
+          if (buf && e.timeStamp - at <= SLOW_GAP && /^\d{1,13}$/.test(all)) lead = all;
+          else { clear(); el = fieldOf(document.activeElement); first = el ? el.value : ""; firstAt = e.timeStamp; }
+          buf = ""; before = el ? el.value : ""; began = e.timeStamp;
+        }
         buf += e.key; at = e.timeStamp;
         clearTimeout(timer);
         // Scanner die geen Enter stuurt: na een korte stilte is de code compleet.
-        if (/^\d{8,}$/.test(buf)) timer = setTimeout(() => { if (finish()) doneAt = performance.now(); }, 180);
+        // Klopt het controlecijfer (nog) niet, dan iets langer wachten op de rest.
+        if (/^\d{8,}$/.test(buf) || joined()) timer = setTimeout(() => { if (finish()) doneAt = performance.now(); }, checkOk(lead + buf) ? 180 : 320);
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
         const late = e.timeStamp - doneAt < 400;
-        if (late || (isCode(buf) && e.timeStamp - at < 150 && finish())) { e.preventDefault(); e.stopImmediatePropagation(); doneAt = -1e9; return; }
+        if (late || ((isCode(buf) ? e.timeStamp - at < 150 || joined() : joined()) && e.timeStamp - at <= SLOW_GAP && finish())) { e.preventDefault(); e.stopImmediatePropagation(); doneAt = -1e9; return; }
       }
       clear();
     };

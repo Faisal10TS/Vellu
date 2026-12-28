@@ -14,6 +14,31 @@
 
 export const RELEASES = [
   {
+    // 28-12-2026: op een laptop met aanraakscherm (of na één keer "Gebruik de
+    // camera") opende Scan product steeds de camera. Zie onComputer in scanInput.js.
+    id: "2026-12-28b",
+    date: "2026-12-28",
+    title: { nl: "Scannen op de computer", en: "Scanning on a computer", es: "Escanear en el ordenador" },
+    items: [
+      {
+        kind: "fix", audience: ["owner"],
+        text: {
+          nl: "Op sommige laptops opende Scan product de camera. Nu staat op elke computer eerst je barcodescanner klaar.",
+          en: "On some laptops, Scan product opened the camera. Now every computer gets your barcode scanner ready first.",
+          es: "En algunos portátiles, Escanear abría la cámara. Ahora en cualquier ordenador se prepara primero tu lector de códigos.",
+        },
+      },
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Komt er bij het scannen niets binnen? Na tien seconden zie je wat je kunt nakijken.",
+          en: "Nothing coming in when you scan? After ten seconds you'll see what to check.",
+          es: "¿No llega nada al escanear? A los diez segundos verás qué puedes revisar.",
+        },
+      },
+    ],
+  },
+  {
     // 28-12-2026: knop "Scan product" met tekst naast elk zoekveld; het zoekveld
     // zegt alleen nog "typ" (Tammy Taylor Bonaire klikte in de balk om te scannen).
     id: "2026-12-28",

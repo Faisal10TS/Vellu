@@ -18,8 +18,8 @@ import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { NavIcon, selRing, fetchAllRows, dateLocale } from "./shared.jsx";
-import { normCode, looksScannable, wantsCamera, rememberCamera, openScanCamera, useScannerKeys, SCAN_GAP } from "./scanInput.js";
-import ScannerReady from "./ScannerReady.jsx";
+import { normCode, looksScannable, onComputer, openScanCamera, useScannerKeys, SCAN_GAP } from "./scanInput.js";
+import ScannerReady, { BackToScanner } from "./ScannerReady.jsx";
 
 const COLS = "id, name_nl, name_en, name_es, barcode, supplier, photo_url, active, stock, stock_counted_at, position";
 const PAGE = 40;
@@ -91,7 +91,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [scanning, setScanning] = useState(false);
-  const [cam, setCam] = useState(wantsCamera); // computer: eerst de vaste scanner
+  const [cam, setCam] = useState(() => !onComputer()); // computer: eerst de vaste scanner
   const [open, setOpen] = useState(null); // { id, via, code }
   const [choose, setChoose] = useState(null); // producten met dezelfde code
   const [unknown, setUnknown] = useState(""); // gescande code zonder product
@@ -250,13 +250,13 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
 
   // Vaste scanner: opent het product, ook als de cursor ergens anders staat.
   // Ligt er al een product open zonder aantal, dan is dit gewoon het volgende.
-  const burst = useRef({ n: 0, at: 0, before: "" });
+  const burst = useRef({ n: 0, at: 0, before: "", log: [] }); // log = het aantal vóór elke toets
   useScannerKeys({
     enabled: true,
-    onScan: (code) => {
+    onScan: (code, from) => {
       if (!since || finish || busy) return;
       if (!cur) { onCode(code, "scan"); return; }
-      const typed = burst.current.before;
+      const typed = burst.current.log.find(([t]) => t >= from)?.[1] ?? burst.current.before;
       setAmount(typed);
       // Scanner op een standaard leest een product dat blijft liggen vaker.
       if (normCode(cur.barcode) === normCode(code) || (open.code && normCode(open.code) === normCode(code))) return;
@@ -274,7 +274,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
       const b = burst.current;
       if (e.key.length === 1) {
         if (e.timeStamp - b.at <= SCAN_GAP) b.n += 1; else { b.n = 1; b.before = amount; }
-        b.at = e.timeStamp;
+        b.at = e.timeStamp; b.log = [...b.log.slice(-39), [e.timeStamp, amount]];
         if (!/^\d$/.test(e.key)) return;
         e.preventDefault();
         if (b.n >= 6) setAmount(b.before); else press(e.key);
@@ -518,7 +518,8 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
           )}
         </div>
         {running && scanning && cam && <ScanStrip onCode={code => onCode(code, "scan")} hidden={!!deep} lang={lang} c={c} accent={accent} />}
-        {running && scanning && !cam && !deep && <ScannerReady lang={lang} c={c} accent={accent} style={{ margin: "0 16px 12px" }} onCamera={() => { rememberCamera(true); setCam(true); }} />}
+        {running && scanning && cam && !deep && onComputer() && <BackToScanner lang={lang} c={c} style={{ margin: "-12px 16px 6px", flexShrink: 0 }} onClick={() => setCam(false)} />}
+        {running && scanning && !cam && !deep && <ScannerReady lang={lang} c={c} accent={accent} style={{ margin: "0 16px 12px" }} onCamera={() => setCam(true)} />}
         {running && !deep && (
           <div style={{ display: "flex", gap: 8, padding: "0 16px 12px", flexShrink: 0 }}>
             {search(isMobile ? L("Typ een naam", "Type a name", "Escribe") : L("Typ een productnaam", "Type a product name", "Escribe un producto"))}
