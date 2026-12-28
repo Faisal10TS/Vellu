@@ -13317,13 +13317,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     onScan: findProductByCode,
   });
   // Scannen in het barcodeveld van het productformulier: de nieuwe code komt in
-  // plaats van de oude. In een ander veld van het formulier doen we niets, en van
+  // plaats van de oude. "Nieuw product" geopend en meteen scannen mag ook; bij een
+  // bestaand product niet, die barcode mag niet ongemerkt veranderen. In een ander veld van het formulier doen we niets, en van
   // wat iemand met de hand typt, of een scan die haperde, blijven we af: liever een
   // code die er raar uitziet dan stil een halve ("RX874818012315", "VB-7310").
   useScannerKeys({
     enabled: !scanTarget && !stockCountOpen && (!!editingProduct || showNewProductForm) && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
-    takes: (code, field, unsure) => !unsure && !!field?.dataset.productBarcode,
-    onScan: (code, _from, field) => (field.dataset.productBarcode === "new" ? setNewProduct : setEditProductForm)(f => ({ ...f, barcode: cleanCode(code) })),
+    takes: (code, field, unsure) => !unsure && (field ? !!field.dataset.productBarcode : showNewProductForm && !editingProduct),
+    onScan: (code, _from, field) => (field?.dataset.productBarcode === "edit" ? setEditProductForm : setNewProduct)(f => ({ ...f, barcode: cleanCode(code) })),
   });
 
   // ── Kadobon inwisselen ─────────────────────────────────────
