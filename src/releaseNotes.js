@@ -14,6 +14,31 @@
 
 export const RELEASES = [
   {
+    // 28-12-2026: knop "Scan product" met tekst naast elk zoekveld; het zoekveld
+    // zegt alleen nog "typ" (Tammy Taylor Bonaire klikte in de balk om te scannen).
+    id: "2026-12-28",
+    date: "2026-12-28",
+    title: { nl: "Een duidelijke scanknop", en: "A clear scan button", es: "Un botón de escaneo claro" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "In de Kassa en bij Voorraad tellen staat nu een knop Scan product naast de zoekbalk. Druk erop en je ziet wat je moet doen.",
+          en: "Sales and stock counting now have a Scan product button next to the search bar. Press it and you'll see what to do.",
+          es: "En Caja y al contar existencias hay ahora un botón para escanear junto al buscador. Púlsalo y verás qué hacer.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Ook in je productenlijst bij Instellingen kun je nu een product opzoeken door het te scannen.",
+          en: "You can now also find a product in your product list under Settings by scanning it.",
+          es: "Ahora también puedes buscar un producto en tu lista de Ajustes escaneándolo.",
+        },
+      },
+    ],
+  },
+  {
     // 27-12-2026: vaste scanner werkt overal in de Kassa en bij Voorraad tellen
     // (src/scanInput.js), camera leest het hele beeld, gedeelde barcode = kiezen.
     id: "2026-12-27e",

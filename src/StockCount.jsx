@@ -521,11 +521,11 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
         {running && scanning && !cam && !deep && <ScannerReady lang={lang} c={c} accent={accent} style={{ margin: "0 16px 12px" }} onCamera={() => { rememberCamera(true); setCam(true); }} />}
         {running && !deep && (
           <div style={{ display: "flex", gap: 8, padding: "0 16px 12px", flexShrink: 0 }}>
-            {search(cam ? L("Zoek op naam of code", "Search by name or code", "Buscar por nombre o código") : L("Scan, of zoek op naam", "Scan, or search by name", "Escanea o busca por nombre"))}
+            {search(isMobile ? L("Typ een naam", "Type a name", "Escribe") : L("Typ een productnaam", "Type a product name", "Escribe un producto"))}
             <button type="button" className={scanning ? "btn-ghost" : "btn-primary"} data-count-scan onClick={() => setScanning(s => !s)}
               style={{ width: "auto", height: 46, padding: "0 16px", borderRadius: 8, fontSize: 12, flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 8 }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 8V5a1 1 0 0 1 1-1h3M17 4h3a1 1 0 0 1 1 1v3M21 16v3a1 1 0 0 1-1 1h-3M7 20H4a1 1 0 0 1-1-1v-3M8 8v8M11.5 8v8M16 8v8" /></svg>
-              {scanning ? L("Stop", "Stop", "Parar") : L("Scan", "Scan", "Escanear")}
+              {scanning ? L("Stop", "Stop", "Parar") : L("Scan product", "Scan product", "Escanear")}
             </button>
           </div>
         )}

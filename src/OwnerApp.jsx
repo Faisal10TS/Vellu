@@ -64,7 +64,7 @@ import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from ".
 import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, SetNote, SetButton } from "./settingsUI.jsx";
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
-import ScannerReady from "./ScannerReady.jsx";
+import ScannerReady, { ScanButton } from "./ScannerReady.jsx";
 import { normCode, wantsCamera, rememberCamera, openScanCamera, useScannerKeys } from "./scanInput.js";
 
 // Barcode scannen (kassa + productformulier). Op een computer staat eerst de
@@ -112,7 +112,7 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 400, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
       <div onClick={e => e.stopPropagation()} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 18, maxWidth: 420, width: "100%", color: c.text }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
-          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22 }}>{lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"}</div>
+          <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22 }}>{lang === "nl" ? "Scan product" : lang === "es" ? "Escanear producto" : "Scan product"}</div>
           <button onClick={onClose} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 4 }}>×</button>
         </div>
         {hint && <div style={{ fontSize: 11, color: c.textSub, marginBottom: 10 }}>{hint}</div>}
@@ -13291,6 +13291,23 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     },
   });
 
+  // Productenlijst in Instellingen: een scan zoekt dat product op. Een tweede
+  // scan vervangt de eerste (de scanner typte de codes anders achter elkaar).
+  const findProductByCode = (code) => {
+    const n = (salonData.products || []).filter(x => x.barcode && normCode(x.barcode) === normCode(code)).length;
+    if (!n) {
+      const msg = lang === "nl" ? `Onbekende barcode: ${code}` : lang === "es" ? `Código desconocido: ${code}` : `Unknown barcode: ${code}`;
+      toast.show(msg, "error");
+      return msg;
+    }
+    setProductSearch(code); setProductsShown(Math.max(PRODUCTS_FOLD, n)); setScanTarget(null);
+  };
+  useScannerKeys({
+    enabled: !scanTarget && !stockCountOpen && !editingProduct && !showNewProductForm && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
+    takes: (code, field) => !!field?.hasAttribute("data-products-search") || (!field && (salonData.products || []).some(x => x.barcode && normCode(x.barcode) === normCode(code))),
+    onScan: findProductByCode,
+  });
+
   // ── Kadobon inwisselen ─────────────────────────────────────
   // Zoekt de bon op code (hoofdletterongevoelig) en zet 'm klaar. Het echte
   // afboeken gebeurt pas bij het afrekenen, zodat een afgebroken verkoop
@@ -16359,7 +16376,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 De scanknop opent de camera-scanner voor telefoons/tablets. */}
             <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
               <input className="input-field" data-kassa-search autoFocus value={kassaSearch}
-                placeholder={lang === "nl" ? "Zoek of scan barcode…" : lang === "es" ? "Busca o escanea…" : "Search or scan barcode…"}
+                placeholder={lang === "nl" ? "Typ een naam…" : lang === "es" ? "Escribe…" : "Type a name…"}
                 onChange={e => setKassaSearch(e.target.value)}
                 onKeyDown={e => {
                   if (e.key !== "Enter") return;
@@ -16378,7 +16395,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   }
                 }}
                 style={{ flex: 1, fontSize: 12 }} />
-              <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+              <ScanButton lang={lang} accent={accent} onClick={() => setScanTarget("kassa")} />
             </div>
             {(() => {
               // Zelfde vouw als op de Kassa-pagina: eerst 6, dan "Toon meer";
@@ -16458,10 +16475,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           c={c} accent={accent} lang={lang}
           hint={scanTarget === "kassa"
             ? (lang === "nl" ? "Elk gescand product komt er direct bij. Sluit als je klaar bent." : lang === "es" ? "Cada producto escaneado se añade al momento." : "Every scanned product is added instantly. Close when done.")
+            : scanTarget === "find"
+            ? (lang === "nl" ? "Je ziet het product daarna meteen in de lijst." : lang === "es" ? "Verás el producto enseguida en la lista." : "You'll see the product in the list right away.")
             : (lang === "nl" ? "Scan de streepjescode op het product om het veld te vullen." : lang === "es" ? "Escanea el código del producto para rellenar el campo." : "Scan the product's barcode to fill the field.")}
           onClose={() => setScanTarget(null)}
           onDetect={(code) => {
             if (scanTarget === "kassa") return handleKassaCode(code);
+            if (scanTarget === "find") return findProductByCode(code);
             if (scanTarget === "new") setNewProduct(f => ({ ...f, barcode: code }));
             if (scanTarget === "edit") setEditProductForm(f => ({ ...f, barcode: code }));
             setScanTarget(null);
@@ -17575,7 +17595,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <div className="vl-card" data-kassa-products style={{ padding: 16 }}>
                   <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                     <input className="input-field" data-kassa-search autoFocus={!isMobile} value={kassaSearch}
-                      placeholder={L("Zoek of scan barcode…", "Search or scan barcode…", "Busca o escanea…")}
+                      placeholder={isMobile ? L("Typ een naam…", "Type a name…", "Escribe…") : L("Typ een productnaam…", "Type a product name…", "Escribe un producto…")}
                       onChange={e => setKassaSearch(e.target.value)}
                       onKeyDown={e => {
                         if (e.key !== "Enter") return;
@@ -17600,7 +17620,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         }
                       }}
                       style={{ flex: 1, fontSize: 12 }} />
-                    <button type="button" className="btn-ghost" onClick={() => setScanTarget("kassa")} title={L("Scan barcode", "Scan barcode", "Escanear código")} aria-label={L("Scan barcode", "Scan barcode", "Escanear código")} style={{ padding: "0 14px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                    <ScanButton lang={lang} accent={accent} onClick={() => setScanTarget("kassa")} />
                   </div>
                   {activeProducts.length > 0 && !searching && (
                     <div data-kassa-filter role="group" style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
@@ -23655,7 +23675,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         "Ojo apagado: solo en el mostrador. Interruptor apagado: no se vende en ningún sitio, tampoco en Caja.")}
                     </SetMore>
                   </div>
-                  {/* Zoeken (naam, leverancier of barcode). Op de telefoon staat het
+                  {/* Zoeken (naam of leverancier; een getypte barcode werkt ook) en scannen. Op de telefoon staat het
                       oogje voor "alles alleen aan de balie" ernaast als knop met
                       tekst: daar is geen tabelkop. */}
                   {(salonData.products || []).length > 0 && (
@@ -23667,10 +23687,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
                         </div>
                         <input className="input-field" data-products-search
-                          placeholder={isMobile ? T3("Zoeken…", "Search…", "Buscar…") : T3("Zoek op naam, leverancier of barcode", "Search by name, supplier or barcode", "Busca por nombre, proveedor o código")}
+                          placeholder={isMobile ? T3("Typ een naam…", "Type a name…", "Escribe…") : T3("Typ een productnaam of leverancier…", "Type a product name or supplier…", "Escribe un producto o proveedor…")}
                           aria-label={T3("Zoek een product", "Search products", "Buscar productos")}
-                          value={productSearch} onChange={e => setProductSearch(e.target.value)} style={{ width: "100%", fontSize: 12, padding: "9px 12px 9px 32px" }} />
+                          value={productSearch} onChange={e => setProductSearch(e.target.value)} style={{ width: "100%", fontSize: 12, padding: productSearch ? "9px 38px 9px 32px" : "9px 12px 9px 32px" }} />
+                        {productSearch && (
+                          <button type="button" data-products-clear onClick={() => { setProductSearch(""); setProductsShown(PRODUCTS_FOLD); }} aria-label={T3("Zoekveld leegmaken", "Clear search", "Borrar búsqueda")}
+                            style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 38, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", padding: 0, color: c.textMuted, cursor: "pointer" }}>
+                            <NavIcon name="xmark" size={12} color="currentColor" />
+                          </button>
+                        )}
                       </div>
+                      <ScanButton lang={lang} accent={accent} onClick={() => setScanTarget("find")} />
                       {isMobile && (() => {
                         const anyOnline = productMatchesNow().some(p => p.visible_online !== false);
                         return (
@@ -23792,15 +23819,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   book-appointment blokkeert bewust nooit op voorraad. */}
                               <div style={{ fontSize: 11.5, color: c.textMuted, marginTop: 5, lineHeight: 1.45 }}>{T3("Alleen voor je overzicht; verkopen gaat altijd door.", "Just for your overview; sales always go through.", "Solo para tu control; la venta nunca se bloquea.")}</div>
                             </div>
-                            <div>
+                            <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                               <label style={veldLabel}>{lang === "nl" ? "Leverancier" : lang === "es" ? "Proveedor" : "Supplier"}</label>
                               <input className="input-field" value={editProductForm.supplier} onChange={ev => setEditProductForm(f => ({...f, supplier: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "optioneel — voor de bestellijst" : lang === "es" ? "opcional — para la lista de pedidos" : "optional — for the order list"} list="vellu-suppliers" />
                             </div>
-                            <div>
+                            <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                               <label style={veldLabel}>{lang === "nl" ? "Barcode (EAN)" : lang === "es" ? "Código de barras" : "Barcode (EAN)"}</label>
                               <div style={{ display: "flex", gap: 6 }}>
-                                <input className="input-field" inputMode="numeric" value={editProductForm.barcode} onChange={ev => setEditProductForm(f => ({...f, barcode: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "scan of typ" : lang === "es" ? "escanea o escribe" : "scan or type"} />
-                                <button type="button" className="btn-ghost" onClick={() => setScanTarget("edit")} title={lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"} style={{ padding: "0 12px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                                <input className="input-field" inputMode="numeric" value={editProductForm.barcode} onChange={ev => setEditProductForm(f => ({...f, barcode: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "typ de code" : lang === "es" ? "escribe el código" : "type the code"} />
+                                <ScanButton short lang={lang} accent={accent} onClick={() => setScanTarget("edit")} />
                               </div>
                             </div>
                           </div>
@@ -23990,15 +24017,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               book-appointment blokkeert bewust nooit op voorraad. */}
                           <div style={{ fontSize: 11.5, color: c.textMuted, marginTop: 5, lineHeight: 1.45 }}>{T3("Alleen voor je overzicht; verkopen gaat altijd door.", "Just for your overview; sales always go through.", "Solo para tu control; la venta nunca se bloquea.")}</div>
                         </div>
-                        <div>
+                        <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                           <label style={veldLabel}>{lang === "nl" ? "Leverancier" : lang === "es" ? "Proveedor" : "Supplier"}</label>
                           <input className="input-field" value={newProduct.supplier} onChange={e => setNewProduct(f => ({...f, supplier: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "optioneel — voor de bestellijst" : lang === "es" ? "opcional — para la lista de pedidos" : "optional — for the order list"} list="vellu-suppliers" />
                         </div>
-                        <div>
+                        <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                           <label style={veldLabel}>{lang === "nl" ? "Barcode (EAN)" : lang === "es" ? "Código de barras" : "Barcode (EAN)"}</label>
                           <div style={{ display: "flex", gap: 6 }}>
-                            <input className="input-field" inputMode="numeric" value={newProduct.barcode} onChange={e => setNewProduct(f => ({...f, barcode: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "scan of typ" : lang === "es" ? "escanea o escribe" : "scan or type"} />
-                            <button type="button" className="btn-ghost" onClick={() => setScanTarget("new")} title={lang === "nl" ? "Scan barcode" : lang === "es" ? "Escanear código" : "Scan barcode"} style={{ padding: "0 12px", flexShrink: 0, display: "inline-flex", alignItems: "center" }}><NavIcon name="barcode" size={15} color="currentColor" /></button>
+                            <input className="input-field" inputMode="numeric" value={newProduct.barcode} onChange={e => setNewProduct(f => ({...f, barcode: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "typ de code" : lang === "es" ? "escribe el código" : "type the code"} />
+                            <ScanButton short lang={lang} accent={accent} onClick={() => setScanTarget("new")} />
                           </div>
                         </div>
                       </div>
