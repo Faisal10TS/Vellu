@@ -4,11 +4,35 @@
 // wat de scanner las kwam nergens aan).
 import { useEffect, useRef } from "react";
 
+// Controlecijfer: het laatste cijfer van een winkelbarcode volgt uit de rest.
+const checkDigit = (s) => (10 - ([...s].reverse().reduce((n, d, i) => n + d * (i % 2 ? 1 : 3), 0) % 10)) % 10;
+const checkOk = (s) => /^(\d{8}|\d{12,14})$/.test(s) && checkDigit(s.slice(0, -1)) === +s.slice(-1);
+
+// Sommige scanners zetten iets om de code heen: "]E0" (soort barcode) of een
+// letter ("F"). Alleen weghalen als er een geldige winkelbarcode overblijft, en
+// letters erachter nooit: 874818012315 en 874818012315RX zijn bij Tammy Taylor
+// Bonaire twee producten.
+export const cleanCode = (s) => {
+  const t = String(s || "").trim(), b = t.replace(/\s/g, "");
+  const m = /^[^\da-z][a-z]\d(\d{8}|\d{12,14})$/i.exec(b) || /^\D{0,2}(\d{12,14})[^\da-z]{0,2}$/i.exec(b);
+  return m && checkOk(m[1]) ? m[1] : t;
+};
 // Code vergelijken: spaties weg, en bij een echte barcode ook de nullen vooraan
 // (een UPC van 12 cijfers komt uit sommige scanners als EAN met een 0 ervoor).
 export const normCode = (s) => {
   const t = String(s || "").replace(/\s/g, "").toUpperCase();
   return /^\d{8,}$/.test(t) ? t.replace(/^0+/, "") : t;
+};
+// Welke producten horen bij deze code? Eerst ALTIJD precies. Past er niets, dan
+// zonder de tekens eromheen, en daarna met het controlecijfer erbij (sommige
+// scanners sturen dat niet mee). Niet andersom: een code in de lijst waar een
+// cijfer aan ontbreekt kan van een ander product zijn. Dan liever "onbekend".
+export const codeHits = (list, code) => {
+  const raw = normCode(code), exact = raw ? (list || []).filter((p) => p.barcode && normCode(p.barcode) === raw) : [];
+  if (exact.length || !raw) return exact;
+  const k = normCode(cleanCode(code)), at = (v) => (list || []).filter((p) => p.barcode && normCode(cleanCode(p.barcode)) === v);
+  const hits = at(k);
+  return hits.length || !/^\d{7,13}$/.test(k) ? hits : at(k + checkDigit(k));
 };
 export const looksScannable = (s) => /^(\d{8}|\d{12,14})$/.test(String(s || "").replace(/\s/g, ""));
 
@@ -36,7 +60,6 @@ export const SCAN_GAP = 50; // ms tussen twee tekens; typen haalt dat niet
 // stukken aan elkaar, maar alleen als het samen een geldige barcode is
 // (controlecijfer klopt): gewoon typen wordt zo nooit voor een scan aangezien.
 const SLOW_GAP = 250;
-const checkOk = (s) => /^(\d{8}|\d{12,14})$/.test(s) && [...s].reverse().reduce((n, d, i) => n + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
 const isCode = (s) => /\d/.test(s) && (s.length >= 6 || /^\d{4,5}$/.test(s));
 const setField = (el, value) => {
   const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -55,11 +78,13 @@ export function useScannerKeys({ enabled, takes, onScan }) {
   useEffect(() => {
     if (!enabled) return;
     // buf = het stuk in scannertempo, lead = wat er vlak daarvoor al binnen was.
-    let buf = "", lead = "", at = 0, el = null, before = "", began = 0, first = "", firstAt = 0, timer = 0, doneAt = -1e9;
+    let buf = "", lead = "", at = 0, el = null, before = "", began = 0, first = "", firstAt = 0, timer = 0, restTill = 0; // restTill: tot dan hoort een Enter nog bij de scan
     const clear = () => { buf = ""; lead = ""; el = null; clearTimeout(timer); };
     const joined = () => !!lead && lead.length + buf.length >= 12 && checkOk(lead + buf);
     const finish = () => {
-      const whole = joined(), code = whole ? lead + buf : buf, field = el, was = whole ? first : before, from = whole ? firstAt : began;
+      // Niet aan te tonen dat het samen klopt? Alleen een losse geldige code mag
+      // dan zonder het stuk ervoor (dat was gewoon typen); anders hoort het erbij.
+      const whole = !!lead && (joined() || !checkOk(cleanCode(buf))), code = whole ? lead + buf : buf, field = el, was = whole ? first : before, from = whole ? firstAt : began;
       clear();
       if (cb.current.takes && !cb.current.takes(code, field)) return false;
       if (field?.isConnected && field.value !== was) setField(field, was);
@@ -77,7 +102,7 @@ export function useScannerKeys({ enabled, takes, onScan }) {
       clearTimeout(timer);
       // Scanner die geen Enter stuurt: na een korte stilte is de code compleet.
       // Klopt het controlecijfer (nog) niet, dan iets langer wachten op de rest.
-      if (/^\d{8,}$/.test(buf) || joined()) timer = setTimeout(() => { if (finish()) doneAt = performance.now(); }, checkOk(lead + buf) ? 180 : 320);
+      if (/\d{8,}/.test(buf) || joined()) timer = setTimeout(() => { if (finish()) restTill = performance.now() + 400; }, checkOk(cleanCode(lead + buf)) ? 180 : 320);
     };
     // Alt-stand: de scanner typt elk teken als Alt + een getal op het numerieke
     // blok (Alt+0053 = "5"). Het teken is er pas als Alt weer los is.
@@ -90,13 +115,17 @@ export function useScannerKeys({ enabled, takes, onScan }) {
     const onKey = (e) => {
       if (e.key === "Alt" && !e.repeat) { altNum = ""; return; }
       if (e.altKey && !e.ctrlKey && /^Numpad\d$/.test(e.code)) { altNum += e.code.slice(-1); return; }
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) { clear(); return; }
-      if (e.key === "Shift" || e.key === "CapsLock" || e.key === "NumLock") return;
-      if (e.key.length === 1) { add(e.key, e.timeStamp); return; }
-      if (e.key === "Enter" || e.key === "Tab") {
-        const late = e.timeStamp - doneAt < 400;
-        if (late || ((isCode(buf) ? e.timeStamp - at < 150 || joined() : joined()) && e.timeStamp - at <= SLOW_GAP && finish())) { e.preventDefault(); e.stopImmediatePropagation(); doneAt = -1e9; return; }
+      if (e.metaKey || e.altKey || e.repeat) { clear(); return; }
+      if (/^(Shift|CapsLock|NumLock|Control)$/.test(e.key)) return;
+      // Klaar: Enter of Tab, en bij sommige scanners Ctrl+M, Ctrl+J of Ctrl+C.
+      if (e.key === "Enter" || e.key === "Tab" || (e.ctrlKey && /^[a-z]$/i.test(e.key))) {
+        // Vlak na een scan is dit de rest van dezelfde afsluiting (bijv. Enter + Ctrl+J).
+        // Kort houden: wie meteen zelf op Enter drukt, wil het aantal opslaan.
+        const rest = !buf && e.timeStamp < restTill;
+        if (rest || ((isCode(buf) ? e.timeStamp - at < 150 || joined() : joined()) && e.timeStamp - at <= SLOW_GAP && finish())) { e.preventDefault(); e.stopImmediatePropagation(); restTill = e.timeStamp + 100; return; }
+        clear(); return;
       }
+      if (e.key.length === 1 && !e.ctrlKey) { add(e.key, e.timeStamp); return; }
       clear();
     };
     window.addEventListener("keydown", onKey, true);

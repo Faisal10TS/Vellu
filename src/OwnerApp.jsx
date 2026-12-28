@@ -65,7 +65,7 @@ import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, Se
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
 import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
-import { normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
+import { cleanCode, codeHits, normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
 
 // Barcode scannen (kassa + productformulier). Op een computer staat eerst de
 // vaste scanner klaar (scanInput.js), op telefoon en tablet meteen de camera.
@@ -13264,11 +13264,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // (scanInput.js). Match op de barcode van een actief product → +1 in het
   // mandje. Staat een code bij meer producten (elke kleur dezelfde barcode),
   // dan tonen we die en kies je zelf. Geeft terug wat er gebeurde.
-  const kassaHitsOf = (code) => (salonData.products || []).filter(x => x.active && x.barcode && normCode(x.barcode) === normCode(code));
+  const kassaHitsOf = (code) => codeHits((salonData.products || []).filter(x => x.active), code);
   const handleKassaCode = (code) => {
     const hits = kassaHitsOf(code), p = hits[0];
     if (!p) {
-      const msg = lang === "nl" ? `Onbekende barcode: ${code}` : lang === "es" ? `Código desconocido: ${code}` : `Unknown barcode: ${code}`;
+      const msg = lang === "nl" ? `Onbekende barcode: ${cleanCode(code)}` : lang === "es" ? `Código desconocido: ${cleanCode(code)}` : `Unknown barcode: ${cleanCode(code)}`;
       toast.show(msg, "error");
       return msg;
     }
@@ -13303,17 +13303,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Productenlijst in Instellingen: een scan zoekt dat product op. Een tweede
   // scan vervangt de eerste (de scanner typte de codes anders achter elkaar).
   const findProductByCode = (code) => {
-    const n = (salonData.products || []).filter(x => x.barcode && normCode(x.barcode) === normCode(code)).length;
+    const hits = codeHits(salonData.products, code), n = hits.length;
     if (!n) {
-      const msg = lang === "nl" ? `Onbekende barcode: ${code}` : lang === "es" ? `Código desconocido: ${code}` : `Unknown barcode: ${code}`;
+      const msg = lang === "nl" ? `Onbekende barcode: ${cleanCode(code)}` : lang === "es" ? `Código desconocido: ${cleanCode(code)}` : `Unknown barcode: ${cleanCode(code)}`;
       toast.show(msg, "error");
       return msg;
     }
-    setProductSearch(code); setProductsShown(Math.max(PRODUCTS_FOLD, n)); setScanTarget(null);
+    setProductSearch(normCode(hits[0].barcode) === normCode(code) ? code : hits[0].barcode.trim()); setProductsShown(Math.max(PRODUCTS_FOLD, n)); setScanTarget(null);
   };
   useScannerKeys({
     enabled: !scanTarget && !stockCountOpen && !editingProduct && !showNewProductForm && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
-    takes: (code, field) => !!field?.hasAttribute("data-products-search") || (!field && (salonData.products || []).some(x => x.barcode && normCode(x.barcode) === normCode(code))),
+    takes: (code, field) => !!field?.hasAttribute("data-products-search") || (!field && codeHits(salonData.products, code).length > 0),
     onScan: findProductByCode,
   });
 
@@ -16491,8 +16491,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           onDetect={(code) => {
             if (scanTarget === "kassa") return handleKassaCode(code);
             if (scanTarget === "find") return findProductByCode(code);
-            if (scanTarget === "new") setNewProduct(f => ({ ...f, barcode: code }));
-            if (scanTarget === "edit") setEditProductForm(f => ({ ...f, barcode: code }));
+            if (scanTarget === "new") setNewProduct(f => ({ ...f, barcode: cleanCode(code) }));
+            if (scanTarget === "edit") setEditProductForm(f => ({ ...f, barcode: cleanCode(code) }));
             setScanTarget(null);
           }}
         />

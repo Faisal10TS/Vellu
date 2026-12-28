@@ -18,7 +18,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
 import { NavIcon, selRing, fetchAllRows, dateLocale } from "./shared.jsx";
-import { normCode, looksScannable, onComputer, openScanCamera, useScannerKeys, SCAN_GAP } from "./scanInput.js";
+import { cleanCode, codeHits, normCode, looksScannable, onComputer, openScanCamera, useScannerKeys, SCAN_GAP } from "./scanInput.js";
 import ScannerReady, { BackToScanner } from "./ScannerReady.jsx";
 
 const COLS = "id, name_nl, name_en, name_es, barcode, supplier, photo_url, active, stock, stock_counted_at, position";
@@ -186,18 +186,17 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     setOpen({ id: p.id, via, code });
   };
   const onCode = (code, via) => {
-    const k = normCode(code);
-    const hits = rows.filter(p => p.barcode && normCode(p.barcode) === k);
+    const hits = codeHits(rows, code);
     setQ("");
     if (hits.length === 1) openProduct(hits[0], via);
     else if (hits.length > 1) setChoose(hits);
-    else { setUnknown(code); setLimit(PAGE); }
+    else { setUnknown(cleanCode(code)); setLimit(PAGE); }
   };
   const submitSearch = () => {
     const v = q.trim();
     if (!v) return;
     if (unknown) { if (list.length === 1) openProduct(list[0], scanning ? "scan" : "list", unknown); return; }
-    if (rows.some(p => p.barcode && normCode(p.barcode) === normCode(v)) || looksScannable(v)) { onCode(v, "scan"); return; }
+    if (codeHits(rows, v).length || looksScannable(cleanCode(v))) { onCode(v, "scan"); return; }
     if (list.length === 1) { setQ(""); openProduct(list[0], "list"); }
   };
 
@@ -260,7 +259,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
       const typed = burst.current.log.find(([t]) => t >= from)?.[1] ?? amount;
       setAmount(typed);
       // Scanner op een standaard leest een product dat blijft liggen vaker.
-      if (normCode(cur.barcode) === normCode(code) || (open.code && normCode(open.code) === normCode(code))) return;
+      if (codeHits([cur], code).length || (open.code && normCode(open.code) === normCode(code))) return;
       if (typed === "") { onCode(code, "scan"); return; }
       setNote(L("Dat was een ander product. Sla dit aantal eerst op en scan dan opnieuw.", "That was another product. Save this amount first, then scan again.", "Ese era otro producto. Guarda primero esta cantidad y escanea de nuevo."));
     },
