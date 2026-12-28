@@ -27,8 +27,10 @@ supabase.exe
 .vercel
 .env*.local
 
-# Claude Code local state
-.claude/
+# Claude Code: alleen het team (agents en /team) hoort in de repo, de rest is lokaal
+.claude/*
+!.claude/agents/
+!.claude/skills/
 
 # Local backups
 *.bak

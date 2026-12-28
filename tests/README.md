@@ -1,0 +1,31 @@
+# Vaste tests van Vellu
+
+De tests klikken door de echte, gebouwde app met een verzonnen salon. Elk verzoek naar buiten wordt onderschept: er gaat nooit iets naar de echte database, en er staan geen gegevens van echte salons in.
+
+```
+node tests/run.mjs            alles (ongeveer 3 minuten)
+node tests/run.mjs tellen     alleen wat "tellen" in de naam heeft
+node tests/run.mjs --lijst    welke onderdelen er zijn
+node tests/run.mjs --openhouden   app klaarzetten om zelf proefjes op te doen (`proefje()` in lib.mjs)
+```
+
+Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
+
+| Bestand | Wat het bewaakt |
+|---|---|
+| `schermen.mjs` | elk scherm en elk tabblad van Instellingen gaat open, laptop en telefoon |
+| `boeken.mjs` | een klant boekt een afspraak; de website en losse pagina's |
+| `scanner.mjs` | barcodescanner en camera, op alle plekken en in alle bekende standen |
+| `tellen.mjs` | voorraad tellen |
+| `reken.mjs` | barcodes vergelijken, belasting per land, automatisch betalen |
+| `lib.mjs` | de verzonnen salon en de hulpjes om erdoorheen te klikken |
+
+## Het slot
+
+Een push naar `main` zet de app live. `slot.mjs` draait vlak daarvoor en laat alleen een versie door waarvan **alle** tests geslaagd zijn. Dat onthoudt hij per inhoud, niet per commit: eerst testen en dan committen mag, maar één gewijzigde regel daarna betekent opnieuw testen. Andere branches gaan altijd door, en ook een push waarbij aan de app niets verandert.
+
+Wat het slot niet ziet: databasewijzigingen en server-functies (`supabase/`), die gaan niet via een push live.
+
+## Een controle erbij
+
+Elk bestand geeft `delen` terug: een naam en een functie die `t.goed("wat er moet kloppen", ja_of_nee, uitleg)` aanroept. Kijk bij een nieuwe controle altijd of hij ook echt faalt als je de app met opzet stukmaakt.

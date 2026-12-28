@@ -13312,9 +13312,18 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setProductSearch(normCode(hits[0].barcode) === normCode(code) ? code : hits[0].barcode.trim()); setProductsShown(Math.max(PRODUCTS_FOLD, n)); setScanTarget(null);
   };
   useScannerKeys({
-    enabled: !scanTarget && !stockCountOpen && !editingProduct && !showNewProductForm && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
-    takes: (code, field) => !!field?.hasAttribute("data-products-search") || (!field && codeHits(salonData.products, code).length > 0),
+    enabled: !scanTarget && !stockCountOpen && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
+    takes: (code, field) => !!field?.hasAttribute("data-products-search") || (!field && !editingProduct && !showNewProductForm && codeHits(salonData.products, code).length > 0),
     onScan: findProductByCode,
+  });
+  // Scannen in het barcodeveld van het productformulier: de nieuwe code komt in
+  // plaats van de oude. In een ander veld van het formulier doen we niets, en van
+  // wat iemand met de hand typt, of een scan die haperde, blijven we af: liever een
+  // code die er raar uitziet dan stil een halve ("RX874818012315", "VB-7310").
+  useScannerKeys({
+    enabled: !scanTarget && !stockCountOpen && (!!editingProduct || showNewProductForm) && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
+    takes: (code, field, unsure) => !unsure && !!field?.dataset.productBarcode,
+    onScan: (code, _from, field) => (field.dataset.productBarcode === "new" ? setNewProduct : setEditProductForm)(f => ({ ...f, barcode: cleanCode(code) })),
   });
 
   // ── Kadobon inwisselen ─────────────────────────────────────
@@ -23835,7 +23844,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                               <label style={veldLabel}>{lang === "nl" ? "Barcode (EAN)" : lang === "es" ? "Código de barras" : "Barcode (EAN)"}</label>
                               <div style={{ display: "flex", gap: 6 }}>
-                                <input className="input-field" inputMode="numeric" value={editProductForm.barcode} onChange={ev => setEditProductForm(f => ({...f, barcode: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "typ de code" : lang === "es" ? "escribe el código" : "type the code"} />
+                                <input className="input-field" data-product-barcode="edit" inputMode="numeric" value={editProductForm.barcode} onChange={ev => setEditProductForm(f => ({...f, barcode: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "typ de code" : lang === "es" ? "escribe el código" : "type the code"} />
                                 <ScanButton short lang={lang} accent={accent} onClick={() => setScanTarget("edit")} />
                               </div>
                             </div>
@@ -24033,7 +24042,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                           <label style={veldLabel}>{lang === "nl" ? "Barcode (EAN)" : lang === "es" ? "Código de barras" : "Barcode (EAN)"}</label>
                           <div style={{ display: "flex", gap: 6 }}>
-                            <input className="input-field" inputMode="numeric" value={newProduct.barcode} onChange={e => setNewProduct(f => ({...f, barcode: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "typ de code" : lang === "es" ? "escribe el código" : "type the code"} />
+                            <input className="input-field" data-product-barcode="new" inputMode="numeric" value={newProduct.barcode} onChange={e => setNewProduct(f => ({...f, barcode: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", flex: 1, minWidth: 0 }} placeholder={lang === "nl" ? "typ de code" : lang === "es" ? "escribe el código" : "type the code"} />
                             <ScanButton short lang={lang} accent={accent} onClick={() => setScanTarget("new")} />
                           </div>
                         </div>
