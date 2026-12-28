@@ -87,7 +87,7 @@ function BarcodeScannerModal({ onDetect, onClose, c, accent, lang, hint }) {
   // daarna binnenkomt hoort daar toch in te staan, ook van een trage scanner.
   const manualRef = useRef(null);
   useEffect(() => {
-    const h = (e) => { if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) manualRef.current?.focus(); };
+    const h = (e) => { if ((e.altKey ? /^Numpad\d$/.test(e.code) : e.key.length === 1 && e.key !== " ") && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) manualRef.current?.focus(); };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);

@@ -66,23 +66,33 @@ export function useScannerKeys({ enabled, takes, onScan }) {
       cb.current.onScan(code, from);
       return true;
     };
+    const add = (ch, t) => {
+      if (!buf || t - at > SCAN_GAP) {
+        const all = lead + buf;
+        if (buf && t - at <= SLOW_GAP && /^\d{1,13}$/.test(all)) lead = all;
+        else { clear(); el = fieldOf(document.activeElement); first = el ? el.value : ""; firstAt = t; }
+        buf = ""; before = el ? el.value : ""; began = t;
+      }
+      buf += ch; at = t;
+      clearTimeout(timer);
+      // Scanner die geen Enter stuurt: na een korte stilte is de code compleet.
+      // Klopt het controlecijfer (nog) niet, dan iets langer wachten op de rest.
+      if (/^\d{8,}$/.test(buf) || joined()) timer = setTimeout(() => { if (finish()) doneAt = performance.now(); }, checkOk(lead + buf) ? 180 : 320);
+    };
+    // Alt-stand: de scanner typt elk teken als Alt + een getal op het numerieke
+    // blok (Alt+0053 = "5"). Het teken is er pas als Alt weer los is.
+    let altNum = "";
+    const onUp = (e) => {
+      if (e.key !== "Alt") return;
+      const n = +altNum; altNum = "";
+      if (n > 32 && n < 127) add(String.fromCharCode(n), e.timeStamp); else clear();
+    };
     const onKey = (e) => {
+      if (e.key === "Alt" && !e.repeat) { altNum = ""; return; }
+      if (e.altKey && !e.ctrlKey && /^Numpad\d$/.test(e.code)) { altNum += e.code.slice(-1); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) { clear(); return; }
       if (e.key === "Shift" || e.key === "CapsLock" || e.key === "NumLock") return;
-      if (e.key.length === 1) {
-        if (!buf || e.timeStamp - at > SCAN_GAP) {
-          const all = lead + buf;
-          if (buf && e.timeStamp - at <= SLOW_GAP && /^\d{1,13}$/.test(all)) lead = all;
-          else { clear(); el = fieldOf(document.activeElement); first = el ? el.value : ""; firstAt = e.timeStamp; }
-          buf = ""; before = el ? el.value : ""; began = e.timeStamp;
-        }
-        buf += e.key; at = e.timeStamp;
-        clearTimeout(timer);
-        // Scanner die geen Enter stuurt: na een korte stilte is de code compleet.
-        // Klopt het controlecijfer (nog) niet, dan iets langer wachten op de rest.
-        if (/^\d{8,}$/.test(buf) || joined()) timer = setTimeout(() => { if (finish()) doneAt = performance.now(); }, checkOk(lead + buf) ? 180 : 320);
-        return;
-      }
+      if (e.key.length === 1) { add(e.key, e.timeStamp); return; }
       if (e.key === "Enter" || e.key === "Tab") {
         const late = e.timeStamp - doneAt < 400;
         if (late || ((isCode(buf) ? e.timeStamp - at < 150 || joined() : joined()) && e.timeStamp - at <= SLOW_GAP && finish())) { e.preventDefault(); e.stopImmediatePropagation(); doneAt = -1e9; return; }
@@ -90,7 +100,8 @@ export function useScannerKeys({ enabled, takes, onScan }) {
       clear();
     };
     window.addEventListener("keydown", onKey, true);
-    return () => { clear(); window.removeEventListener("keydown", onKey, true); };
+    window.addEventListener("keyup", onUp, true);
+    return () => { clear(); window.removeEventListener("keydown", onKey, true); window.removeEventListener("keyup", onUp, true); };
   }, [enabled]);
 }
 

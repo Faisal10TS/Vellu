@@ -256,7 +256,8 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     onScan: (code, from) => {
       if (!since || finish || busy) return;
       if (!cur) { onCode(code, "scan"); return; }
-      const typed = burst.current.log.find(([t]) => t >= from)?.[1] ?? burst.current.before;
+      // Kwam er sinds het eerste teken geen toets bij het aantal, dan klopt het nog.
+      const typed = burst.current.log.find(([t]) => t >= from)?.[1] ?? amount;
       setAmount(typed);
       // Scanner op een standaard leest een product dat blijft liggen vaker.
       if (normCode(cur.barcode) === normCode(code) || (open.code && normCode(open.code) === normCode(code))) return;
