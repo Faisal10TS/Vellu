@@ -71,7 +71,8 @@ function antwoord(S, q, u) {
   if (u.pathname.startsWith("/auth/v1/user")) return [200, S.gebruiker];
   if (u.pathname.startsWith("/auth/v1/token")) return [200, S.sessie]; // inloggen lukt altijd
   if (u.pathname.startsWith("/rest/v1/rpc/")) {
-    const a = q.postData() ? JSON.parse(q.postData()) : {};
+    const a = q.postData() ? JSON.parse(q.postData()) : {}; (S.vragen ||= []).push({ naam: tabel, wat: a });
+    if (typeof S.rpc?.[tabel] === "function") return [200, S.rpc[tabel](a)]; // de test rekent het antwoord zelf uit
     if (tabel === "start_stock_count") { profiel.stock_count_started_at ||= new Date().toISOString(); return [200, profiel.stock_count_started_at]; }
     if (tabel === "count_product_stock") {
       const x = P.find((r) => r.id === a.p_product_id), geteld = x.stock_counted_at && x.stock_counted_at >= profiel.stock_count_started_at;

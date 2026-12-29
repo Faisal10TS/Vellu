@@ -7,7 +7,7 @@ const PAGINAS = [
   ["overview", null, ["[data-needs-attention]", "[data-recent-signups]", "[data-salon-revenue]"]], ["salons", null, ["[data-salon-row]", "[data-salon-search]"]],
   ["billing", "subs", ["[data-sub-status]", "[data-ending-trials]", "[data-sub-row]"]], ["billing", "invoices", ["[data-rev-table]", "[data-rev-row]", "[data-rev-invoices]", "[data-rev-xlsx]"]],
   ["billing", "payments", ["[data-pay-row]", "[data-pay-link-row]"]], ["billing", "cancel", ["[data-cancellations-table]"]],
-  ["onboarding", null, ["[data-onboarding-row]", "[data-price-import-admin]"]], ["ratings", null, ["[data-admin-rating]", "[data-admin-site-toggle]", "[data-admin-invite]"]], ["system", null, ["[data-newsletter-row]", "[data-cron-row]"]],
+  ["onboarding", null, ["[data-trial-row]", "[data-trial-month]", "[data-onboarding-row]", "[data-found-row]", "[data-price-import-admin]"]], ["ratings", null, ["[data-admin-rating]", "[data-admin-site-toggle]", "[data-admin-invite]"]], ["system", null, ["[data-newsletter-row]", "[data-cron-row]"]],
 ];
 const begin = async (t, apparaat, gegevens = beheerGegevens({ storing: true }), wacht_op = "[data-attention]") => {
   const h = await open(t, { scherm: "beheer", apparaat, taal: "en", adres: "/admin", vooraf: (S) => { S.beheerder = true; S.rpc = gegevens; } });
@@ -46,8 +46,8 @@ export const delen = {
     }
     await naar(h, "salons");
     // Aantallen uit de lijst in beheer-gegevens.mjs, met de hand geteld.
-    for (const [f, hoort] of [["paying", 5], ["trial", 4], ["risk", 3], ["new", 4], ["other", 2]]) { await h.klik(`[data-salon-filter="${f}"]`); await wacht(120); const n = await aantal(h, "[data-salon-row]"), k = +/(\d+)\s*$/.exec(await h.p.$eval(`[data-salon-filter="${f}"]`, (e) => e.innerText))?.[1]; t.goed(`filter ${f}: ${hoort} salons`, n === hoort && k === hoort, `${n} regels, knop ${k}`); }
-    await naar(h, "billing", "subs"); await h.klik('[data-status-part="payment failed"]'); await wacht(200); t.goed("statusbalk opent de lijst van salons", (await aantal(h, "[data-salon-row]")) === 3 && (await h.p.$eval('[data-salon-filter="risk"]', (e) => e.getAttribute("aria-pressed") || e.getAttribute("aria-checked"))) === "true");
+    for (const [f, hoort] of [["paying", 5], ["trial", 4], ["risk", 4], ["new", 4], ["other", 2]]) { await h.klik(`[data-salon-filter="${f}"]`); await wacht(120); const n = await aantal(h, "[data-salon-row]"), k = +/(\d+)\s*$/.exec(await h.p.$eval(`[data-salon-filter="${f}"]`, (e) => e.innerText))?.[1]; t.goed(`filter ${f}: ${hoort} salons`, n === hoort && k === hoort, `${n} regels, knop ${k}`); }
+    await naar(h, "billing", "subs"); await h.klik('[data-status-part="payment failed"]'); await wacht(200); t.goed("statusbalk opent de lijst van salons", (await aantal(h, "[data-salon-row]")) === 4 && (await h.p.$eval('[data-salon-filter="risk"]', (e) => e.getAttribute("aria-pressed") || e.getAttribute("aria-checked"))) === "true");
     await naar(h, "system"); t.goed("stilgevallen taak is rood en staat bovenaan", (await h.p.$eval("[data-cron-row]", (e) => `${e.dataset.cronRow} ${e.dataset.cronLevel}`)) === "db-backup down" && !!(await h.p.$("[data-cron-stale]"))); await h.dicht();
   } },
   "beheer: salon uitzetten en verwijderen": { doe: async (t) => {
@@ -74,6 +74,34 @@ export const delen = {
     const h = await begin(t, "laptop"); h.S.antwoord = { "admin-salon": { error: "mollie_failed", detail: ["sub_1"] } }; await naar(h, "salons");
     const naam = await h.p.$eval("[data-salon-row] [data-salon-open]", (e) => e.innerText); await h.klik("[data-salon-row] [data-salon-open]"); await h.p.waitForSelector("[data-salon-deactivate]"); await h.klik("[data-salon-deactivate]"); await wacht(200); await h.klik("[data-salon-action-go]");
     t.goed("melding met naam", await totdat(async () => { const s = await tekst(h, "[data-salon-detail] [data-salon-action-msg]"); return s.startsWith(naam) && /Mollie could not be stopped/.test(s); }), await tekst(h, "[data-salon-action-msg]")); await h.dicht();
+  } },
+  "beheer: stiller dan normaal": { doe: async (t) => {
+    const h = await begin(t, "laptop"); const s = await tekst(h, '[data-attention="quiet"]');
+    t.goed("alleen de salon die stiller is, met de notitie erbij", /Brows by Mila ?3 new bookings in 14 days, usually 11, note \d+ \w+$/.test(s) && (await aantal(h, '[data-attention="quiet"] [data-salon-open]')) === 1, s);
+    await h.klik('[data-attention="quiet"] button'); await wacht(200); t.goed("staat ook in de lijst onder At risk", (await aantal(h, "[data-salon-quiet]")) === 1 && /3 new bookings/.test(await tekst(h, "[data-salon-quiet]")));
+    // Een salon die opzegde, in de proef zit of pas begint, hoort hier niet.
+    const zet = async (m) => { h.S.rpc.admin_salon_activity = h.S.rpc.admin_salon_activity.map((a, i) => (m[i] ? { ...a, new_14d: m[i][0], usual_14d: m[i][1] } : a)); await h.zie("[data-admin-refresh]"); await wacht(500); await naar(h, "overview"); return tekst(h, '[data-attention="quiet"]'); };
+    t.goed("opgezegd, proef, gratis en gestopt niet", !/Zeezicht|Pure Skin|Demo|Oude Studio|Lash Lounge/.test(await zet({ 5: [0, 20], 8: [0, 20], 12: [0, 20], 13: [0, 20], 7: [0, 20] })));
+    const grens = await zet({ 4: [6, 11], 0: [5, 10], 1: [4, 10], 2: [1, 3], 3: [0, null] }); t.goed("precies de helft niet, minder wel, klein aantal niet, niets nieuws altijd", /Coral Nails ?4 new/.test(grens) && /Island Glow ?no new bookings in 14 days(?!, usually)/.test(grens) && !/Mila|Magnolia|Lavendel/.test(grens), grens); await h.dicht();
+  } },
+  "beheer: proefperiodes en hoe ze Vellu vonden": { doe: async (t) => {
+    const h = await begin(t, "laptop"); await naar(h, "onboarding");
+    // Betaald: 5 betalend + opgezegd + mislukt + gestopt = 8; niet betaald: Lash Lounge. Gratis telt niet.
+    const kop = await tekst(h, "[data-trials]"); t.goed("aantallen", /4 running now\. 8 of 9 finished trials became paying\./.test(kop), kop.slice(0, 200)); t.goed("wie niet betaalde staat erbij", /Did not pay: Lash Lounge/.test(kop) && /1 did not pay\./.test(kop), kop);
+    const rijen = await h.p.$$eval("[data-trial-row]", (e) => e.map((x) => `${x.dataset.trialRow}|${x.innerText.replace(/\s+/g, " ")}`)); t.goed("snelst aflopend bovenaan, met stand", /^No services yet\|Bella Vista Spa.*2 days left/.test(rijen[0]) && /^On track\|Pure Skin/.test(rijen[1]) && /^Only 1 booking\|Nagelstudio Noor/.test(rijen[2]) && rijen.length === 4, rijen.join(" / "));
+    const som = await h.p.$$eval("[data-trial-month]", (e) => e.reduce((a, x) => { const m = /(\d+) of (\d+) paid/.exec(x.innerText); return m ? [a[0] + +m[1], a[1] + +m[2]] : a; }, [0, 0])); t.goed("maanden tellen op tot het totaal", som.join() === "8,9", som.join());
+    const bron = await h.p.$$eval("[data-found-row]", (e) => e.map((x) => `${x.dataset.foundRow}:${/\d+/.exec(x.innerText)[0]}`).join()); t.goed("bronnen, doorverwezen salon telt vanzelf", bron === "instagram:2,salon:1,outreach:1,none:10", bron); await h.dicht();
+  } },
+  "beheer: notities": { doe: async (t) => {
+    const h = await begin(t, "iphone"), vragen = (n) => (h.S.vragen || []).filter((v) => v.naam === n).map((v) => v.wat); await naar(h, "salons");
+    const [een, twee] = await h.p.$$eval("[data-salon-row]", (e) => e.slice(0, 2).map((x) => x.querySelector("[data-salon-open]")?.dataset.salonOpen || x.dataset.salonOpen)); const pak = async (w) => { await h.p.evaluate((x) => document.querySelector(`[data-salon-row] [data-salon-open="${x}"], [data-salon-row][data-salon-open="${x}"]`).click(), w); await h.p.waitForSelector("[data-salon-notes]"); await wacht(150); }, dicht = async () => { await h.p.keyboard.press("Escape"); await wacht(200); };
+    await pak(een); t.goed("leeg kun je niet bewaren", await h.p.$eval("[data-note-add]", (e) => e.disabled)); await h.p.type("[data-note-text]", "Wil een stempelkaart");
+    // Half getypt en even weg: niet kwijt, en niet bij een andere salon.
+    await dicht(); await pak(twee); t.goed("andere salon begint leeg", (await h.p.$eval("[data-note-text]", (e) => e.value)) === ""); await dicht(); await pak(een); t.goed("half getypt blijft staan", (await h.p.$eval("[data-note-text]", (e) => e.value)) === "Wil een stempelkaart");
+    h.S.rpc.admin_salon_note_add_echt = h.S.rpc.admin_salon_note_add; h.S.rpc.admin_salon_note_add = "FOUT"; await h.zie("[data-note-add]"); t.goed("mislukt: melding en tekst blijft", await totdat(async () => /Not saved/.test(await tekst(h, "[data-note-error]")) && (await h.p.$eval("[data-note-text]", (e) => e.value)) === "Wil een stempelkaart"));
+    h.S.rpc.admin_salon_note_add = h.S.rpc.admin_salon_note_add_echt; await h.zie("[data-note-add]"); t.goed("bewaard bij de juiste salon, veld leeg", await totdat(async () => /Wil een stempelkaart/.test(await tekst(h, "[data-salon-note]")) && (await h.p.$eval("[data-note-text]", (e) => e.value)) === "") && vragen("admin_salon_note_add").at(-1).p_owner === een && !(await h.p.$("[data-note-error]")));
+    const bron = () => h.p.$$eval('[data-found-via][aria-checked="true"]', (e) => e.map((x) => x.dataset.foundVia).join()); await h.zie('[data-found-via="google"]'); t.goed("bron gekozen", await totdat(async () => (await bron()) === "google")); await h.zie('[data-found-via="tiktok"]'); t.goed("andere bron vervangt de eerste", await totdat(async () => (await bron()) === "tiktok")); await h.zie('[data-found-via="tiktok"]'); t.goed("nog een keer tikken wist hem", await totdat(async () => (await bron()) === ""));
+    await h.zie("[data-note-delete]"); await wacht(150); t.goed("wissen vraagt eerst", !vragen("admin_salon_note_delete").length && !!(await h.p.$("[data-note-delete-yes]"))); await h.zie("[data-note-delete-yes]"); t.goed("daarna weg", await totdat(async () => !(await h.p.$("[data-salon-note]")))); const breed = await tebreed(h); t.goed("past op de telefoon", !breed, breed); await h.dicht();
   } },
   "beheer: bedragen kloppen": { doe: async (t) => {
     const G = beheerGegevens(), h = await begin(t, "laptop", G); const euro = (n) => "€" + n.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), som = (l, k) => l.reduce((s, i) => s + i[k], 0);

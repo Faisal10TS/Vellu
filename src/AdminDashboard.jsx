@@ -13,7 +13,7 @@ import { useTheme, ACCENT, AT, Layout, NavIcon, useDashboardScrollbars, currency
   setFormatRegion,
 } from "./shared.jsx";
 import { useAppFonts } from "./appFonts.js";
-import { SetProvider, SetSection, SetRow, SetMore, SetSwitch, SetChips, SetNote, SetButton } from "./settingsUI.jsx";
+import { SetProvider, SetSection, SetRow, SetMore, SetSwitch, SetChips, SetNote, SetButton, useSetUI } from "./settingsUI.jsx";
 import { AdminShell, StatusPill, StatusBar, Tile, Tiles, RevenueLines, ArrowRight, ChevronRight, DISP, MONO } from "./adminUI.jsx";
 import { Star } from "./RateVellu.jsx";
 
@@ -283,6 +283,19 @@ const STATUS_ORDER = [
   ["paying", "Paying", c => c.success], ["trial", "Trial", (c, accent) => accent], ["payment failed", "Payment failed", c => c.danger], ["leaving", "Leaving", c => `${c.danger}99`],
   ["trial ended", "Trial ended", c => c.warning], ["free", "Free", c => c.textMuted], ["active", "Active", c => c.textSub], ["cancelled", "Cancelled", c => c.inputBorder], ["expired", "Expired", c => c.inputBorder], ["no trial", "No trial", c => c.inputBorder], ["deactivated", "Deactivated", c => c.inputBorder],
 ];
+// Blok in het salonpaneel. Buiten AdminDashboard: daarbinnen is het bij elke
+// keer tekenen een nieuw onderdeel en verliest een tekstvak na elke letter de focus.
+function PanelSection({ title, n, children }) {
+  const { c } = useSetUI();
+  return (
+    <section style={{ marginTop: 12, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "14px 16px" }}>
+      <h3 style={{ margin: "0 0 9px", fontFamily: DISP, fontSize: 21, fontWeight: 400, lineHeight: 1.1 }}>{title}{n ? <span style={{ color: c.textMuted }}> {n}</span> : ""}</h3>
+      {children}
+    </section>
+  );
+}
+// Hoe een salon Vellu vond (admin_salon_found_via kent dezelfde sleutels).
+const FOUND_VIA = [["instagram", "Instagram"], ["facebook", "Facebook"], ["tiktok", "TikTok"], ["google", "Google"], ["salon", "Another salon"], ["outreach", "We contacted them"], ["other", "Other"]];
 const REV_VIEWS = [["month", "Monthly"], ["quarter", "Quarterly"], ["year", "Yearly"]].map(([value, label]) => ({ value, label, attrs: { "data-rev-view": value } }));
 // Automatische taken in gewone woorden: [naam, wat hij doet]. Een nieuwe taak
 // zonder regel hier staat er met zijn technische naam.
@@ -347,6 +360,15 @@ export default function AdminDashboard({ onLogout }) {
   const [salonActionBusy, setSalonActionBusy] = useState(false);
   const [salonActionMsg, setSalonActionMsg] = useState(null); // { id, bad, text }: hoort bij één salon
   const [salonReason, setSalonReason] = useState("");
+  // Notities per salon + hoe ze Vellu vonden, en nieuwe boekingen t.o.v. normaal
+  // (29-12-2026). Een half getypte notitie blijft per salon bewaard.
+  const [notes, setNotes] = useState([]);
+  const [activity, setActivity] = useState([]);
+  const [noteDraft, setNoteDraft] = useState({});
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteErr, setNoteErr] = useState(null); // { id, text }
+  const [noteDel, setNoteDel] = useState(null); // notitie die om bevestiging vraagt
+  const notesAt = useRef(0); // laatste wijziging: een oudere lading mag die niet terugdraaien
   const [salonConfirm, setSalonConfirm] = useState("");
   const [recent, setRecent] = useState([]);
   const [cron, setCron] = useState([]);
@@ -469,10 +491,12 @@ export default function AdminDashboard({ onLogout }) {
         ["admin_salon_logins"],
         ["admin_pay_links"],
         ["admin_newsletters"],
+        ["admin_salon_notes_list"],
+        ["admin_salon_activity"],
       ];
       const results = await Promise.all(calls.map(([fn, args]) => supabase.rpc(fn, args).then(r => r, e => ({ data: null, error: { message: String(e?.message || e) } }))));
       if (seq !== loadSeq.current) return;
-      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl] = results;
+      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl, nt, ac] = results;
       // Een kapotte RPC gaf vroeger alleen een lege tab (augustus 2026: drie
       // tabs wekenlang leeg zonder melding). Nu staat bovenaan wat niet laadde.
       setLoadErrors(results.map((r, i) => r.error ? { fn: calls[i][0], message: r.error.message || String(r.error.code || "error") } : null).filter(Boolean));
@@ -497,6 +521,8 @@ export default function AdminDashboard({ onLogout }) {
       put(lg, setLogins);
       put(pl, setPayLinks);
       put(nl, setNewsletters);
+      if (notesAt.current < sentAt) put(nt, setNotes);
+      put(ac, setActivity);
       setLoaded(true);
       setLoadedAt(Date.now());
       setNow(Date.now());
@@ -630,6 +656,22 @@ export default function AdminDashboard({ onLogout }) {
   };
 
   // Alleen de login-gegevens opnieuw (na een herstellink: recovery_sent_at).
+  const noteCall = async (id, fn, args) => {
+    setNoteBusy(true); setNoteErr(null);
+    try {
+      const { data, error } = await supabase.rpc(fn, args).then(r => r, e => ({ error: e }));
+      if (error || !data) { setNoteErr({ id, text: `${fn === "admin_salon_note_delete" ? "Not deleted" : "Not saved"}: ${error?.message || "no answer"}. Try again.` }); return false; }
+      notesAt.current = Date.now();
+      const { data: list, error: listErr } = await supabase.rpc("admin_salon_notes_list").then(r => r, e => ({ error: e }));
+      if (!listErr) setNotes(list || []);
+      notesAt.current = Date.now();
+      return true;
+    } finally { setNoteBusy(false); }
+  };
+  const addNote = async (id) => {
+    const body = String(noteDraft[id] || "").trim();
+    if (body && await noteCall(id, "admin_salon_note_add", { p_owner: id, p_body: body })) setNoteDraft(d => ({ ...d, [id]: "" }));
+  };
   const reloadLogins = async () => {
     const { data, error } = await supabase.rpc("admin_salon_logins");
     if (!error) setLogins(data || []);
@@ -787,6 +829,20 @@ export default function AdminDashboard({ onLogout }) {
   // Bron = admin_subscriptions_list (betalend vs. comped), anders de kale
   // subscription_status uit de salonlijst.
   const subById = new Map(subs.map(s => [s.id, s]));
+  const notesOf = (id) => notes.filter(n => n.owner_id === id && n.kind === "note");
+  const foundViaOf = (s) => notes.find(n => n.owner_id === s.id && n.kind === "found_via")?.body || (s.referred_by ? "salon" : null);
+  const obById = new Map(onboarding.map(o => [o.id, o]));
+  const activityById = new Map(activity.map(a => [a.owner_id, a]));
+  // Betalende salon die stiller wordt: niets nieuws in 14 dagen, of minder dan
+  // de helft van normaal (pas vanaf 4 per 14 dagen, daaronder zegt het niets).
+  // Op de cijfers van aug-dec 2026: Honeysets viel zo een week vóór de opzegging op.
+  const quietOf = (s) => {
+    const a = activityById.get(s.id), sub = subById.get(s.id);
+    if (!a || s.deactivated_at || sub?.classification !== "paying" || sub.churning || Date.now() - new Date(s.created_at).getTime() < 28 * 864e5) return null;
+    const usual = Math.round(Number(a.usual_14d) || 0);
+    return a.new_14d === 0 || (Number(a.usual_14d) >= 4 && a.new_14d < Number(a.usual_14d) / 2) ? { now: a.new_14d, usual } : null;
+  };
+  const quietText = (q) => `${q.now || "no"} new booking${q.now === 1 ? "" : "s"} in 14 days${q.usual ? `, usually ${q.usual}` : ""}`;
   // Salonnaam die het detailpaneel opent (Salons, Signups, Onboarding, Revenue, aandacht).
   const salonBtn = (id, label, style = {}) => (
     <button type="button" data-salon-open={id} onClick={() => setDetailId(id)}
@@ -803,6 +859,7 @@ export default function AdminDashboard({ onLogout }) {
       {(rel === "different" || rel === "gmail_variant") && line("data-salon-login-differs", c.warning, `Logs in with ${lg.login_email}`)}
       {s.deactivated_at && line("data-salon-deactivated", c.danger, `Deactivated ${fmtDate(s.deactivated_at)}${s.deactivated_reason ? ` · ${s.deactivated_reason}` : ""}`)}
       {s.last_seen && s.created_at && new Date(s.last_seen).getTime() - new Date(s.created_at).getTime() < 3_600_000 && now - new Date(s.created_at).getTime() > 864e5 && line("data-salon-only-signup", c.warning, "Not seen since signing up")}
+      {quietOf(s) && line("data-salon-quiet", c.warning, quietText(quietOf(s)))}
       {via && line("data-salon-via", accent, `Via ${via}`)}
     </>;
   };
@@ -896,6 +953,11 @@ export default function AdminDashboard({ onLogout }) {
       items: unfinished.map(e => it(salonById.get(e.owner_id) || { id: e.owner_id, business_name: e.business_name, slug: e.slug }, `${paymentLabel(e).label.toLowerCase()}, ${dayOf(e.created_at)}`)) },
     { key: "leaving", tone: "warning", tab: "billing", to: { money: "cancel" }, tabLabel: "Cancellations", title: "Cancelled, access still running",
       items: subsLive.filter(s => s.churning).map(s => it(s, s.plan_expires_at ? `ends ${dayOf(s.plan_expires_at)}` : null)) },
+    { key: "quiet", tone: "warning", tab: "salons", to: { filter: "risk" }, tabLabel: "Salons", title: "Fewer new bookings than usual",
+      items: salons.map(s => [s, quietOf(s)]).filter(([, q]) => q).sort((a, b) => (a[1].now / (a[1].usual || 1)) - (b[1].now / (b[1].usual || 1))).map(([s, q]) => {
+        const n = notesOf(s.id)[0]; // net nog gesproken? dan staat dat erbij
+        return it(s, `${quietText(q)}${n && now - new Date(n.created_at).getTime() < 30 * 864e5 ? `, note ${dayOf(n.created_at)}` : ""}`);
+      }) },
     { key: "trial_ended", tone: "warning", tab: "salons", to: { filter: "risk" }, tabLabel: "Salons", title: "Trial ended without a plan",
       items: trialEnded.filter(s => !unfinishedIds.has(s.id)).map(s => { const t = subById.get(s.id)?.trial_ends_at; return it(s, t ? dayOf(t) : null); }) },
     { key: "stuck", tone: "warning", tab: "onboarding", tabLabel: "Onboarding", title: "Stuck in onboarding",
@@ -904,7 +966,7 @@ export default function AdminDashboard({ onLogout }) {
         return it(o, `${o.why === "no_services" ? "no services" : o.appts ? "1 booking" : "no bookings"}${n ? `, emailed ${dayOf(n.sent_at)}` : ""}`);
       }) },
     { key: "trial_ending", tone: "info", tab: "billing", to: { money: "subs" }, tabLabel: "Revenue", title: "Trial ends within 7 days",
-      items: subsLive.filter(s => s.classification === "trialing" && within(s.trial_ends_at, 7)).map(s => it(s, dayOf(s.trial_ends_at))) },
+      items: subsLive.filter(s => s.classification === "trialing" && within(s.trial_ends_at, 7)).map(s => { const n = obById.get(s.id)?.appts; return it(s, `${dayOf(s.trial_ends_at)}${n == null ? "" : `, ${n || "no"} booking${n === 1 ? "" : "s"}`}`); }) },
     { key: "renewing", tone: "quiet", tab: "billing", to: { money: "subs" }, tabLabel: "Revenue", title: "Renews within 7 days",
       items: subsLive.filter(s => s.classification === "paying" && !s.churning && within(s.plan_expires_at, 7))
         .sort((a, b) => new Date(a.plan_expires_at) - new Date(b.plan_expires_at))
@@ -1002,7 +1064,7 @@ export default function AdminDashboard({ onLogout }) {
   // alleen "All" en "New", in plaats van iedereen onder "Free or stopped".
   const groupsKnown = subs.length > 0;
   const newInfo = new Map(recent.map(s => [s.id, s]));
-  const inGroup = (s, g) => g === "all" || (!groupsKnown && g !== "new") || (g === "new" ? newInfo.has(s.id) : groupOf(s.id) === g);
+  const inGroup = (s, g) => g === "all" || (!groupsKnown && g !== "new") || (g === "new" ? newInfo.has(s.id) : groupOf(s.id) === g || (g === "risk" && !!quietOf(s)));
   const shownSalons = sortedSalons.filter(s => inGroup(s, salonFilter));
   const countIn = (g) => visibleSalons.filter(s => inGroup(s, g)).length;
   const subLineOf = (s) => {
@@ -1016,8 +1078,79 @@ export default function AdminDashboard({ onLogout }) {
   };
   const planOf = (s, interval) => [s.plan, interval].filter(Boolean).map(x => x.charAt(0).toUpperCase() + x.slice(1)).join(" · ") || "—";
 
+  // Proefperiodes (29-12-2026): wie loopt er nu, en wie ging daarna betalen.
+  // Betaald = minstens één betaalde factuur, ook als ze later opzegden.
+  const trialSection = () => {
+    const running = subsLive.filter(s => s.classification === "trialing").sort((a, b) => ts(a.trial_ends_at) - ts(b.trial_ends_at));
+    const known = loaded && !failedLoad("admin_subscription_invoices") && !failedLoad("admin_subscriptions_list") && !failedLoad("admin_salons_list");
+    const over = salons.filter(s => { const sub = subById.get(s.id); return paidOwners.has(s.id) || (sub?.trial_ends_at && sub.classification !== "trialing" && sub.classification !== "comped" && new Date(sub.trial_ends_at).getTime() < now); });
+    const lost = over.filter(s => !paidOwners.has(s.id)), few = lost.filter(s => (s.appt_count || 0) <= 1).length;
+    const months = new Map();
+    const inMonth = (iso) => { const k = String(iso).slice(0, 7); if (!months.has(k)) months.set(k, { key: k, paid: [], lost: [], running: 0 }); return months.get(k); };
+    over.forEach(s => inMonth(s.created_at)[paidOwners.has(s.id) ? "paid" : "lost"].push(s));
+    running.forEach(s => { const x = salonById.get(s.id); if (x) inMonth(x.created_at).running++; });
+    const list = [...months.values()].sort((a, b) => b.key.localeCompare(a.key)).slice(0, 12), max = Math.max(1, ...list.map(m => m.paid.length + m.lost.length + m.running));
+    return (
+      <SetSection data-trials icon="clock" title="Trials" sub={known ? `${running.length} running now. ${over.length - lost.length} of ${over.length} finished trials became paying.` : undefined}>
+        {!known ? empty(loaded ? "Could not load." : "Loading…") : <>
+          {running.map(s => {
+            const o = obById.get(s.id), left = Math.ceil((ts(s.trial_ends_at) - now) / 864e5);
+            const st = !o ? null : !o.visible_services ? ["No services yet", c.warning] : !o.appts ? ["No bookings yet", c.warning] : o.appts === 1 ? ["Only 1 booking", c.warning] : ["On track", c.success];
+            return (
+              <div key={s.id} data-trial-row={st?.[0] || ""} style={lineStyle}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "4px 9px", flexWrap: "wrap" }}>{salonBtn(s.id, nameOf(s), { fontWeight: 600 })}{st && <StatusPill badge={{ label: st[0], color: st[1] }} />}</div>
+                  {o && <div style={{ ...small, marginTop: 2 }}>{o.visible_services} service{o.visible_services === 1 ? "" : "s"} · {o.appts} booking{o.appts === 1 ? "" : "s"} · seen {relTime(o.last_seen)}</div>}
+                </div>
+                <div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontWeight: 600, color: left <= 3 ? c.warning : c.text }}>{!s.trial_ends_at ? "no end date" : left <= 0 ? "ends today" : `${left} day${left === 1 ? "" : "s"} left`}</div>{s.trial_ends_at && <div style={small}>until {dayOf(s.trial_ends_at)}</div>}</div>
+              </div>
+            );
+          })}
+          {list.length > 0 && (
+            <div data-trial-months style={{ borderTop: `1px solid ${c.border}`, padding: `14px ${px}px 16px` }}>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>What happened after the trial</div>
+              <div style={{ ...small, margin: "2px 0 6px" }}>{!lost.length ? "Every finished trial became paying." : few ? `${few === lost.length ? (few === 1 ? "The 1" : `All ${few}`) : `${few} of the ${lost.length}`} that did not pay had at most 1 booking.` : `${lost.length} did not pay.`}</div>
+              {list.map(m => (
+                <div key={m.key} data-trial-month={m.key} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : "96px minmax(0, 220px) minmax(0, 1fr)", gap: isMobile ? "5px 10px" : "4px 16px", alignItems: "center", padding: "9px 0", fontSize: 13 }}>
+                  <span>{new Date(`${m.key}-15T12:00:00`).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}</span>
+                  <span aria-hidden="true" style={{ display: "flex", gap: 3, ...(isMobile ? { gridColumn: "1 / -1", order: 3 } : {}) }}>
+                    {[...m.paid.map(() => accent), ...m.lost.map(() => c.inputBorder), ...Array(m.running).fill(null)].map((col, k) => <span key={k} style={{ height: 10, width: `calc(${100 / max}% - 3px)`, maxWidth: 34, borderRadius: 3, boxSizing: "border-box", background: col || "transparent", border: col ? "none" : `1.5px dashed ${c.textMuted}` }} />)}
+                  </span>
+                  <span style={{ textAlign: isMobile ? "right" : "left" }}>{m.paid.length + m.lost.length > 0 && <>{m.paid.length} of {m.paid.length + m.lost.length} paid</>}{m.running > 0 && <span style={{ color: c.textMuted }}>{m.paid.length + m.lost.length > 0 ? ", " : ""}{m.running} still in trial</span>}</span>
+                  {m.lost.length > 0 && <span style={{ ...small, gridColumn: isMobile ? "1 / -1" : "3", order: 4 }}>Did not pay: {m.lost.map((s, k) => <span key={s.id}>{k > 0 && ", "}{salonBtn(s.id, nameOf(s), { color: c.textSub })}</span>)}</span>}
+                </div>
+              ))}
+              <div style={{ display: "flex", gap: "6px 16px", flexWrap: "wrap", ...small, marginTop: 6 }}>
+                {[["Paid", accent], ["Did not pay", c.inputBorder], ["Still in trial", null]].map(([t, col]) => <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span aria-hidden="true" style={{ width: 11, height: 10, borderRadius: 3, boxSizing: "border-box", background: col || "transparent", border: col ? "none" : `1.5px dashed ${c.textMuted}` }} />{t}</span>)}
+              </div>
+            </div>
+          )}
+          <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
+            <SetMore label="How is this counted?">Per month in which the salon signed up. Paid means at least one paid invoice, also if they cancelled later. Deleted salons, free accounts and the demo are not counted.</SetMore>
+          </div>
+        </>}
+      </SetSection>
+    );
+  };
+  // Hoe vonden de salons Vellu (invullen in het paneel van de salon).
+  const foundSection = () => {
+    const rows = [...FOUND_VIA, [null, "Not filled in"]].map(([key, text]) => ({ key, text, list: salons.filter(s => foundViaOf(s) === key) })).filter(r => r.list.length);
+    const max = Math.max(1, ...rows.map(r => r.list.length));
+    return (
+      <SetSection data-found icon="share" title="How they found Vellu" sub="Open a salon to fill this in, under Notes.">
+        {!loaded || failedLoad("admin_salon_notes_list") ? empty(loaded ? "Could not load." : "Loading…") : rows.length === 0 ? empty("No salons yet.") : rows.map(r => (
+          <div key={r.key || "none"} data-found-row={r.key || "none"} style={{ borderTop: `1px solid ${c.border}`, padding: `11px ${px}px`, fontSize: 13, display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : "150px minmax(0, 220px) minmax(0, 1fr)", gap: isMobile ? "4px 10px" : "4px 16px", alignItems: "center" }}>
+            <span style={{ color: r.key ? c.text : c.textMuted }}>{r.text}</span>
+            <span style={{ display: "flex", alignItems: "center", gap: 9 }}>{!isMobile && <span aria-hidden="true" style={{ height: 10, width: `${Math.round((r.list.length / max) * 80)}%`, minWidth: 8, borderRadius: 3, background: r.key ? accent : c.inputBorder }} />}<strong style={{ fontWeight: 700 }}>{r.list.length}</strong></span>
+            <span style={{ ...small, gridColumn: isMobile ? "1 / -1" : undefined }}>{r.list.slice(0, 12).map((s, k) => <span key={s.id}>{k > 0 && ", "}{salonBtn(s.id, nameOf(s), { color: c.textSub })}</span>)}{r.list.length > 12 && ` and ${r.list.length - 12} more`}</span>
+          </div>
+        ))}
+      </SetSection>
+    );
+  };
+
   const TONE_GROUP = [["danger", "Do this now"], ["warning", "Follow up"], ["info", "Coming up"]];
-  const ATTENTION_ICON = { cron: "alerttri", newsletter_paused: "mail", payment_failed: "creditcard", unfinished: "creditcard", leaving: "logout", trial_ended: "clock", stuck: "target", trial_ending: "clock", renewing: "repeat" };
+  const ATTENTION_ICON = { cron: "alerttri", newsletter_paused: "mail", payment_failed: "creditcard", unfinished: "creditcard", leaving: "logout", quiet: "analytics", trial_ended: "clock", stuck: "target", trial_ending: "clock", renewing: "repeat" };
   const salonMsg = salonActionMsg && (
     <SetNote data-salon-action-msg role="status" tone={salonActionMsg.bad ? "danger" : "ok"} style={{ marginBottom: 14 }}
       action={<button type="button" onClick={() => setSalonActionMsg(null)} aria-label="Close" style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", padding: 4, display: "inline-flex" }}><NavIcon name="xmark" size={14} /></button>}>{salonActionMsg.text}</SetNote>
@@ -1610,6 +1743,7 @@ export default function AdminDashboard({ onLogout }) {
         {/* ── ONBOARDING (24-10-2026): wie loopt vast + geüploade prijslijsten ── */}
         {tabNow === "onboarding" && (
           <>
+            {trialSection()}
             <SetSection data-onboarding-stuck icon="target" title="Needs a nudge" sub={stuck.length ? `${stuck.length} salon${stuck.length === 1 ? "" : "s"} with an empty booking page, or at most one booking four days after signing up.` : undefined}>
               {stuck.length === 0 && empty(loaded ? "Everyone is up and running." : "Loading…")}
               {stuck.map(o => {
@@ -1637,6 +1771,7 @@ export default function AdminDashboard({ onLogout }) {
 
             <div style={{ margin: `-4px 4px 16px` }}><SetMore label="Who is listed here?">Salons with an empty booking page, or at most one booking four days after signing up: the same rule as the activation email. Deactivated salons and the demo are left out.</SetMore></div>
 
+            {foundSection()}
             <SetSection data-price-imports icon="upload" title="Uploaded price lists" sub="When reading failed, open the photo and help the salon.">
               {priceImports.length === 0 && empty("No price lists uploaded yet.")}
               {priceImports.map(p => {
@@ -1903,7 +2038,7 @@ export default function AdminDashboard({ onLogout }) {
         const s = salonById.get(detailId);
         if (!s) return null;
         const sub = subById.get(detailId);
-        const ob = onboarding.find(o => o.id === detailId);
+        const ob = onboarding.find(o => o.id === detailId), act = activityById.get(detailId);
         const st = signupStatus(detailId);
         const everPaid = paidOwners.has(detailId);
         const invs = subInvoices.filter(i => i.salon_id === detailId);
@@ -1921,12 +2056,7 @@ export default function AdminDashboard({ onLogout }) {
           : sub.classification === "cancelled" ? (sub.plan_expires_at ? `Cancelled, access ended ${fmtDate(sub.plan_expires_at)}` : "Cancelled")
           : null;
         const label = { fontSize: 12, color: c.textMuted };
-        const Section = ({ title, n, children }) => (
-          <section style={{ marginTop: 12, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "14px 16px" }}>
-            <h3 style={{ margin: "0 0 9px", fontFamily: DISP, fontSize: 21, fontWeight: 400, lineHeight: 1.1 }}>{title}{n ? <span style={{ color: c.textMuted }}> {n}</span> : ""}</h3>
-            {children}
-          </section>
-        );
+        const Section = PanelSection;
         const row = (key, left, right, sub2) => (
           <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, padding: "9px 0", borderTop: `1px solid ${c.border}`, fontSize: 13 }}>
             <div style={{ minWidth: 0 }}>{left}{sub2 && <div style={{ fontSize: 12, color: c.textMuted, marginTop: 2, lineHeight: 1.45 }}>{sub2}</div>}</div>
@@ -1937,6 +2067,7 @@ export default function AdminDashboard({ onLogout }) {
           ["Signed up", s.created_at ? `${fmtDate(s.created_at)}, ${new Date(s.created_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "—"],
           ["Last seen", s.last_seen ? relTime(s.last_seen) : "—"],
           ["Last booking", s.last_activity ? relTime(s.last_activity) : "—"],
+          ["New bookings, 14 days", act ? <span data-salon-new14 style={{ color: quietOf(s) ? c.warning : undefined }}>{act.new_14d}{act.usual_14d != null ? ` (usually ${Math.round(Number(act.usual_14d))})` : ""}</span> : "—"],
           ["Plan", [s.plan, sub?.billing_interval].filter(Boolean).join(" · ") || "—"],
           ["MRR", fmtEur(sub?.mrr_eur)],
           ["Appointments", <>{`${s.appt_count || 0} · ${s.completed_count || 0}\u00a0done · ${s.upcoming_count || 0}\u00a0upcoming${apptRestOf(s) ? ` · ${apptRestOf(s)}` : ""}`}{s.past_open_count > 0 && <span data-appt-rest style={{ display: "block", fontSize: 11, color: c.textMuted, marginTop: 2, lineHeight: 1.4 }}>{APPT_REST_TITLE}</span>}</>],
@@ -1951,6 +2082,7 @@ export default function AdminDashboard({ onLogout }) {
         // verhoudt tot het profieladres (owner-mails) en het salonadres
         // (boekingspagina). Wijkt een van beide af, dan valt dat op.
         const lg = loginById.get(detailId);
+        const notesFailed = failedLoad("admin_salon_notes_list");
         const loginsFailed = loadErrors.some(e => e.fn === "admin_salon_logins");
         const relProfile = lg?.login_email ? addrRelation(lg.login_email, lg.profile_email) : "none";
         const relSalon = lg?.login_email ? addrRelation(lg.login_email, lg.salon_email) : "none";
@@ -2018,6 +2150,40 @@ export default function AdminDashboard({ onLogout }) {
                   {referrer && <div>Came via {salonBtn(referrer.id, nameOf(referrer), { color: c.textSub })}</div>}
                   {referred.length > 0 && <div>Brought in {referred.map((x, k) => <span key={x.id}>{k > 0 && ", "}{salonBtn(x.id, nameOf(x), { color: c.textSub })}</span>)}</div>}
                 </div>
+              )}
+
+              {notesFailed ? <Section title="Notes"><div style={{ fontSize: 12, color: c.danger }}>Notes did not load (see the error at the top).</div></Section> : (
+                <Section title="Notes" n={notesOf(detailId).length || null}>
+                  <div data-salon-notes>
+                    <div style={label}>How did they find Vellu?{!notes.some(n => n.owner_id === detailId && n.kind === "found_via") && referrer ? ` Came via ${nameOf(referrer)}.` : ""}</div>
+                    <SetChips size="sm" ariaLabel="How did they find Vellu?" disabled={noteBusy} value={foundViaOf(s)} style={{ marginTop: 7 }}
+                      onChange={(k) => noteCall(detailId, "admin_salon_found_via", { p_owner: detailId, p_source: notes.some(n => n.owner_id === detailId && n.kind === "found_via" && n.body === k) ? null : k })}
+                      options={FOUND_VIA.map(([value, text]) => ({ value, label: text, attrs: { "data-found-via": value } }))} />
+                    <textarea className="input-field" data-note-text rows={2} maxLength={2000} aria-label="New note" placeholder="Called, promised, asked for…" value={noteDraft[detailId] || ""}
+                      onChange={e => setNoteDraft(d => ({ ...d, [detailId]: e.target.value }))} style={{ width: "100%", fontSize: 13, padding: "10px 12px", borderRadius: 8, marginTop: 14, resize: "vertical", fontFamily: "inherit", lineHeight: 1.5 }} />
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
+                      <SetButton tone="solid" data-note-add disabled={noteBusy || !String(noteDraft[detailId] || "").trim()} onClick={() => addNote(detailId)} style={{ opacity: noteBusy || !String(noteDraft[detailId] || "").trim() ? 0.5 : 1, color: onAccentInk(accent, c.btnOnDark) }}>{noteBusy ? "Saving…" : "Save note"}</SetButton>
+                      <span style={{ fontSize: 12, color: c.textMuted }}>Only you see this.</span>
+                    </div>
+                    {noteErr?.id === detailId && <SetNote data-note-error role="alert" tone="danger" style={{ marginTop: 10 }}>{noteErr.text}</SetNote>}
+                    {notesOf(detailId).map((n, k) => (
+                      <div key={n.id} data-salon-note={n.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "10px 0", marginTop: k ? 0 : 14, borderTop: `1px solid ${c.border}` }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.body}</div>
+                          <div style={{ fontSize: 12, color: c.textMuted, marginTop: 2 }}>{fmtDateTime(n.created_at)}</div>
+                        </div>
+                        {noteDel === n.id ? (
+                          <span style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
+                            <SetButton tone="danger" data-note-delete-yes disabled={noteBusy} onClick={async () => { if (await noteCall(detailId, "admin_salon_note_delete", { p_id: n.id })) setNoteDel(null); }}>Delete</SetButton>
+                            <SetButton onClick={() => setNoteDel(null)}>Keep</SetButton>
+                          </span>
+                        ) : (
+                          <button type="button" data-note-delete aria-label="Delete this note" title="Delete this note" onClick={() => setNoteDel(n.id)} style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", padding: 6, display: "inline-flex", flexShrink: 0 }}><NavIcon name="xmark" size={14} /></button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </Section>
               )}
 
               <Section title="Login">

@@ -40,7 +40,22 @@ const invoices = facturen.map(({ d, s, prijs, nl }, i) => ({
 const betalend = S.filter((s) => s.stand === "paying"), mrr = betalend.reduce((t, s) => t + (s.interval === "yearly" ? (MRR[s.plan] * 10) / 12 : MRR[s.plan]), 0);
 const TAKEN = ["newsletter-parts", "send-reminders", "send-reminders-digest", "send-followups", "send-rebook-nudge", "db-backup", "check-pending-payments", "prepay-watch", "send-renewal-reminder", "vercel-cron-health-check", "send-birthday-emails", "send-activation-nudges", "cron-watchdog", "past-blocks-cleanup", "send-followups-early"];
 
+// Notities: een kleine nagebouwde tabel, zodat bewaren en wissen echt werkt.
+const notitieTabel = () => {
+  let n = 9, rijen = [{ id: "nt1", owner_id: id(4), kind: "note", body: "Belde maandag: twee weken dicht, begint daarna weer.", created_at: dag(-2) }, { id: "nt2", owner_id: id(0), kind: "found_via", body: "instagram", created_at: dag(-40) }, { id: "nt3", owner_id: id(2), kind: "found_via", body: "instagram", created_at: dag(-39) }, { id: "nt4", owner_id: id(1), kind: "found_via", body: "outreach", created_at: dag(-38) }];
+  const nieuw = (r) => { rijen.unshift({ id: `nt${++n}`, created_at: new Date().toISOString(), ...r }); return rijen[0].id; };
+  return {
+    admin_salon_notes_list: () => rijen.map((r) => ({ ...r })),
+    admin_salon_note_add: (a) => nieuw({ owner_id: a.p_owner, kind: "note", body: a.p_body }),
+    admin_salon_note_delete: (a) => { const voor = rijen.length; rijen = rijen.filter((r) => !(r.id === a.p_id && r.kind === "note")); return rijen.length < voor; },
+    admin_salon_found_via: (a) => { rijen = rijen.filter((r) => !(r.owner_id === a.p_owner && r.kind === "found_via")); if (a.p_source) nieuw({ owner_id: a.p_owner, kind: "found_via", body: a.p_source }); return true; },
+  };
+};
+
 export const beheerGegevens = ({ storing = false } = {}) => ({
+  ...notitieTabel(),
+  // Alleen Brows by Mila (4) is stiller dan normaal: 3 in plaats van 11.
+  admin_salon_activity: S.map((s) => { const normaal = Math.round((s.afspraken / s.oud) * 14); return { owner_id: s.id, new_14d: s.i === 4 ? 3 : ["trial_ended", "cancelled"].includes(s.stand) ? 0 : normaal, usual_14d: s.oud < 28 ? null : s.i === 4 ? 11 : normaal }; }),
   admin_overview: [{ total_salons: S.length, salons_last_7d: 2, total_appointments: 5202, appointments_last_30d: 611, total_staff: 23, total_clients: 2140, avg_appointments_per_salon: 371 }],
   admin_salons_list: S.map((s) => ({ ...basis(s), email: mail(s.naam), city: s.plaats, country_code: s.land, plan: s.plan, subscription_status: STATUS[s.stand], deactivated_at: null, deactivated_reason: null,
     total_revenue: s.omzet, staff_count: s.team, appt_count: s.afspraken, completed_count: Math.round(s.afspraken * 0.86), upcoming_count: Math.round(s.afspraken * 0.05), cancelled_count: Math.round(s.afspraken * 0.05), no_show_count: Math.round(s.afspraken * 0.02),
@@ -77,6 +92,7 @@ export const rareGegevens = () => {
   G.admin_onboarding.push({ ...niets(eerste("admin_onboarding")), ...basisLeeg, email: "leeg@example.test", created_at: dag(-1), visible_services: 0, services: 0, appts: 0 });
   G.admin_payment_events.push({ ...eerste("admin_payment_events"), id: "e90", owner_id: weg, business_name: null, slug: null, amount_eur: null });
   G.admin_subscription_cancellations.push({ ...niets(eerste("admin_subscription_cancellations")), id: "c90", owner_id: weg, created_at: dag(-9) });
+  G.admin_salon_activity = [...G.admin_salon_activity.slice(2), { owner_id: leeg, new_14d: 0, usual_14d: null }, { owner_id: id(3), new_14d: 0, usual_14d: null }];
   G.admin_salon_logins = G.admin_salon_logins.slice(1);
   const taak = (naam, o) => Object.assign(G.admin_cron_summary.find((j) => j.job_name === naam), o);
   taak("send-reminders", { last_status: "error", last_error: "geen verbinding", errors_last_7d: 1 }); taak("prepay-watch", { last_status: "degraded" }); taak("db-backup", { last_ran_at: uur(-60) });
