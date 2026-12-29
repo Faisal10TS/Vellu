@@ -9,9 +9,12 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase.js";
-import { useTheme, ACCENT, Layout, NavIcon, ThemeToggle, LangToggle, useDashboardScrollbars, currencyForCountry,
+import { useTheme, ACCENT, AT, Layout, NavIcon, useDashboardScrollbars, currencyForCountry, onAccentInk, selRing,
   setFormatRegion,
 } from "./shared.jsx";
+import { useAppFonts } from "./appFonts.js";
+import { SetProvider, SetSection, SetRow, SetMore, SetSwitch, SetChips, SetNote, SetButton } from "./settingsUI.jsx";
+import { AdminShell, StatusPill, StatusBar, Tile, Tiles, RevenueLines, ArrowRight, ChevronRight, DISP, MONO } from "./adminUI.jsx";
 import { Star } from "./RateVellu.jsx";
 
 const fmtEur = (n) => `€${Math.round(Number(n) || 0).toLocaleString("nl-NL")}`;
@@ -43,7 +46,7 @@ const CRON_MAX_AGE_H = {
   "send-reminders": 25, "send-reminders-digest": 25, "send-followups": 25, "send-rebook-nudge": 25,
   "db-backup": 25, "check-pending-payments": 3, "prepay-watch": 3, "send-renewal-reminder": 25,
   "vercel-cron-health-check": 25, "send-birthday-emails": 25, "send-activation-nudges": 25, "cron-watchdog": 25,
-  "past-blocks-cleanup": 3, "send-followups-early": 2,
+  "past-blocks-cleanup": 3, "send-followups-early": 2, "newsletter-parts": 3,
 };
 // Stand van één job: "down" (rood: laatste run faalde, te lang stil of nooit
 // gedraaid), "recovered" (oranje: fout of gedeeltelijk mislukt in de laatste 7
@@ -140,7 +143,7 @@ function downloadInvoicesCsv(invoices, fileKey) {
   const a = document.createElement("a"); a.href = url; a.download = `vellu-facturen-${fileKey}.csv`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 // Wat er naast "done" en "upcoming" nog in het afsprakentotaal zit, zodat de
 // regel optelt (admin_salons_list, 19-12-2026): geannuleerd, no-show, en
 // voorbije afspraken die nog op bevestigd staan. Een rest die daar niet in
@@ -157,8 +160,8 @@ const apptRestOf = (s) => {
   // Getal en woord aan elkaar (harde spatie): de regel breekt nooit tussen "1" en "no-show".
   return parts.filter(([n]) => n > 0).map(([n, label]) => `${n}\u00a0${label}`).join(" · ");
 };
-const APPT_REST_TITLE = "not marked = past appointments still on confirmed (not marked done or no-show)";
-const fmtDateTime = (iso) => iso ? new Date(iso).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+const APPT_REST_TITLE = "Not marked: in the past, but not set to done or no-show.";
+const fmtDateTime = (iso) => iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 // `base`: waartegen "geleden" gerekend wordt (standaard nu; de cron-tab geeft
 // het ophaalmoment mee). Nooit negatief bij een paar seconden klokverschil.
 const relTime = (iso, base = Date.now()) => {
@@ -178,11 +181,11 @@ const relTime = (iso, base = Date.now()) => {
 // betalen = de proef is afgelopen zonder dat er een plan gekozen werd (de
 // win-back-lijst); past_due na eerdere betalingen = een afschrijving mislukte.
 function statusBadge(classification, churning, c, accent, everPaid = false) {
-  if (churning) return { label: "churning", color: c.danger };
+  if (churning) return { label: "leaving", color: c.danger };
   switch (classification) {
     case "paying": return { label: "paying", color: c.success };
     case "trialing": return { label: "trial", color: accent };
-    case "comped": return { label: "comped", color: c.textSub };
+    case "comped": return { label: "free", color: c.textSub };
     case "cancelled": return { label: "cancelled", color: c.danger };
     case "expired": return { label: "expired", color: c.danger };
     case "past_due": return everPaid ? { label: "payment failed", color: c.danger } : { label: "trial ended", color: c.warning };
@@ -275,22 +278,32 @@ const RESET_ERROR_TEXT = {
   not_sent: "Supabase accepted the request but did not record a sent email. Check the Auth logs in Supabase before trying again.",
 };
 
-function StatusPill({ badge }) {
-  return <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: badge.color, background: `${badge.color}1a`, borderRadius: 6, padding: "3px 10px", whiteSpace: "nowrap" }}>{badge.label}</span>;
-}
-
-function StatCard({ label, value, sub, accent, c }) {
-  return (
-    <div style={{
-      background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16,
-      padding: "18px 20px", flex: 1, minWidth: 160,
-    }}>
-      <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 8 }}>{label}</div>
-      <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 300, color: accent, lineHeight: 1 }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: c.textMuted, marginTop: 6 }}>{sub}</div>}
-    </div>
-  );
-}
+// Balk "Where the salons are" (Revenue): status → woorden en kleur.
+const STATUS_ORDER = [
+  ["paying", "Paying", c => c.success], ["trial", "Trial", (c, accent) => accent], ["payment failed", "Payment failed", c => c.danger], ["leaving", "Leaving", c => `${c.danger}99`],
+  ["trial ended", "Trial ended", c => c.warning], ["free", "Free", c => c.textMuted], ["active", "Active", c => c.textSub], ["cancelled", "Cancelled", c => c.inputBorder], ["expired", "Expired", c => c.inputBorder], ["no trial", "No trial", c => c.inputBorder], ["deactivated", "Deactivated", c => c.inputBorder],
+];
+const REV_VIEWS = [["month", "Monthly"], ["quarter", "Quarterly"], ["year", "Yearly"]].map(([value, label]) => ({ value, label, attrs: { "data-rev-view": value } }));
+// Automatische taken in gewone woorden: [naam, wat hij doet]. Een nieuwe taak
+// zonder regel hier staat er met zijn technische naam.
+const CRON_LABEL = {
+  "send-reminders": ["Appointment reminders", "Reminds clients about their appointment"],
+  "send-reminders-digest": ["Tomorrow's agenda", "Emails each salon its agenda for the next day"],
+  "send-followups": ["Review requests", "Asks clients for a review after their visit"],
+  "send-followups-early": ["Review requests at a chosen time", "For salons that picked their own moment"],
+  "send-rebook-nudge": ["We miss you emails", "For clients who have not been back for a while"],
+  "send-birthday-emails": ["Birthday emails", "A birthday wish with a discount code"],
+  "send-activation-nudges": ["Getting started emails", "Helps new salons without services or bookings"],
+  "send-renewal-reminder": ["Trial and renewal emails", "Warns salons before their trial or yearly plan ends"],
+  "check-pending-payments": ["Payment check", "Catches payments Mollie did not report"],
+  "prepay-watch": ["Prepayments", "Reminds clients and frees unpaid reservations"],
+  "newsletter-parts": ["Newsletters in parts", "Sends the next part of a large newsletter"],
+  "past-blocks-cleanup": ["Old blocked times", "Removes past blocked times for salons that want that"],
+  "db-backup": ["Backup", "Saves a copy of all data every night"],
+  "cron-watchdog": ["Daily check of all jobs", "Emails you when a job stops"],
+  "vercel-cron-health-check": ["Check on the daily check", "Makes sure the daily check itself runs"],
+};
+const num = (x) => Number(x || 0).toLocaleString("nl-NL");
 
 const NEWS_PAUSE = { bounces: "too many came back", complaints: "spam complaints", quota: "Resend limit reached", blocked: "Resend refuses the emails", check: "could not check delivery" };
 // Nieuwsbrieven (29-12-2026, admin_newsletters): per nieuwsbrief hoeveel er
@@ -304,9 +317,17 @@ function newsletterFigures(n) {
 
 export default function AdminDashboard({ onLogout }) {
   setFormatRegion(null); // VS fase 2: admin schrijft altijd zoals Vellu, ook na een Amerikaanse salonpagina
-  const { colors: c } = useTheme();
+  const { colors: c, theme } = useTheme();
+  useAppFonts();
   useDashboardScrollbars();
-  const accent = ACCENT;
+  // Goud is op de lichte pagina te bleek voor tekst: daar het aardebruin.
+  const accent = theme === "dark" ? ACCENT : AT.EARTH;
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 900);
+  useEffect(() => {
+    const onSize = () => setIsMobile(window.innerWidth < 900);
+    window.addEventListener("resize", onSize);
+    return () => window.removeEventListener("resize", onSize);
+  }, []);
   const navigate = useNavigate();
 
   const [isAdmin, setIsAdmin] = useState(null); // null = loading, false = denied, true = ok
@@ -324,7 +345,7 @@ export default function AdminDashboard({ onLogout }) {
   // Salon deactiveren / verwijderen (23-10-2026): { kind, salon } of null.
   const [salonAction, setSalonAction] = useState(null);
   const [salonActionBusy, setSalonActionBusy] = useState(false);
-  const [salonActionMsg, setSalonActionMsg] = useState("");
+  const [salonActionMsg, setSalonActionMsg] = useState(null); // { id, bad, text }: hoort bij één salon
   const [salonReason, setSalonReason] = useState("");
   const [salonConfirm, setSalonConfirm] = useState("");
   const [recent, setRecent] = useState([]);
@@ -358,7 +379,17 @@ export default function AdminDashboard({ onLogout }) {
   // Standaard uit — antwoorden zijn nooit publiek, alleen hier te lezen.
   const [siteOn, setSiteOn] = useState(false);
   const [siteBusy, setSiteBusy] = useState(false);
-  const [tab, setTab] = useState("overview"); // overview | billing | salons | signups | onboarding | ratings | cron
+  const [tab, setTab] = useState("overview"); // overview | salons | billing | onboarding | ratings | system
+  const [money, setMoney] = useState("subs"); // Revenue: subs | invoices | payments | cancel
+  const [salonFilter, setSalonFilter] = useState("all"); // Salons: all | paying | trial | risk | new | other
+  // Naar een pagina, eventueel meteen op het juiste onderdeel; altijd bovenaan.
+  const go = (k, to = {}) => {
+    if (to.money) setMoney(to.money);
+    if (to.pay) { setPayFilter(to.pay); setPayShown(ROWS_STEP); }
+    if (to.filter) { setSalonFilter(to.filter); setSearch(""); setSalonShown(ROWS_STEP); if (to.filter === "new") setSalonSort({ key: "created", dir: -1 }); }
+    setTab(k);
+    window.scrollTo(0, 0);
+  };
   // Onboarding (24-10-2026): salons die vastlopen (geen diensten / geen
   // boekingen) en de geüploade prijslijsten (parse-price-list).
   const [onboarding, setOnboarding] = useState([]);
@@ -393,6 +424,8 @@ export default function AdminDashboard({ onLogout }) {
   resetOpen.current = !!resetFor;
   const resetBusyRef = useRef(false);
   resetBusyRef.current = resetBusy;
+  const actionRef = useRef(null);
+  actionRef.current = { open: !!salonAction, busy: salonActionBusy };
   const [fileBusy, setFileBusy] = useState("");
   const [search, setSearch] = useState("");
   // Het peilmoment waar de trial-window tegen afgerekend wordt. Staat bewust in
@@ -530,6 +563,7 @@ export default function AdminDashboard({ onLogout }) {
     const onKey = (e) => {
       if (e.key !== "Escape") return;
       if (resetOpen.current) { setResetFor(f => (resetBusyRef.current ? f : null)); return; }
+      if (actionRef.current.open) { if (!actionRef.current.busy) setSalonAction(null); return; }
       setDetailId(null);
     };
     window.addEventListener("keydown", onKey);
@@ -558,7 +592,8 @@ export default function AdminDashboard({ onLogout }) {
   const runSalonAction = async () => {
     if (!salonAction || salonActionBusy) return;
     const { kind, salon } = salonAction;
-    setSalonActionBusy(true); setSalonActionMsg("");
+    setSalonActionBusy(true); setSalonActionMsg(null);
+    const name = salon.business_name || salon.slug;
     try {
       const { data, error } = await supabase.functions.invoke("admin-salon", {
         body: { action: kind, owner_id: salon.id, reason: kind === "deactivate" ? salonReason : undefined, confirm: kind === "delete" ? salonConfirm : undefined },
@@ -578,17 +613,17 @@ export default function AdminDashboard({ onLogout }) {
           owner_is_staff_elsewhere: "This login is also a team member at another salon, so it cannot be deleted here. Nothing was deleted.",
         }[code] || `Failed: ${code}${res?.detail ? ` (${typeof res.detail === "string" ? res.detail : JSON.stringify(res.detail)})` : ""}`;
         // Venster dicht, anders staat de melding erachter.
-        setSalonActionMsg(why); setSalonAction(null);
+        setSalonActionMsg({ id: salon.id, bad: true, text: `${name}: ${why}` }); setSalonAction(null);
         return;
       }
-      const name = salon.business_name || salon.slug;
       const warn = res?.warnings?.length ? ` Warnings: ${res.warnings.join("; ")}` : "";
-      setSalonActionMsg(kind === "deactivate"
+      setSalonActionMsg({ id: salon.id, bad: false, text: kind === "deactivate"
         ? `${name} is deactivated${res?.already ? " (already was)" : ""}. Billing stopped, booking page closed, ${res?.logins_blocked ?? 1} login(s) blocked.${warn}`
         : kind === "reactivate"
         ? `${name} is active again. If their paid period is over, they choose a plan in the app.${warn}`
-        : `${name} is deleted: ${res?.removed?.appointments ?? 0} appointments, ${res?.removed?.services ?? 0} services, ${res?.removed?.files ?? 0} files, ${res?.removed?.staff_logins ?? 0} staff logins. Kept: ${res?.invoices_kept ?? 0} invoice(s) for your bookkeeping.${warn}`);
+        : `${name} is deleted: ${res?.removed?.appointments ?? 0} appointments, ${res?.removed?.services ?? 0} services, ${res?.removed?.files ?? 0} files, ${res?.removed?.staff_logins ?? 0} staff logins. Kept: ${res?.invoices_kept ?? 0} invoice(s) for your bookkeeping.${warn}` });
       setSalonAction(null); setSalonReason(""); setSalonConfirm("");
+      if (kind === "delete") { setDetailId(null); window.scrollTo(0, 0); }
       // Alles opnieuw: de salon verdwijnt ook uit onboarding, aandacht e.d.
       await loadAll();
     } finally { setSalonActionBusy(false); }
@@ -680,7 +715,7 @@ export default function AdminDashboard({ onLogout }) {
   if (isAdmin === null) {
     return (
       <Layout accent={accent}>
-        <div style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", color: c.textLabel, fontSize: 13 }}>
+        <div style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", color: c.textLabel, fontSize: 13, fontFamily: "var(--body-font, 'DM Sans', sans-serif)" }}>
           Loading admin…
         </div>
       </Layout>
@@ -690,8 +725,8 @@ export default function AdminDashboard({ onLogout }) {
   if (isAdmin === false) {
     return (
       <Layout accent={accent}>
-        <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: c.text, gap: 16, padding: 24, textAlign: "center" }}>
-          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300 }}>Not authorised</div>
+        <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: c.text, gap: 16, padding: 24, textAlign: "center", fontFamily: "var(--body-font, 'DM Sans', sans-serif)" }}>
+          <div style={{ fontFamily: DISP, fontSize: 36, fontWeight: 400 }}>Not authorised</div>
           <div style={{ fontSize: 13, color: c.textSub, maxWidth: 360 }}>
             You don't have admin access.
           </div>
@@ -755,8 +790,29 @@ export default function AdminDashboard({ onLogout }) {
   // Salonnaam die het detailpaneel opent (Salons, Signups, Onboarding, Revenue, aandacht).
   const salonBtn = (id, label, style = {}) => (
     <button type="button" data-salon-open={id} onClick={() => setDetailId(id)}
-      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: c.text, cursor: "pointer", textAlign: "left", textDecoration: "underline dotted", textUnderlineOffset: 3, ...style }}>{label}</button>
+      style={{ background: "none", border: "none", padding: 0, font: "inherit", color: c.text, cursor: "pointer", textAlign: "left", textDecoration: "underline", textDecorationColor: c.borderHover, textDecorationThickness: 1, textUnderlineOffset: 3, overflowWrap: "anywhere", ...style }}>{label}</button>
   );
+  // Kleine regels onder een salonnaam: ander login-adres (dan weet de salon
+  // vaak niet waarmee ze inlogt), uitgezet, nooit teruggekomen na het
+  // aanmelden (het signaal om te bellen), en door wie ze zijn aangebracht.
+  const salonHints = (s) => {
+    const lg = loginById.get(s.id), rel = lg?.login_email ? addrRelation(lg.login_email, s.email) : "same";
+    const via = salonFilter === "new" && recent.find(r => r.id === s.id)?.referred_by_name;
+    const line = (key, color, text) => <span key={key} {...{ [key]: "" }} style={{ display: "block", fontSize: 12, color, marginTop: 2, overflowWrap: "anywhere" }}>{text}</span>;
+    return <>
+      {(rel === "different" || rel === "gmail_variant") && line("data-salon-login-differs", c.warning, `Logs in with ${lg.login_email}`)}
+      {s.deactivated_at && line("data-salon-deactivated", c.danger, `Deactivated ${fmtDate(s.deactivated_at)}${s.deactivated_reason ? ` · ${s.deactivated_reason}` : ""}`)}
+      {s.last_seen && s.created_at && new Date(s.last_seen).getTime() - new Date(s.created_at).getTime() < 3_600_000 && now - new Date(s.created_at).getTime() > 864e5 && line("data-salon-only-signup", c.warning, "Not seen since signing up")}
+      {via && line("data-salon-via", accent, `Via ${via}`)}
+    </>;
+  };
+  const payTone = { ok: c.success, warn: c.warning, bad: c.danger, muted: c.textMuted };
+  const payChips = (n) => <SetChips size="sm" ariaLabel="Which payments" value={payFilter} onChange={(k) => { setPayFilter(k); setPayShown(ROWS_STEP); }} options={[["all", `All ${payFeed.length}`], ["problems", `Not finished ${n}`]].map(([value, label]) => ({ value, label, attrs: { "data-pay-filter": value } }))} />;
+  // Opgezegd (loopt af of al gestopt): de laatste opzegging met reden.
+  const cancelNote = (s) => {
+    const lc = s.churning || s.classification === "cancelled" ? lastCancelByOwner.get(s.id) : null;
+    return lc && <div data-sub-cancel-reason style={{ fontSize: 12, color: c.textMuted, marginTop: 2, lineHeight: 1.45, maxWidth: 380 }}>Cancelled {fmtDate(lc.created_at)} · {cancelReasonLabel(lc.reason)}{lc.note && <span style={{ color: c.textSub }}> “{lc.note}”</span>}</div>;
+  };
   const salonById = new Map(salons.map(s => [s.id, s]));
   const signupStatus = (id) => {
     const everPaid = paidOwners.has(id);
@@ -792,7 +848,7 @@ export default function AdminDashboard({ onLogout }) {
   // met de details. Een salon met een afgelopen proef of mislukte betaling
   // staat niet nóg eens onder "stuck in onboarding".
   const nameOf = (s) => String(s.business_name || s.slug || "").trim() || "(no name)";
-  const dayOf = (iso) => new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+  const dayOf = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const within = (iso, days) => !!iso && new Date(iso).getTime() <= now + days * 864e5;
   const subsLive = subs.filter(s => !salonById.get(s.id)?.deactivated_at);
 
@@ -830,26 +886,26 @@ export default function AdminDashboard({ onLogout }) {
   const listedBilling = new Set([...trialEnded, ...paymentFailed].map(s => s.id));
   const it = (s, extra) => ({ id: s.id, name: nameOf(s), extra });
   const attention = [
-    { key: "cron", tone: "danger", tab: "cron", tabLabel: "Cron health", title: "Cron job stopped or failing",
-      items: cronRows.filter(j => j.st.level === "down").map(j => ({ name: j.job_name })) },
-    { key: "newsletter_paused", tone: "danger", tab: "overview", tabLabel: "Newsletters", title: "Newsletter paused",
+    { key: "cron", tone: "danger", tab: "system", tabLabel: "System", title: "Automatic job stopped or failing",
+      items: cronRows.filter(j => j.st.level === "down").map(j => ({ name: CRON_LABEL[j.job_name]?.[0] || j.job_name, extra: j.missing ? "never ran" : `${j.st.failed ? "failed" : "last ran"} ${relTime(j.last_ran_at, cronAt ?? now)}` })) },
+    { key: "newsletter_paused", tone: "danger", tab: "system", tabLabel: "System", title: "Newsletter paused",
       items: newsletters.filter(n => n.status === "paused").map(n => ({ id: n.owner_id, name: n.business_name || "(no name)", extra: NEWS_PAUSE[n.paused_reason] || null })) },
-    { key: "payment_failed", tone: "danger", tab: "billing", tabLabel: "Revenue", title: "Payment failed",
+    { key: "payment_failed", tone: "danger", tab: "billing", to: { money: "payments", pay: "problems" }, tabLabel: "Payments", title: "Payment failed",
       items: paymentFailed.map(s => it(s, s.plan_expires_at ? `unpaid since ${dayOf(s.plan_expires_at)}` : null)) },
-    { key: "unfinished", tone: "warning", tab: "billing", tabLabel: "Revenue", title: "Tried to pay, did not finish",
+    { key: "unfinished", tone: "warning", tab: "billing", to: { money: "payments", pay: "problems" }, tabLabel: "Payments", title: "Tried to pay, did not finish",
       items: unfinished.map(e => it(salonById.get(e.owner_id) || { id: e.owner_id, business_name: e.business_name, slug: e.slug }, `${paymentLabel(e).label.toLowerCase()}, ${dayOf(e.created_at)}`)) },
-    { key: "leaving", tone: "warning", tab: "billing", tabLabel: "Revenue", title: "Cancelled, access still running",
+    { key: "leaving", tone: "warning", tab: "billing", to: { money: "cancel" }, tabLabel: "Cancellations", title: "Cancelled, access still running",
       items: subsLive.filter(s => s.churning).map(s => it(s, s.plan_expires_at ? `ends ${dayOf(s.plan_expires_at)}` : null)) },
-    { key: "trial_ended", tone: "warning", tab: "billing", tabLabel: "Revenue", title: "Trial ended without a plan",
+    { key: "trial_ended", tone: "warning", tab: "salons", to: { filter: "risk" }, tabLabel: "Salons", title: "Trial ended without a plan",
       items: trialEnded.filter(s => !unfinishedIds.has(s.id)).map(s => { const t = subById.get(s.id)?.trial_ends_at; return it(s, t ? dayOf(t) : null); }) },
     { key: "stuck", tone: "warning", tab: "onboarding", tabLabel: "Onboarding", title: "Stuck in onboarding",
       items: stuck.filter(o => !listedBilling.has(o.id) && !unfinishedIds.has(o.id)).map(o => {
         const n = lastNudge(o.id);
         return it(o, `${o.why === "no_services" ? "no services" : o.appts ? "1 booking" : "no bookings"}${n ? `, emailed ${dayOf(n.sent_at)}` : ""}`);
       }) },
-    { key: "trial_ending", tone: "info", tab: "billing", tabLabel: "Revenue", title: "Trial ends within 7 days",
+    { key: "trial_ending", tone: "info", tab: "billing", to: { money: "subs" }, tabLabel: "Revenue", title: "Trial ends within 7 days",
       items: subsLive.filter(s => s.classification === "trialing" && within(s.trial_ends_at, 7)).map(s => it(s, dayOf(s.trial_ends_at))) },
-    { key: "renewing", tone: "quiet", tab: "billing", tabLabel: "Revenue", title: "Renews within 7 days",
+    { key: "renewing", tone: "quiet", tab: "billing", to: { money: "subs" }, tabLabel: "Revenue", title: "Renews within 7 days",
       items: subsLive.filter(s => s.classification === "paying" && !s.churning && within(s.plan_expires_at, 7))
         .sort((a, b) => new Date(a.plan_expires_at) - new Date(b.plan_expires_at))
         .map(s => it(s, `${dayOf(s.plan_expires_at)}${s.billing_interval === "yearly" ? ", yearly: pays by link" : ""}`)) },
@@ -857,7 +913,7 @@ export default function AdminDashboard({ onLogout }) {
   const toneColor = { danger: c.danger, warning: c.warning, info: accent, quiet: c.textSub };
 
   // Salons-tab sorteren (ronde 3). Status: problemen bovenaan.
-  const STATUS_RANK = { "payment failed": 0, "trial ended": 1, churning: 2, trial: 3, "no trial": 4, comped: 5, paying: 6, deactivated: 7 };
+  const STATUS_RANK = { "payment failed": 0, "trial ended": 1, leaving: 2, trial: 3, "no trial": 4, free: 5, paying: 6, deactivated: 7 };
   const ts = (iso) => (iso ? new Date(iso).getTime() : 0);
   const sortVal = {
     name: s => nameOf(s).toLowerCase(),
@@ -896,268 +952,356 @@ export default function AdminDashboard({ onLogout }) {
     }
     const list = [...series.values()].filter(s => s.total > 0).sort((a, b) => (b.code === "EUR") - (a.code === "EUR") || b.total - a.total);
     if (!list.length) return null;
-    const W = 720, H = 80, pad = 4;
-    const max = Math.max(1, ...list.flatMap(s => s.vals));
-    const X = (i) => pad + (i / (days.length - 1)) * (W - pad * 2);
-    const Y = (v) => H - pad - (v / max) * (H - pad * 2);
-    const colors = [accent, c.textSub, c.warning, c.textMuted];
-    const dashes = [undefined, "6 4", "2 3", "8 3 2 3"];
-    const lines = list.map((s, k) => {
-      const path = s.vals.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
-      return { ...s, path, area: `${path} L${X(days.length - 1).toFixed(1)},${H - pad} L${X(0).toFixed(1)},${H - pad} Z`, color: colors[k % colors.length], dash: dashes[k % dashes.length] };
-    });
-    const dayLabel = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
-    return { lines, W, H, first: dayLabel(days[0]), last: dayLabel(days[days.length - 1]) };
+    return { days, lines: list };
   })();
 
+  // ── Opmaak (29-12-2026): zelfde vormtaal als de nieuwe salon-app ──
+  const px = isMobile ? 16 : 20;
+  const tabNow = tab;
+  const pausedNews = newsletters.filter(n => n.status === "paused").length;
+  const jobsOk = cronRows.length - cronDown;
+  const nav = [
+    { key: "overview", icon: "dashboard", label: "Overview", badge: attention.filter(a => a.tone === "danger").length, tone: "danger" },
+    { key: "salons", icon: "team", label: "Salons" },
+    { key: "billing", icon: "creditcard", label: "Revenue", badge: paymentFailed.length, tone: "danger" },
+    { key: "onboarding", icon: "target", label: "Onboarding", badge: stuck.length },
+    { key: "ratings", icon: "salon", label: "Ratings" },
+    { key: "system", icon: "instellingen", label: "System", badge: cronDown + pausedNews, tone: "danger" },
+  ];
+  const head = {
+    overview: ["Overview", new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })],
+    salons: ["Salons", "Every salon on Vellu. Open one to see everything about it."],
+    billing: ["Revenue", "What Vellu earns from subscriptions, always in euro."],
+    onboarding: ["Onboarding", "New salons that need a hand, and the price lists they uploaded."],
+    ratings: ["Ratings", "What salons think of Vellu."],
+    system: ["System", "Newsletters and the automatic jobs."],
+  }[tabNow];
+
+  // Nog niet (of niet) geladen: een streepje, nooit "€0" of "alles goed".
+  const eur = (n) => (n == null ? "—" : fmtEur(n));
+  const failedLoad = (fn) => loadErrors.some(e => e.fn === fn);
+  const jobsText = cronRows.length ? (cronDown ? `${cronDown} of ${cronRows.length} not working` : `All ${jobsOk} working`) : loaded ? "Could not load" : "Loading…";
+  const newsText = pausedNews ? `${pausedNews} paused` : newsletters.length ? (newsletters.some(n => n.status === "sending") ? "Sending now" : "Nothing waiting") : failedLoad("admin_newsletters") ? "Could not load" : loaded ? "Nothing waiting" : "Loading…";
+  const empty = (text) => <div style={{ color: c.textMuted, fontSize: 13, padding: `6px ${px}px 20px` }}>{text}</div>;
+  // Eén regel in een kaart: links de inhoud, rechts een bedrag, status of knop.
+  const lineStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, padding: `12px ${px}px`, borderTop: `1px solid ${c.border}`, fontSize: 13 };
+  const small = { fontSize: 12, color: c.textMuted, lineHeight: 1.5 };
+  const amount = { fontFamily: DISP, fontSize: 19, lineHeight: 1.1, whiteSpace: "nowrap" };
+  const cronCount = (j) => <>{num(j.runs_last_7d)} runs, {num(j.total_items_processed_7d)} handled{j.errors_last_7d > 0 && <span style={{ color: j.last_status === "success" ? c.warning : c.danger }}>, {j.errors_last_7d} error{j.errors_last_7d === 1 ? "" : "s"}</span>}</>;
+  const more = (n, shown, onMore, attrs) => n > shown && (
+    <div style={{ padding: `12px ${px}px`, borderTop: `1px solid ${c.border}` }}><SetButton {...attrs} onClick={onMore}>Show more ({n - shown})</SetButton></div>
+  );
+  const th = (label, { right, tip, key } = {}) => <th key={key || label} title={tip} style={{ padding: "10px 12px", textAlign: right ? "right" : "left", fontSize: 12, fontWeight: 500, color: c.textMuted, whiteSpace: "nowrap", borderBottom: `1px solid ${c.border}` }}>{label}</th>;
+  const td = { padding: "12px 12px", color: c.textSub, verticalAlign: "middle", borderBottom: `1px solid ${c.border}` };
+  const tdR = { ...td, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+  const table = { width: "100%", borderCollapse: "collapse", fontSize: 13 };
+
+  // Salons in groepen, voor de keuzeknoppen en de statusbalk.
+  const groupOf = (id) => { const l = signupStatus(id).badge.label; return l === "paying" ? "paying" : l === "trial" ? "trial" : l === "payment failed" || l === "trial ended" || l === "leaving" ? "risk" : "other"; };
+  // Faalde de abonnementenlijst, dan is de stand van elke salon onbekend: dan
+  // alleen "All" en "New", in plaats van iedereen onder "Free or stopped".
+  const groupsKnown = subs.length > 0;
+  const newInfo = new Map(recent.map(s => [s.id, s]));
+  const inGroup = (s, g) => g === "all" || (!groupsKnown && g !== "new") || (g === "new" ? newInfo.has(s.id) : groupOf(s.id) === g);
+  const shownSalons = sortedSalons.filter(s => inGroup(s, salonFilter));
+  const countIn = (g) => visibleSalons.filter(s => inGroup(s, g)).length;
+  const subLineOf = (s) => {
+    const everPaid = paidOwners.has(s.id);
+    if (s.churning) return s.plan_expires_at ? `Access ends ${fmtDate(s.plan_expires_at)}` : "Ends after this period";
+    if (s.classification === "paying") return s.plan_expires_at ? `Renews ${fmtDate(s.plan_expires_at)}` : "Active";
+    if (s.classification === "trialing") return s.trial_ends_at ? `Trial ends ${fmtDate(s.trial_ends_at)}` : "Trial";
+    if (s.classification === "past_due") return everPaid ? (s.plan_expires_at ? `Unpaid since ${fmtDate(s.plan_expires_at)}` : "Unpaid") : (s.trial_ends_at ? `Trial ended ${fmtDate(s.trial_ends_at)}` : "Trial ended");
+    if (s.classification === "cancelled" && s.plan_expires_at) return `Ended ${fmtDate(s.plan_expires_at)}`;
+    return "—";
+  };
+  const planOf = (s, interval) => [s.plan, interval].filter(Boolean).map(x => x.charAt(0).toUpperCase() + x.slice(1)).join(" · ") || "—";
+
+  const TONE_GROUP = [["danger", "Do this now"], ["warning", "Follow up"], ["info", "Coming up"]];
+  const ATTENTION_ICON = { cron: "alerttri", newsletter_paused: "mail", payment_failed: "creditcard", unfinished: "creditcard", leaving: "logout", trial_ended: "clock", stuck: "target", trial_ending: "clock", renewing: "repeat" };
+  const salonMsg = salonActionMsg && (
+    <SetNote data-salon-action-msg role="status" tone={salonActionMsg.bad ? "danger" : "ok"} style={{ marginBottom: 14 }}
+      action={<button type="button" onClick={() => setSalonActionMsg(null)} aria-label="Close" style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", padding: 4, display: "inline-flex" }}><NavIcon name="xmark" size={14} /></button>}>{salonActionMsg.text}</SetNote>
+  );
+  // In het paneel van díe salon, anders bovenaan de pagina: nooit bij een andere.
+  const msgInPanel = !!salonActionMsg && salonActionMsg.id === detailId && salonById.has(detailId);
+
   return (
-    <Layout accent={accent} maxWidth="100%">
-      <div style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "'Jost',sans-serif", padding: "24px 28px" }}>
-        {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 28, gap: 16, flexWrap: "wrap" }}>
-          <div>
-            <div style={{ fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: accent, marginBottom: 6 }}>Vellu Admin</div>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 300 }}>Platform overview</div>
-          </div>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <span data-admin-updated style={{ fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }} title={loadedAt ? new Date(loadedAt).toLocaleString("nl-NL") : undefined}>
-              {refreshing ? "Loading…" : loadedAt ? `Updated ${new Date(loadedAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}` : ""}
-            </span>
-            <button type="button" data-admin-refresh className="btn-ghost" onClick={() => loadAll()} disabled={refreshing} aria-label="Refresh all numbers" style={{ display: "inline-flex", alignItems: "center", gap: 7, opacity: refreshing ? 0.6 : 1 }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={refreshing ? { animation: "vlAdminSpin 0.9s linear infinite" } : undefined}><path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" /></svg>
-              Refresh
-            </button>
-            <style>{"@keyframes vlAdminSpin{to{transform:rotate(360deg)}}"}</style>
-            <ThemeToggle />
-            {onLogout && <button className="btn-ghost" onClick={onLogout}>Logout</button>}
-          </div>
-        </div>
+    <Layout accent={accent} maxWidth="100%" appRing>
+      <SetProvider value={{ accent, isMobile, lang: "en" }}>
+      <style>{`.vl-tiles-odd>:last-child{grid-column:1/-1}.vl-admin-tile{transition:border-color .15s,background .15s}.vl-admin-tile:hover{border-color:${c.borderHover}!important;background:${c.bgCardHover}!important}.vl-admin-row{cursor:pointer}.vl-admin-row:hover>td{background:${c.bgCardHover}}.vl-admin-row:last-child>td{border-bottom:none!important}`}</style>
+      <AdminShell nav={nav} tab={tabNow} onTab={(k) => go(k)} title={head[0]} sub={head[1]} onLogout={onLogout}
+        updated={refreshing ? "Loading…" : loadedAt ? `Updated ${new Date(loadedAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}` : ""}
+        updatedTitle={loadedAt ? new Date(loadedAt).toLocaleString("nl-NL") : undefined} refreshing={refreshing} onRefresh={() => loadAll()}>
 
         {loadErrors.length > 0 && (
-          <div data-admin-load-errors role="alert" style={{ background: `${c.danger}14`, border: `1px solid ${c.danger}55`, borderRadius: 12, padding: "12px 14px", marginBottom: 18, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: c.danger }}>Some data did not load, so parts of this page may be empty or out of date.</div>
-              <div style={{ fontFamily: "monospace", fontSize: 11, color: c.textSub, marginTop: 6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{loadErrors.map(e => `${e.fn}: ${e.message}`).join("\n")}</div>
-            </div>
-            <button type="button" className="btn-ghost" onClick={() => loadAll()} disabled={refreshing} style={{ fontSize: 11, padding: "7px 12px" }}>{refreshing ? "Loading…" : "Try again"}</button>
-          </div>
+          <SetNote data-admin-load-errors role="alert" tone="danger" style={{ marginBottom: 14 }} action={<SetButton onClick={() => loadAll()} disabled={refreshing}>{refreshing ? "Loading…" : "Try again"}</SetButton>}>
+            <strong style={{ fontWeight: 600 }}>Some data did not load, so parts of this page may be empty or out of date.</strong>
+            <div style={{ fontFamily: MONO, fontSize: 11, color: c.textSub, marginTop: 4, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{loadErrors.map(e => `${e.fn}: ${e.message}`).join("\n")}</div>
+          </SetNote>
         )}
 
-        {/* Tabs */}
-        <div style={{ display: "flex", gap: 4, marginBottom: 20, borderBottom: `1px solid ${c.border}`, overflowX: "auto" }}>
-          {[
-            ["overview", "Overview"],
-            ["billing", "Revenue"],
-            ["salons", "Salons"],
-            ["signups", "Signups (30d)"],
-            ["onboarding", `Onboarding${stuck.length ? ` (${stuck.length})` : ""}`],
-            ["ratings", `Ratings${ratings.length ? ` (${ratings.length})` : ""}`],
-            ["cron", `Cron health${cronDown ? ` (${cronDown})` : ""}`],
-          ].map(([k, label]) => (
-            <button
-              key={k} onClick={() => setTab(k)}
-              style={{
-                padding: "12px 18px", border: "none", background: "transparent",
-                color: tab === k ? accent : c.textSub,
-                fontFamily: "'Jost',sans-serif", fontSize: 12, fontWeight: 600,
-                letterSpacing: "0.08em", textTransform: "uppercase",
-                cursor: "pointer",
-                borderBottom: `2px solid ${tab === k ? accent : "transparent"}`,
-                marginBottom: -1, whiteSpace: "nowrap",
-              }}
-            >{label}</button>
-          ))}
-        </div>
+        {/* Uitslag van deactiveren/verwijderen: in het paneel zelf, of hier als dat dicht is. */}
+        {!msgInPanel && salonMsg}
 
-        {/* ── OVERVIEW TAB ── */}
-        {tab === "overview" && (
+        {/* ── OVERZICHT ── */}
+        {tabNow === "overview" && (
           <>
-            {/* Needs attention: pas na de eerste lading, anders flitst "niets" */}
-            {loaded && (
-              <div data-needs-attention style={{ background: c.bgCard, border: `1px solid ${attention.some(a => a.tone === "danger") ? `${c.danger}66` : c.border}`, borderRadius: 16, padding: "16px 20px", marginBottom: 16 }}>
-                <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>Needs attention{attention.length ? ` — ${attention.length}` : ""}</div>
-                {attention.length === 0 && <div style={{ fontSize: 12, color: c.textSub, marginTop: 8 }}>Nothing right now: no failed payments, stuck salons or stopped jobs.</div>}
-                {attention.map((a, i) => (
-                  <div key={a.key} data-attention={a.key} style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "11px 0 10px", borderTop: i ? `1px solid ${c.border}` : "none", marginTop: i ? 0 : 4 }}>
-                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, background: toneColor[a.tone], marginTop: 6, flexShrink: 0 }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: c.text }}>
-                        {a.title} <span style={{ color: toneColor[a.tone], fontWeight: 600 }}>{a.items.length}</span>
-                      </div>
-                      <div style={{ fontSize: 12, color: c.textSub, marginTop: 3, lineHeight: 1.55, overflowWrap: "anywhere" }}>
-                        {a.items.map((x, k) => (
-                          <span key={x.id || x.name}>
-                            {k > 0 && " · "}
-                            {x.id ? salonBtn(x.id, x.name, { color: c.textSub }) : x.name}
-                            {x.extra ? ` (${x.extra})` : ""}
-                          </span>
+            <Tiles>
+              <Tile label="Monthly income" value={eur(billing?.mrr_eur)} sub={billing ? `${billing.paying_count} paying salon${Number(billing.paying_count) === 1 ? "" : "s"}` : " "} onClick={() => go("billing", { money: "subs" })} />
+              <Tile label="Received, last 30 days" value={eur(billing?.collected_30d_eur)} sub={billing ? `${eur(billing.collected_total_eur)} in total` : " "} onClick={() => go("billing", { money: "invoices" })} />
+              <Tile label="Trials running" value={billing?.trialing_count ?? "—"} sub={subs.length ? `${subsLive.filter(s => s.classification === "trialing" && within(s.trial_ends_at, 7)).length} end within 7 days` : " "} onClick={() => go("salons", { filter: "trial" })} />
+              <Tile label="Salons" value={overview?.total_salons ?? "—"} sub={overview ? `${overview.salons_last_7d ?? 0} new this week` : " "} onClick={() => go("salons", { filter: "all" })} />
+            </Tiles>
+
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1.65fr) minmax(0, 1fr)", gap: isMobile ? 0 : 14, alignItems: "start" }}>
+              {/* Pas na de eerste lading, anders flitst "niets". */}
+              {loaded ? (
+                <SetSection data-needs-attention icon="alerttri" title="Needs attention" tone={undefined}>
+                  {attention.length === 0 && empty("Nothing right now: no failed payments, stuck salons or stopped jobs.")}
+                  {TONE_GROUP.map(([tone, label]) => {
+                    const rows = attention.filter(a => (a.tone === "quiet" ? "info" : a.tone) === tone);
+                    return rows.length > 0 && (
+                      <div key={tone} data-attention-group={tone}>
+                        <div style={{ padding: `9px ${px}px`, borderTop: `1px solid ${c.border}`, background: c.inputBg, fontSize: 12, fontWeight: 600, color: tone === "danger" ? c.danger : c.textSub, display: "flex", alignItems: "center", gap: 8 }}>
+                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, background: toneColor[tone] }} />{label}<span style={{ fontWeight: 500, color: c.textMuted }}>{rows.reduce((n, a) => n + a.items.length, 0)}</span>
+                        </div>
+                        {rows.map((a) => (
+                          <div key={a.key} data-attention={a.key} style={{ display: "flex", gap: 13, padding: `13px ${px}px`, borderTop: `1px solid ${c.border}` }}>
+                            <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 8, background: c.bgCardHover, color: toneColor[a.tone], display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><NavIcon name={ATTENTION_ICON[a.key]} size={15} /></span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, minHeight: 20 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 600 }}>{a.title}</div>
+                                <button type="button" onClick={() => go(a.tab, a.to)} style={{ fontSize: 12, color: accent, background: "none", border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", padding: "3px 0", flexShrink: 0, fontFamily: "inherit" }}>{a.tabLabel}<ArrowRight /></button>
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                                {a.items.map((x) => {
+                                  const inner = <><strong style={{ fontWeight: 600, color: c.text }}>{x.name}</strong>{x.extra && <span style={{ color: c.textMuted }}>{x.extra}</span>}</>;
+                                  const st = { background: c.bg, border: `1px solid ${c.border}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, lineHeight: 1.35, fontFamily: "inherit", display: "inline-flex", flexWrap: "wrap", columnGap: 7, textAlign: "left", maxWidth: "100%", overflowWrap: "anywhere" };
+                                  return x.id ? <button key={x.id} type="button" data-salon-open={x.id} onClick={() => setDetailId(x.id)} style={{ ...st, cursor: "pointer" }}>{inner}</button> : <span key={x.name} style={st}>{inner}</span>;
+                                })}
+                              </div>
+                            </div>
+                          </div>
                         ))}
                       </div>
-                    </div>
-                    <button type="button" onClick={() => { if (a.key === "unfinished") setPayFilter("problems"); if (a.key === "newsletter_paused") document.querySelector("[data-newsletters]")?.scrollIntoView({ behavior: "smooth", block: "start" }); setTab(a.tab); }} style={{ fontSize: 11, color: accent, background: "none", border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", padding: "3px 0", flexShrink: 0, fontFamily: "inherit" }}>
-                      {a.tabLabel}
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+                    );
+                  })}
+                </SetSection>
+              ) : <SetSection icon="alerttri" title="Needs attention">{empty("Loading…")}</SetSection>}
 
-            {/* Stat cards */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 16 }}>
-              {/* "on paid plans" telde iedereen met een plan (13), ook proef
-                  en afgelopen proef; betalend komt nu uit admin_billing_overview. */}
-              <StatCard label="Total salons" value={overview?.total_salons ?? "—"} sub={`${billing?.paying_count ?? 0} paying${trialEnded.length ? ` · ${trialEnded.length} trial ended` : ""}${paymentFailed.length ? ` · ${paymentFailed.length} payment failed` : ""}`} accent={accent} c={c} />
-              <StatCard label="New (7 days)" value={overview?.salons_last_7d ?? "—"} sub="signups this week" accent={accent} c={c} />
-              <StatCard label="Total appts" value={overview?.total_appointments ?? "—"} sub={`${overview?.appointments_last_30d ?? 0} in last 30d`} accent={accent} c={c} />
-              <div data-salon-revenue style={{ display: "contents" }}>
-                <StatCard label="Salon revenue" accent={accent} c={c}
-                  value={salonRevenue.length ? (
-                    <span style={{ display: "flex", flexWrap: "wrap", columnGap: 12, rowGap: 4, fontSize: salonRevenue.length > 1 ? 22 : undefined }}>
-                      {salonRevenue.map(t => <span key={t.code} style={{ whiteSpace: "nowrap" }}>{t.symbol}{Math.round(t.total).toLocaleString("nl-NL")}</span>)}
-                    </span>
-                  ) : "—"}
-                  sub={salonRevenue.length > 1 ? "completed appts, not converted" : "completed appointments"} />
+              <div>
+                <SetSection data-recent-signups icon="sparkle" title="New salons" action={<SetButton onClick={() => go("salons", { filter: "new" })}>See all</SetButton>}>
+                  {recent.length === 0 && empty("No signups in the last 30 days.")}
+                  {recent.slice(0, 5).map(s => (
+                    <div key={s.id} style={lineStyle}>
+                      <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                        <div style={{ fontWeight: 600 }}>{salonBtn(s.id, s.business_name || "(no name)")}</div>
+                        <div style={small}>{[s.city, relTime(s.created_at), s.referred_by_name && `via ${s.referred_by_name}`].filter(Boolean).join(" · ")}</div>
+                      </div>
+                      <span data-signup-status><StatusPill badge={signupStatus(s.id).badge} /></span>
+                    </div>
+                  ))}
+                </SetSection>
+                <SetSection data-system-summary icon="instellingen" title="System" action={<SetButton onClick={() => go("system")}>Open</SetButton>}>
+                  {[["Automatic jobs", jobsText, cronDown > 0], ["Newsletters", newsText, pausedNews > 0]].map(([label, text, bad]) => (
+                    <div key={label} style={lineStyle}><span>{label}</span><span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: bad ? c.danger : c.textSub, fontWeight: bad ? 600 : 400, fontSize: 12.5 }}>
+                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: bad ? c.danger : /^(Loading|Could)/.test(text) ? c.inputBorder : c.success }} />{text}</span></div>
+                  ))}
+                </SetSection>
               </div>
-              <StatCard label="Staff accounts" value={overview?.total_staff ?? "—"} accent={accent} c={c} />
-              <StatCard label="Unique clients" value={overview?.total_clients ?? "—"} accent={accent} c={c} />
-              <StatCard label="Avg appts/salon" value={overview?.avg_appointments_per_salon ?? "—"} accent={accent} c={c} />
             </div>
 
-            {/* Revenue timeline */}
-            {sparkline && (
-              <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px", marginBottom: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
-                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>
-                    Salon revenue — last 30 days (completed appointments)
-                  </div>
-                  <div data-rev-legend style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 11, color: c.textSub }}>
-                    {sparkline.lines.map(l => (
-                      <span key={l.code} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        <svg width="18" height="6" aria-hidden="true"><line x1="1" y1="3" x2="17" y2="3" stroke={l.color} strokeWidth="2" strokeDasharray={l.dash} strokeLinecap="round" /></svg>
-                        <strong style={{ color: c.text, fontWeight: 600 }}>{l.symbol}{Math.round(l.total).toLocaleString("nl-NL")}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <svg viewBox={`0 0 ${sparkline.W} ${sparkline.H}`} preserveAspectRatio="none" style={{ width: "100%", height: 100, display: "block" }}>
-                  <defs>
-                    <linearGradient id="adminRev" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={accent} stopOpacity="0.35" />
-                      <stop offset="100%" stopColor={accent} stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  <path d={sparkline.lines[0].area} fill="url(#adminRev)" />
-                  {sparkline.lines.slice().reverse().map(l => (
-                    <path key={l.code} d={l.path} fill="none" stroke={l.color} strokeWidth="1.8" strokeDasharray={l.dash} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-                  ))}
-                </svg>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: c.textMuted, marginTop: 8, gap: 12 }}>
-                  <span>{sparkline.first}</span>
-                  <span>{sparkline.last} (today)</span>
-                </div>
-                {sparkline.lines.length > 1 && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 6, textAlign: "center" }}>Each currency is its own line; amounts are not converted.</div>}
-              </div>
-            )}
-
-            {/* Nieuwsbrieven: verstuurd, teruggekomen, stilgezet */}
-            {newsletters.length > 0 && (
-              <div data-newsletters style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px", marginBottom: 16, scrollMarginTop: 16 }}>
-                <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>Newsletters, last 90 days</div>
-                {/* Gepauzeerd eerst: daar moet iets mee gebeuren. */}
-                {[...newsletters].sort((a, b) => (b.status === "paused") - (a.status === "paused")).slice(0, newsShown).map((n, i) => {
-                  const f = newsletterFigures(n), num = (x) => Number(x || 0).toLocaleString("nl-NL");
-                  const color = n.status === "paused" ? c.danger : n.status === "sending" ? accent : n.status === "done" ? c.success : c.textMuted;
-                  const more = [
-                    n.suppressed > 0 && `${num(n.suppressed)} held back by Resend (bounced before)`,
-                    n.complained > 0 && `${num(n.complained)} spam complaint${n.complained === 1 ? "" : "s"}`,
-                    n.failed > 0 && `${num(n.failed)} not sent`,
-                    n.skipped > 0 && `${num(n.skipped)} skipped beforehand`,
-                    n.status === "paused" && (NEWS_PAUSE[n.paused_reason] || "paused"),
-                    n.status === "sending" && n.next_part_at && `next part ${fmtDateTime(n.next_part_at)}`,
-                  ].filter(Boolean).join(" · ");
-                  return (
-                    <div key={n.id} data-newsletter-row={n.status} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderTop: i ? `1px solid ${c.border}` : "none", fontSize: 13 }}>
-                      <div style={{ minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.5 }}>
-                        <div style={{ fontWeight: 500 }}>{salonBtn(n.owner_id, n.business_name || "(no name)")}</div>
-                        <div style={{ fontSize: 12, color: c.textSub }}>{n.subject}</div>
-                        <div style={{ fontSize: 12, color: c.text, marginTop: 3 }}>
-                          {num(n.sent)} of {num(n.total)} sent · {n.checked_at
-                            ? <span data-newsletter-bounced style={{ color: f.high ? c.danger : c.text, fontWeight: f.high ? 600 : 400 }}>{num(n.bounced)} came back ({f.pct.toLocaleString("nl-NL", { maximumFractionDigits: 1 })}%)</span>
-                            : <span style={{ color: c.textMuted }}>bounces not counted yet</span>}
-                        </div>
-                        {more && <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>{more}</div>}
-                      </div>
-                      <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0, fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }}>
-                        <StatusPill badge={{ label: f.badge, color }} />
-                        <div>{fmtDate(n.created_at)}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-                {newsletters.length > newsShown && (
-                  <button type="button" className="btn-ghost" data-newsletters-more onClick={() => setNewsShown(k => k + ROWS_STEP)} style={{ marginTop: 6, fontSize: 11, padding: "7px 12px" }}>Show more ({newsletters.length - newsShown})</button>
-                )}
-                <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
-                  Resend allows at most {NEWS_MAX_BOUNCE}% of all Vellu emails together to come back. Counted every few hours until 4 days after the last part, because a full mailbox is only reported hours later.
-                </div>
-              </div>
-            )}
-
-            {/* Recent signups preview */}
-            {recent.length > 0 && (
-              <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
-                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>Most recent signups</div>
-                  <button style={{ fontSize: 11, color: accent, background: "none", border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }} onClick={() => setTab("signups")}>See all <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg></button>
-                </div>
-                {recent.slice(0, 5).map(s => (
-                  <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: `1px solid ${c.border}`, fontSize: 13 }}>
-                    <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                      <div style={{ fontWeight: 500 }}>{salonBtn(s.id, s.business_name || "(no name)")}</div>
-                      <div style={{ fontSize: 11, color: c.textMuted }}>{s.email} · {s.city || "—"}{s.referred_by_name ? ` · via ${s.referred_by_name}` : ""}</div>
-                    </div>
-                    <div data-signup-status style={{ fontSize: 11, color: c.textSub, textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0 }}>
-                      <StatusPill badge={signupStatus(s.id).badge} />
-                      <div>{relTime(s.created_at)}</div>
-                    </div>
+            <SetSection icon="analytics" title="What the salons do" sub="Appointments and revenue of all salons together." style={{ marginTop: 0 }}>
+              <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 4}, minmax(0, 1fr))`, borderTop: `1px solid ${c.border}` }}>
+                {[["Appointments", overview?.total_appointments, `${num(overview?.appointments_last_30d)} in the last 30 days`], ["Clients", overview?.total_clients, "unique"], ["Staff accounts", overview?.total_staff, "with their own login"], ["Average per salon", overview?.avg_appointments_per_salon, "appointments"]].map(([label, v, sub], i) => (
+                  <div key={label} style={{ padding: `14px ${px}px`, borderLeft: i % (isMobile ? 2 : 4) ? `1px solid ${c.border}` : "none", borderTop: isMobile && i > 1 ? `1px solid ${c.border}` : "none" }}>
+                    <div style={{ fontSize: 12.5, color: c.textSub }}>{label}</div>
+                    <div style={{ fontFamily: DISP, fontSize: 28, lineHeight: 1.15, margin: "3px 0 1px" }}>{v == null ? "—" : num(v)}</div>
+                    <div style={small}>{sub}</div>
                   </div>
                 ))}
               </div>
-            )}
+              {sparkline && <div style={{ padding: `16px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Salon revenue per day</div>
+                <RevenueLines data={sparkline} />
+              </div>}
+              <div data-salon-revenue style={{ padding: `13px ${px}px`, borderTop: `1px solid ${c.border}`, display: "flex", flexWrap: "wrap", gap: "6px 18px", alignItems: "baseline", fontSize: 13, color: c.textSub }}>
+                <span>Revenue so far</span>
+                {salonRevenue.length ? salonRevenue.map(t => <span key={t.code} style={{ ...amount, color: c.text }}>{t.symbol}{Math.round(t.total).toLocaleString("nl-NL")}</span>) : "—"}
+                <span style={small}>Completed appointments. Each currency on its own, never converted.</span>
+              </div>
+            </SetSection>
           </>
         )}
 
-        {/* ── REVENUE / BILLING TAB — Vellu's OWN subscription income ── */}
-        {tab === "billing" && (
+        {/* ── SALONS ── (aanmeldingen van de laatste 30 dagen = knop "New") */}
+        {tabNow === "salons" && (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 16 }}>
-              <StatCard label="MRR" value={fmtEur(billing?.mrr_eur)} sub={`${billing?.paying_count ?? 0} paying · yearly at monthly equivalent`} accent={accent} c={c} />
-              <StatCard label="ARR" value={fmtEur(billing?.arr_eur)} sub="annual run-rate" accent={accent} c={c} />
-              <StatCard label="Collected to date" value={fmtEur(billing?.collected_total_eur)} sub={`${billing?.invoices_count ?? 0} invoices · ${fmtEur(billing?.collected_30d_eur)} last 30d`} accent={accent} c={c} />
-              <StatCard label="Trials" value={billing?.trialing_count ?? 0} sub={`${billing?.trials_ending_14d ?? 0} ending in 14 days`} accent={accent} c={c} />
-              {(billing?.churning_count ?? 0) > 0 && <StatCard label="Churning" value={billing.churning_count} sub="cancelled, access runs until the end of the paid period" accent={c.danger} c={c} />}
-              {trialEnded.length > 0 && <StatCard label="Trial ended, no plan" value={trialEnded.length} sub={trialEnded.map(s => (s.business_name || s.slug || "").trim()).join(", ")} accent={c.warning} c={c} />}
-              {paymentFailed.length > 0 && <StatCard label="Payment failed" value={paymentFailed.length} sub={paymentFailed.map(s => (s.business_name || s.slug || "").trim()).join(", ")} accent={c.danger} c={c} />}
-              {(billing?.comped_count ?? 0) > 0 && <StatCard label="Comped / free" value={billing.comped_count} sub="active, not paying and not cancelled" accent={c.textSub} c={c} />}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 14 }}>
+              <input className="input-field" type="search" data-salon-search placeholder="Search name, email, login or city" title="A Gmail address also finds the same inbox spelled with or without dots."
+                value={search} onChange={e => setSearch(e.target.value)} style={{ fontSize: 13, padding: "10px 14px", borderRadius: 8, width: isMobile ? "100%" : 300 }} />
+              <SetChips ariaLabel="Which salons" value={salonFilter} onChange={(v) => { setSalonFilter(v); setSalonShown(ROWS_STEP); }}
+                options={[["all", "All"], ["paying", "Paying"], ["trial", "Trial"], ["risk", "At risk"], ["new", "New (30 days)"], ["other", "Free or stopped"]].filter(([k]) => groupsKnown || k === "all" || k === "new").map(([value, label]) => ({ value, label: `${label} ${countIn(value)}`, attrs: { "data-salon-filter": value } }))} />
             </div>
+            <SetSection>
+              {isMobile ? (
+                <>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, padding: `0 ${px}px 12px`, marginTop: 12, fontSize: 12.5, color: c.textSub }}><span style={{ flex: 1 }}>Sort by</span>
+                    <select data-salon-sort-select aria-label="Sort by" className="input-field" value={salonSort.key} onChange={e => setSalonSort({ key: e.target.value, dir: SORT_DEFAULT_DIR[e.target.value] })} style={{ width: "auto", padding: "8px 10px", borderRadius: 8 }}>
+                      {[["created", "Newest"], ["name", "Name"], ["status", "Status"], ["seen", "Last seen"], ["booking", "Last booking"], ["appts", "Appointments"], ["revenue", "Revenue"], ["staff", "Staff"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    </select>
+                    <button type="button" data-salon-sort-dir className="btn-ghost" onClick={() => setSalonSort(s => ({ ...s, dir: -s.dir }))} aria-label="Reverse the order" title="Reverse the order" style={{ width: "auto", padding: 10, display: "inline-flex", borderRadius: 8 }}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4v16M4.5 7.5L8 4l3.5 3.5" opacity={salonSort.dir > 0 ? 1 : 0.4} /><path d="M16 20V4M12.5 16.5L16 20l3.5-3.5" opacity={salonSort.dir < 0 ? 1 : 0.4} /></svg>
+                    </button>
+                  </div>
+                  {shownSalons.slice(0, salonShown).map(s => (
+                    <button key={s.id} type="button" data-salon-row={s.slug} data-salon-open={s.id} onClick={() => setDetailId(s.id)}
+                      style={{ ...lineStyle, width: "100%", background: "none", borderLeft: "none", borderRight: "none", borderBottom: "none", textAlign: "left", font: "inherit", fontSize: 13, color: c.text, cursor: "pointer", opacity: s.deactivated_at ? 0.7 : 1 }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                          <span style={{ fontWeight: 600, fontSize: 14, minWidth: 0, overflowWrap: "anywhere" }}>{nameOf(s)}</span>
+                          <span data-salon-status><StatusPill badge={signupStatus(s.id).badge} /></span>
+                        </span>
+                        <span style={{ ...small, display: "block", overflowWrap: "anywhere" }}>{[s.city, planOf(s, subById.get(s.id)?.billing_interval)].filter(Boolean).join(" · ")}</span>
+                        <span style={{ ...small, display: "block", color: c.textSub, marginTop: 3 }}>{num(s.appt_count)} {Number(s.appt_count) === 1 ? "appointment" : "appointments"} · {fmtCur(s.country_code, s.total_revenue)} · seen {relTime(s.last_seen)}</span>
+                        {salonHints(s)}
+                      </span>
+                      <span style={{ color: c.textMuted, display: "inline-flex" }}><ChevronRight /></span>
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={table}>
+                    <thead><tr>
+                      {[
+                        ["Salon", null, "name"], ["Status", "Same words as on the Revenue page, with the plan below.", "status"], ["Staff", null, "staff"], ["Appointments", null, "appts"],
+                        ["Revenue", "Completed appointments, in the salon's own currency. Sorting compares the numbers as they are, without converting currencies.", "revenue"],
+                        ["Last seen", "Last time the owner had Vellu open (login or session refresh, about hourly while the app is open). Staff accounts not counted.", "seen"],
+                        ["Last booking", "Last time a new appointment was made, by a client online or by the salon.", "booking"],
+                        ["Signed up", null, "created"],
+                      ].map(([h, tip, key], i) => {
+                        const active = salonSort.key === key, right = key === "staff" || key === "appts" || key === "revenue";
+                        return (
+                          <th key={key} title={tip || undefined} aria-sort={active ? (salonSort.dir > 0 ? "ascending" : "descending") : undefined} style={{ padding: "13px 12px", paddingLeft: i ? 12 : px, textAlign: right ? "right" : "left", borderBottom: `1px solid ${c.border}` }}>
+                            <button type="button" data-salon-sort={key} onClick={() => setSalonSort(s => s.key === key ? { key, dir: -s.dir } : { key, dir: SORT_DEFAULT_DIR[key] })}
+                              style={{ background: "none", border: "none", padding: 0, fontFamily: "inherit", fontSize: 12, fontWeight: active ? 700 : 500, color: active ? accent : c.textMuted, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
+                              {h}
+                              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ opacity: active ? 1 : 0.35 }}>{active && salonSort.dir > 0 ? <polyline points="6 15 12 9 18 15" /> : <polyline points="6 9 12 15 18 9" />}</svg>
+                            </button>
+                          </th>
+                        );
+                      })}
+                      <th aria-hidden="true" style={{ borderBottom: `1px solid ${c.border}` }} />
+                    </tr></thead>
+                    <tbody>
+                      {shownSalons.slice(0, salonShown).map(s => (
+                        <tr key={s.id} className="vl-admin-row" data-salon-row={s.slug} onClick={() => setDetailId(s.id)} style={{ opacity: s.deactivated_at ? 0.7 : 1 }}>
+                          <td style={{ ...td, paddingLeft: px }}>
+                            {salonBtn(s.id, nameOf(s), { fontWeight: 600, fontSize: 13.5, textDecoration: "none" })}
+                            <div style={{ ...small, overflowWrap: "anywhere" }}>{s.email}{s.city ? ` · ${s.city}` : ""}</div>
+                            {salonHints(s)}
+                          </td>
+                          <td data-salon-status style={{ ...td, whiteSpace: "nowrap" }}>
+                            <StatusPill badge={signupStatus(s.id).badge} />
+                            <div style={{ ...small, marginTop: 3 }}>{planOf(s, subById.get(s.id)?.billing_interval)}</div>
+                          </td>
+                          <td style={tdR}>{s.staff_count}</td>
+                          <td style={tdR}>{num(s.appt_count)}{s.upcoming_count > 0 && <div style={small}>{num(s.upcoming_count)} upcoming</div>}</td>
+                          <td data-salon-revenue-cell style={{ ...tdR, color: c.text }}><span style={amount}>{fmtCur(s.country_code, s.total_revenue)}</span></td>
+                          <td data-last-seen style={{ ...td, whiteSpace: "nowrap" }} title={s.last_seen ? fmtDateTime(s.last_seen) : undefined}>{relTime(s.last_seen)}</td>
+                          <td style={{ ...td, whiteSpace: "nowrap" }} title={s.last_activity ? fmtDateTime(s.last_activity) : undefined}>{relTime(s.last_activity)}</td>
+                          <td style={{ ...td, whiteSpace: "nowrap" }}>{fmtDate(s.created_at)}</td>
+                          <td style={{ ...td, color: c.textMuted, paddingRight: px }}><ChevronRight /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {shownSalons.length === 0 && <div style={{ color: c.textMuted, fontSize: 13, padding: 24, textAlign: "center" }}>{loaded ? "No salons match." : "Loading…"}</div>}
+              {more(shownSalons.length, salonShown, () => setSalonShown(n => n + ROWS_STEP), { "data-salons-more": "" })}
+            </SetSection>
+          </>
+        )}
 
-            <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 16, lineHeight: 1.5 }}>
-              MRR counts salons with an active Mollie subscription, plus yearly customers with a paid invoice covering today (the yearly flow is a one-off payment, no Mollie subscription) — yearly counts at its monthly equivalent (price ÷ 12). Trials and comped/demo accounts contribute €0 until they convert. All amounts in euro — Vellu always bills in euro, whatever currency the salon itself uses.
-            </div>
+        {/* ── OMZET: het inkomen van Vellu zelf, in vier korte pagina's ── */}
+        {tabNow === "billing" && (
+          <>
+            <SetChips ariaLabel="Part of revenue" value={money} onChange={setMoney} style={{ marginBottom: 14 }}
+              options={[["subs", "Subscriptions"], ["invoices", "Invoices and VAT"], ["payments", "Payments"], ["cancel", `Cancellations${cancellations.length ? ` ${cancellations.length}` : ""}`]].map(([value, label]) => ({ value, label, attrs: { "data-money-tab": value } }))} />
 
-            {/* ── Subscription income per month / quarter / year (06-10-2026),
-                uitgebreid voor de boekhouding (12-10-2026): per periode de
-                splitsing btw-omzet / buiten de EU, een factuurlijst, een
-                btw-aangiftekaart (kwartaal) en Excel/CSV. Bron: echt geïnde
-                facturen (admin_subscription_invoices), demo's uitgesloten. ── */}
-            {(() => {
-              const nowIso = (() => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+            {money === "subs" && (
+              <>
+                <Tiles cols={3}>
+                  <Tile label="Per month (MRR)" value={eur(billing?.mrr_eur)} sub={billing ? `${billing.paying_count} paying salon${Number(billing.paying_count) === 1 ? "" : "s"}` : " "} />
+                  <Tile label="Per year (ARR)" value={eur(billing?.arr_eur)} sub="at this pace" />
+                  <Tile label="Received so far" value={eur(billing?.collected_total_eur)} sub={billing ? `${billing.invoices_count ?? 0} invoices, ${eur(billing.collected_30d_eur)} in the last 30 days` : " "} />
+                </Tiles>
+                <SetSection data-sub-status icon="analytics" title="Where the salons are" pad>
+                  {!groupsKnown ? <div style={small}>{loaded ? "Could not load the subscriptions." : "Loading…"}</div> : <StatusBar parts={STATUS_ORDER.map(([label, text, tint]) => ({ key: label, label: text, color: tint(c, accent), n: salons.filter(s => signupStatus(s.id).badge.label === label).length, onClick: () => go("salons", { filter: label === "paying" ? "paying" : label === "trial" ? "trial" : ["payment failed", "trial ended", "leaving"].includes(label) ? "risk" : "other" }) }))} />}
+                  <SetMore label="How is this counted?">
+                    MRR counts salons with an active Mollie subscription, plus yearly customers with a paid invoice covering today (the yearly flow is a one-off payment, no Mollie subscription). Yearly counts at its monthly equivalent (price ÷ 12). Trials and free or demo accounts contribute €0 until they convert. "Leaving" means cancelled, while access runs until the end of the paid period. All amounts in euro: Vellu always bills in euro, whatever currency the salon itself uses.
+                  </SetMore>
+                </SetSection>
+
+                {/* Proeven die binnen 14 dagen aflopen: het moment om te helpen. */}
+                {endingTrials.length > 0 && (
+                  <SetSection data-ending-trials icon="clock" title="Trials ending soon" sub="Within 14 days: the moment to help them choose a plan." pad>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {[...endingTrials].sort((a, b) => new Date(a.trial_ends_at) - new Date(b.trial_ends_at)).map(s => (
+                        <button key={s.id} type="button" data-salon-open={s.id} onClick={() => setDetailId(s.id)} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 8, padding: "7px 11px", fontSize: 12.5, fontFamily: "inherit", cursor: "pointer", color: c.textMuted, display: "inline-flex", gap: 7, flexWrap: "wrap" }}>
+                          <strong style={{ fontWeight: 600, color: c.text }}>{nameOf(s)}</strong>{dayOf(s.trial_ends_at)}
+                        </button>
+                      ))}
+                    </div>
+                  </SetSection>
+                )}
+
+                <SetSection data-subs icon="team" title="Per salon">
+                  {isMobile ? subs.slice(0, subsShown).map(s => (
+                    <div key={s.id} data-sub-row style={{ ...lineStyle, alignItems: "flex-start" }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600 }}>{salonBtn(s.id, nameOf(s))}</div>
+                        <div style={small}>{planOf(s, s.billing_interval)}</div><div style={small}>{subLineOf(s)}</div>{cancelNote(s)}
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}><StatusPill badge={statusBadge(s.classification, s.churning, c, accent, paidOwners.has(s.id))} />{Number(s.mrr_eur) > 0 && <div style={{ ...amount, marginTop: 6 }}>{fmtEur(s.mrr_eur)}</div>}</div>
+                    </div>
+                  )) : (
+                    <div style={{ overflowX: "auto" }}>
+                      <table style={table}>
+                        <thead><tr><th style={{ padding: `10px 12px 10px ${px}px`, textAlign: "left", fontSize: 12, fontWeight: 500, color: c.textMuted, borderBottom: `1px solid ${c.border}` }}>Salon</th>{th("Status")}{th("Plan")}{th("Next")}{th("Per month", { right: true })}<th aria-hidden="true" style={{ borderBottom: `1px solid ${c.border}`, width: px - 12 }} /></tr></thead>
+                        <tbody>
+                          {subs.slice(0, subsShown).map(s => (
+                            <tr key={s.id} data-sub-row className="vl-admin-row" onClick={() => setDetailId(s.id)}>
+                              <td style={{ ...td, paddingLeft: px }}>{salonBtn(s.id, nameOf(s), { fontWeight: 600, fontSize: 13.5, textDecoration: "none" })}{cancelNote(s)}</td>
+                              <td style={td}><StatusPill badge={statusBadge(s.classification, s.churning, c, accent, paidOwners.has(s.id))} /></td>
+                              <td style={td}>{planOf(s, s.billing_interval)}</td>
+                              <td style={{ ...td, whiteSpace: "nowrap" }}>{subLineOf(s)}</td>
+                              <td style={{ ...tdR, color: Number(s.mrr_eur) > 0 ? c.text : c.textMuted }}><span style={amount}>{fmtEur(s.mrr_eur)}</span></td>
+                              <td style={{ borderBottom: `1px solid ${c.border}` }} />
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {subs.length === 0 && empty("No subscriptions yet.")}
+                  {more(subs.length, subsShown, () => setSubsShown(n => n + ROWS_STEP), { "data-subs-more": "" })}
+                </SetSection>
+              </>
+            )}
+
+            {/* Abonnementsomzet per maand/kwartaal/jaar (06-10-2026), voor de
+                boekhouding (12-10-2026): per periode de splitsing btw-omzet /
+                buiten de EU, een factuurlijst, een btw-aangiftekaart (kwartaal)
+                en Excel/CSV. Bron: echt geïnde facturen, demo's uitgesloten. */}
+            {money === "invoices" && (() => {
+              const nowIso = localIso(new Date(now));
               const y = nowIso.slice(0, 4);
               const prevIso = (() => {
-                const d = new Date(now); const yy = d.getFullYear(), mm = d.getMonth();
-                const p = revView === "month" ? new Date(yy, mm - 1, 1) : revView === "quarter" ? new Date(yy, mm - 3, 1) : new Date(yy - 1, 0, 1);
-                return `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, "0")}-01`;
+                const d = new Date(now), yy = d.getFullYear(), mm = d.getMonth();
+                return localIso(revView === "month" ? new Date(yy, mm - 1, 1) : revView === "quarter" ? new Date(yy, mm - 3, 1) : new Date(yy - 1, 0, 1));
               })();
               // Periodesommen uit de facturen.
               const groups = new Map();
@@ -1177,9 +1321,6 @@ export default function AdminDashboard({ onLogout }) {
               const cur = groups.get(curKey), prev = groups.get(prevKey);
               const ytdInv = subInvoices.filter((i) => String(i.issued_on || "").startsWith(y));
               const ytdTotal = ytdInv.reduce((s, i) => s + (Number(i.total_eur) || 0), 0);
-              const ytdNlEx = ytdInv.filter(isNlVat).reduce((s, i) => s + (Number(i.amount_excl_vat) || 0), 0);
-              const ytdNlVat = ytdInv.filter(isNlVat).reduce((s, i) => s + (Number(i.vat_amount) || 0), 0);
-              const ytdOut = ytdInv.filter((i) => !isNlVat(i)).reduce((s, i) => s + (Number(i.total_eur) || 0), 0);
               // Gekozen periode: zelf aangeklikt, anders de huidige als die
               // facturen heeft, anders de meest recente met facturen.
               const selKey = (revSel && groups.has(revSel)) ? revSel : (cur ? curKey : rows[0]?.key || null);
@@ -1188,272 +1329,177 @@ export default function AdminDashboard({ onLogout }) {
               // Btw op een factuur aan een salon buiten Nederland: staat erop,
               // dus wel afdragen (art. 37 Wet OB) — apart melden.
               const vatAbroad = selInvoices.filter((i) => isNlVat(i) && i.country_code && i.country_code !== "NL");
-              const unit = revView === "month" ? "month" : revView === "quarter" ? "quarter" : "year";
+              const unit = revView;
               const maxTot = Math.max(1, ...rows.map((r) => r.total));
-              const pill = (on) => ({ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", padding: "6px 10px", borderRadius: 8, cursor: "pointer", border: `1px solid ${on ? accent : c.border}`, background: on ? `${accent}1a` : "transparent", color: on ? accent : c.textSub, fontFamily: "inherit" });
-              const th = (h, left) => <th key={h} style={{ padding: "10px 12px", textAlign: left ? "left" : "right", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, whiteSpace: "nowrap" }}>{h}</th>;
-              const td = { padding: "10px 12px", textAlign: "right", color: c.textSub, whiteSpace: "nowrap" };
-              const splitSub = (g) => g ? `${fmtEur(g.nlEx)} taxable + ${fmtEur(g.nlVat)} VAT · ${fmtEur(g.outTotal)} outside EU` : "no invoices";
+              const count = (n) => `${n} invoice${n === 1 ? "" : "s"}`;
               const selLabel = selKey ? periodLabelOf(revView, selKey) : "";
               const nlEx = sel ? r2(sel.nlEx) : 0, nlVat = sel ? r2(sel.nlVat) : 0;
+              const bar = (r) => (
+                <div aria-hidden="true" style={{ height: 8, borderRadius: 3, background: c.bgCardHover, overflow: "hidden", display: "flex", gap: r.nlEx && r.outTotal ? 2 : 0 }}>
+                  <div style={{ height: "100%", width: `${((r.nlEx + r.nlVat) / maxTot) * 100}%`, background: accent }} />
+                  <div style={{ height: "100%", width: `${(r.outTotal / maxTot) * 100}%`, background: `${accent}66` }} />
+                </div>
+              );
+              const legend = (col, text) => <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 3, background: col }} />{text}</span>;
+              const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+              const vatPill = (i) => <StatusPill badge={{ label: isNlVat(i) ? "NL VAT 21%" : "Outside EU", color: isNlVat(i) ? accent : c.textSub }} />;
               return (
-                <div data-sub-revenue style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "14px 18px", marginBottom: 16 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-                    <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>Subscription income — collected by Vellu</div>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      {[["month", "Monthly"], ["quarter", "Quarterly"], ["year", "Yearly"]].map(([k, l]) => (
-                        <button key={k} type="button" data-rev-view={k} onClick={() => { setRevView(k); setRevSel(null); }} style={pill(revView === k)}>{l}</button>
-                      ))}
-                    </div>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 14 }}>
-                    <StatCard label={`This ${unit}`} value={fmtEur(cur?.total)} sub={`${periodLabelOf(revView, curKey)} · ${cur?.invoices.length ?? 0} invoices · ${splitSub(cur)}`} accent={accent} c={c} />
-                    <StatCard label={`Previous ${unit}`} value={fmtEur(prev?.total)} sub={`${periodLabelOf(revView, prevKey)} · ${prev?.invoices.length ?? 0} invoices · ${splitSub(prev)}`} accent={c.textSub} c={c} />
-                    <StatCard label="This year to date" value={fmtEur(ytdTotal)} sub={`${y} · ${fmtEur(ytdNlEx)} taxable + ${fmtEur(ytdNlVat)} VAT · ${fmtEur(ytdOut)} outside EU · ${ytdInv.length} invoices`} accent={accent} c={c} />
-                  </div>
-                  {rows.length === 0 ? (
-                    <div style={{ fontSize: 12, color: c.textMuted }}>No paid invoices yet.</div>
-                  ) : (<>
-                    <div style={{ overflowX: "auto" }}>
-                      <table data-rev-table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                        <thead>
-                          <tr style={{ background: c.bg, borderBottom: `1px solid ${c.border}` }}>
-                            {th("Period", true)}{th("Invoices")}{th("Salons")}{th("Taxable (excl. VAT)")}{th("VAT 21%")}{th("Outside EU (no VAT)")}{th("Total")}{th("", true)}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.map((r) => {
-                            const on = r.key === selKey;
-                            return (
-                              <tr key={r.key} data-rev-row={r.key} onClick={() => setRevSel(r.key)} title="Show the invoices of this period"
-                                style={{ borderBottom: `1px solid ${c.border}`, cursor: "pointer", background: on ? `${accent}12` : "transparent" }}>
-                                <td style={{ padding: "10px 12px", fontWeight: on ? 700 : 500, color: on ? accent : c.text, whiteSpace: "nowrap" }}>{periodLabelOf(revView, r.key)}</td>
-                                <td style={td}>{r.invoices.length}</td>
-                                <td style={td}>{r.salons.size}</td>
-                                <td style={td}>{fmtEur2(r.nlEx)}</td>
-                                <td style={td}>{fmtEur2(r.nlVat)}</td>
-                                <td style={td}>{fmtEur2(r.outTotal)}</td>
-                                <td style={{ ...td, color: accent, fontFamily: "'Cormorant Garamond',serif", fontSize: 16 }}>{fmtEur2(r.total)}</td>
-                                <td style={{ padding: "10px 12px", width: "22%" }}>
-                                  <div style={{ height: 8, borderRadius: 4, background: c.bg, overflow: "hidden", display: "flex" }}>
-                                    <div style={{ height: "100%", width: `${Math.round(((r.nlEx + r.nlVat) / maxTot) * 100)}%`, background: accent }} />
-                                    <div style={{ height: "100%", width: `${Math.round((r.outTotal / maxTot) * 100)}%`, background: `${accent}66` }} />
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div style={{ fontSize: 11, color: c.textMuted, marginTop: 8 }}>Click a period to see its invoices. Bar: dark = Dutch VAT revenue, light = outside the EU.</div>
+                <div data-sub-revenue>
+                  <Tiles cols={3}>
+                    <Tile label={`This ${unit}`} value={fmtEur(cur?.total)} sub={`${periodLabelOf(revView, curKey)}, ${count(cur?.invoices.length ?? 0)}`} />
+                    <Tile label={`Last ${unit}`} value={fmtEur(prev?.total)} sub={`${periodLabelOf(revView, prevKey)}, ${count(prev?.invoices.length ?? 0)}`} />
+                    <Tile label="This year so far" value={fmtEur(ytdTotal)} sub={`${y}, ${count(ytdInv.length)}`} />
+                  </Tiles>
 
-                    {sel && (
-                      <div data-rev-period style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${c.border}` }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-                          <div style={{ fontSize: 13, fontWeight: 600 }}>{selLabel} · {selInvoices.length} invoices · {fmtEur2(sel.total)}</div>
-                          <div style={{ display: "flex", gap: 6 }}>
-                            <button type="button" data-rev-xlsx className="btn-ghost" style={{ padding: "7px 12px", fontSize: 11 }} onClick={() => downloadInvoicesXlsx(selInvoices, selLabel, selKey)}>Download Excel</button>
-                            <button type="button" data-rev-csv className="btn-ghost" style={{ padding: "7px 12px", fontSize: 11 }} onClick={() => downloadInvoicesCsv(selInvoices, selKey)}>Download CSV</button>
-                          </div>
-                        </div>
-
-                        {/* Btw-aangifte (per kwartaal): rubriek 1a direct af te lezen. */}
-                        {revView === "quarter" ? (
-                          <div data-vat-return style={{ background: `${accent}0d`, border: `1px solid ${accent}33`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
-                            <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: accent, marginBottom: 8 }}>Btw-aangifte {selLabel} — abonnementsomzet</div>
-                            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: "6px 18px", fontSize: 12, alignItems: "baseline" }}>
-                              <div style={{ color: c.textLabel, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em" }}>Rubriek</div>
-                              <div style={{ color: c.textLabel, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "right" }}>Omzet</div>
-                              <div style={{ color: c.textLabel, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "right" }}>Btw</div>
-                              <div>1a Leveringen/diensten belast met hoog tarief</div>
-                              <div data-vat-1a-omzet style={{ textAlign: "right", fontWeight: 700 }}>€ {Math.floor(nlEx).toLocaleString("nl-NL")}</div>
-                              <div data-vat-1a-btw style={{ textAlign: "right", fontWeight: 700 }}>€ {Math.floor(nlVat).toLocaleString("nl-NL")}</div>
-                              <div style={{ color: c.textMuted, fontSize: 11 }}>exact, {sel.nlCount} invoices</div>
-                              <div style={{ textAlign: "right", color: c.textMuted, fontSize: 11 }}>{fmtEur2(nlEx)}</div>
-                              <div style={{ textAlign: "right", color: c.textMuted, fontSize: 11 }}>{fmtEur2(nlVat)}</div>
-                              <div>Buiten de EU — niet opgeven ({sel.outCount} invoices)</div>
-                              <div style={{ textAlign: "right", color: c.textSub }}>{fmtEur2(sel.outTotal)}</div>
-                              <div style={{ textAlign: "right", color: c.textMuted }}>—</div>
-                            </div>
-                            <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
-                              Afgerond in hele euro's in je voordeel. De rest van rubriek 1 en rubriek 2 en 3 blijven leeg voor de abonnementen. Rubriek 4a/4b en 5b komen uit je inkoopfacturen (Vercel, Supabase, Resend, Anthropic, Mollie-kosten e.d.), niet uit Vellu. Vellu geeft geen fiscaal advies.
-                            </div>
-                            {vatAbroad.length > 0 && (
-                              <div data-vat-abroad style={{ fontSize: 11, color: c.warning, marginTop: 8, lineHeight: 1.5 }}>
-                                {vatAbroad.length === 1 ? "1 invoice" : `${vatAbroad.length} invoices`} to a salon outside the Netherlands carried 21% VAT ({vatAbroad.map((i) => `${i.invoice_number} ${i.business_name} ${i.country_code}`).join(", ")}). The VAT is on the invoice, so it is included in 1a and must be paid (art. 37 Wet OB).
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12 }}>The VAT return is quarterly — switch to Quarterly to see the rubriek 1a figures.</div>
-                        )}
-
-                        <div style={{ overflowX: "auto" }}>
-                          <table data-rev-invoices style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                            <thead>
-                              <tr style={{ background: c.bg, borderBottom: `1px solid ${c.border}` }}>
-                                {th("Date", true)}{th("Invoice", true)}{th("Salon", true)}{th("Country", true)}{th("Plan", true)}{th("Excl. VAT")}{th("VAT")}{th("Total")}{th("VAT treatment", true)}{th("Mollie", true)}
+                  <SetSection icon="money" title="Received per period" sub={isMobile ? "Tap a period to see its invoices below." : "Click a period to see its invoices below."}
+                    action={!isMobile && <SetChips size="sm" ariaLabel="Per month, quarter or year" value={revView} onChange={(k) => { setRevView(k); setRevSel(null); }} options={REV_VIEWS} />}>
+                    {isMobile && <SetChips size="sm" ariaLabel="Per month, quarter or year" value={revView} onChange={(k) => { setRevView(k); setRevSel(null); }} options={REV_VIEWS} style={{ padding: `0 ${px}px 12px` }} />}
+                    {rows.length === 0 ? empty("No paid invoices yet.") : isMobile ? (
+                      <div data-rev-table>
+                        {rows.map((r) => { const on = r.key === selKey; return (
+                          <button key={r.key} type="button" data-rev-row={r.key} aria-pressed={on} onClick={() => setRevSel(r.key)} style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderTop: `1px solid ${c.border}`, background: on ? `${accent}14` : "transparent", padding: `12px ${px}px`, font: "inherit", color: c.text, cursor: "pointer" }}>
+                            <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 7 }}><strong style={{ fontSize: 13.5, fontWeight: 600, color: on ? accent : c.text }}>{periodLabelOf(revView, r.key)}</strong><span style={amount}>{fmtEur2(r.total)}</span></span>
+                            {bar(r)}
+                            <span style={{ ...small, display: "block", marginTop: 6 }}>{count(r.invoices.length)}, {r.salons.size} salon{r.salons.size === 1 ? "" : "s"} · {fmtEur2(r.nlEx)} + {fmtEur2(r.nlVat)} VAT · {fmtEur2(r.outTotal)} outside EU</span>
+                          </button>
+                        ); })}
+                      </div>
+                    ) : (
+                      <div style={{ overflowX: "auto" }}>
+                        <table data-rev-table style={table}>
+                          <thead><tr>
+                            <th style={{ padding: `10px 12px 10px ${px}px`, textAlign: "left", fontSize: 12, fontWeight: 500, color: c.textMuted, borderBottom: `1px solid ${c.border}` }}>Period</th>
+                            {th("Invoices", { right: true })}{th("Salons", { right: true })}{th("Taxable (excl. VAT)", { right: true })}{th("VAT 21%", { right: true })}{th("Outside EU (no VAT)", { right: true })}{th("Total", { right: true })}{th("", { key: "bar" })}
+                          </tr></thead>
+                          <tbody>
+                            {rows.map((r) => { const on = r.key === selKey; return (
+                              <tr key={r.key} className="vl-admin-row" data-rev-row={r.key} onClick={() => setRevSel(r.key)} title="Show the invoices of this period" style={{ background: on ? `${accent}14` : "transparent" }}>
+                                <td style={{ ...td, paddingLeft: px, whiteSpace: "nowrap" }}><button type="button" aria-pressed={on} style={{ background: "none", border: "none", padding: 0, font: "inherit", fontWeight: on ? 700 : 500, color: on ? accent : c.text, cursor: "pointer" }}>{periodLabelOf(revView, r.key)}</button></td>
+                                <td style={tdR}>{r.invoices.length}</td><td style={tdR}>{r.salons.size}</td><td style={tdR}>{fmtEur2(r.nlEx)}</td><td style={tdR}>{fmtEur2(r.nlVat)}</td><td style={tdR}>{fmtEur2(r.outTotal)}</td>
+                                <td style={{ ...tdR, color: c.text }}><span style={amount}>{fmtEur2(r.total)}</span></td>
+                                <td style={{ ...td, width: "22%", paddingRight: px }}>{bar(r)}</td>
                               </tr>
-                            </thead>
-                            <tbody>
-                              {selInvoices.map((i) => (
-                                <tr key={i.invoice_number} style={{ borderBottom: `1px solid ${c.border}` }}>
-                                  <td style={{ ...td, textAlign: "left" }}>{new Date(`${i.issued_on}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" })}</td>
-                                  <td style={{ ...td, textAlign: "left", fontFamily: "monospace", color: c.text }}>{i.invoice_number}</td>
-                                  <td style={{ ...td, textAlign: "left", color: c.text }}>{i.business_name || "—"}</td>
-                                  <td style={{ ...td, textAlign: "left" }}>{i.country_code || "—"}</td>
-                                  <td style={{ ...td, textAlign: "left", textTransform: "capitalize" }}>{[i.plan, i.billing_interval].filter(Boolean).join(" · ")}</td>
-                                  <td style={td}>{fmtEur2(i.amount_excl_vat)}</td>
-                                  <td style={td}>{isNlVat(i) ? fmtEur2(i.vat_amount) : "—"}</td>
-                                  <td style={{ ...td, color: c.text, fontWeight: 600 }}>{fmtEur2(i.total_eur)}</td>
-                                  <td style={{ ...td, textAlign: "left" }}>
-                                    <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", padding: "3px 8px", borderRadius: 6, color: isNlVat(i) ? accent : c.textSub, background: isNlVat(i) ? `${accent}1a` : c.bg, border: `1px solid ${isNlVat(i) ? `${accent}44` : c.border}` }}>{isNlVat(i) ? "NL VAT 21%" : "Outside EU"}</span>
-                                  </td>
-                                  <td style={{ ...td, textAlign: "left", fontFamily: "monospace", fontSize: 10, color: c.textMuted }}>{i.mollie_payment_id || "—"}</td>
-                                </tr>
-                              ))}
-                              <tr style={{ borderTop: `2px solid ${c.border}` }}>
-                                <td colSpan={5} style={{ ...td, textAlign: "left", fontWeight: 700, color: c.text }}>Total {selLabel}</td>
-                                <td style={{ ...td, fontWeight: 700, color: c.text }}>{fmtEur2(selInvoices.reduce((s, i) => s + (Number(i.amount_excl_vat) || 0), 0))}</td>
-                                <td style={{ ...td, fontWeight: 700, color: c.text }}>{fmtEur2(selInvoices.reduce((s, i) => s + (Number(i.vat_amount) || 0), 0))}</td>
-                                <td style={{ ...td, fontWeight: 700, color: accent }}>{fmtEur2(sel.total)}</td>
-                                <td colSpan={2} />
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
+                            ); })}
+                          </tbody>
+                        </table>
                       </div>
                     )}
-                  </>)}
-                  <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
-                    Based on invoices actually paid via Mollie (invoice date, Dutch time), demo salons excluded. Taxable = invoices with 21% Dutch VAT; outside EU = invoices without VAT to salons in the Caribbean Netherlands, Aruba, Curaçao or Sint Maarten. A yearly subscription lands in full in the month it was paid; MRR above spreads it over twelve months. Mollie pays out net of its fees: those fees are a cost on Mollie's own invoices.
-                  </div>
+                    <div style={{ padding: `12px ${px}px 14px`, borderTop: isMobile ? `1px solid ${c.border}` : "none" }}>
+                      <div style={{ ...small, display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>{legend(accent, "With Dutch VAT")}{legend(`${accent}66`, "Outside the EU")}</div>
+                      <SetMore label="How is this counted?">
+                        Based on invoices actually paid via Mollie (invoice date, Dutch time), demo salons excluded. Taxable = invoices with 21% Dutch VAT; outside EU = invoices without VAT to salons in the Caribbean Netherlands, Aruba, Curaçao or Sint Maarten. A yearly subscription lands in full in the month it was paid; MRR spreads it over twelve months. Mollie pays out net of its fees: those fees are a cost on Mollie's own invoices.
+                      </SetMore>
+                    </div>
+                  </SetSection>
+
+                  {sel && (
+                    <>
+                      {/* Btw-aangifte (per kwartaal): rubriek 1a direct af te lezen. */}
+                      {revView === "quarter" ? (
+                        <SetSection data-vat-return icon="clipboardText" title={`Btw-aangifte ${selLabel}`} sub="Alleen de omzet uit abonnementen." pad>
+                          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: `9px ${isMobile ? 14 : 28}px`, fontSize: 13, alignItems: "baseline", maxWidth: 720 }}>
+                            <div style={small}>Rubriek</div><div style={{ ...small, textAlign: "right" }}>Omzet</div><div style={{ ...small, textAlign: "right" }}>Btw</div>
+                            <div style={{ fontWeight: 600 }}>1a Leveringen/diensten belast met hoog tarief</div>
+                            <div data-vat-1a-omzet style={{ textAlign: "right", fontFamily: DISP, fontSize: 26, lineHeight: 1, whiteSpace: "nowrap" }}>€ {Math.floor(nlEx).toLocaleString("nl-NL")}</div>
+                            <div data-vat-1a-btw style={{ textAlign: "right", fontFamily: DISP, fontSize: 26, lineHeight: 1, whiteSpace: "nowrap" }}>€ {Math.floor(nlVat).toLocaleString("nl-NL")}</div>
+                            <div style={small}>precies, {count(sel.nlCount)}</div><div style={{ ...small, textAlign: "right" }}>{fmtEur2(nlEx)}</div><div style={{ ...small, textAlign: "right" }}>{fmtEur2(nlVat)}</div>
+                            <div style={{ color: c.textSub }}>Buiten de EU, niet opgeven ({count(sel.outCount)})</div><div style={{ textAlign: "right", color: c.textSub }}>{fmtEur2(sel.outTotal)}</div><div style={{ textAlign: "right", color: c.textMuted }}>—</div>
+                          </div>
+                          {vatAbroad.length > 0 && (
+                            <SetNote data-vat-abroad tone="warn" style={{ marginTop: 14 }}>
+                              {vatAbroad.length === 1 ? "1 invoice" : `${vatAbroad.length} invoices`} to a salon outside the Netherlands carried 21% VAT ({vatAbroad.map((i) => `${i.invoice_number} ${i.business_name} ${i.country_code}`).join(", ")}). The VAT is on the invoice, so it is included in 1a and must be paid (art. 37 Wet OB).
+                            </SetNote>
+                          )}
+                          <SetMore label="Uitleg bij de aangifte">
+                            Afgerond in hele euro's in je voordeel. De rest van rubriek 1 en rubriek 2 en 3 blijven leeg voor de abonnementen. Rubriek 4a/4b en 5b komen uit je inkoopfacturen (Vercel, Supabase, Resend, Anthropic, Mollie-kosten e.d.), niet uit Vellu. Vellu geeft geen fiscaal advies.
+                          </SetMore>
+                        </SetSection>
+                      ) : <SetNote style={{ marginBottom: 14 }} action={<SetButton onClick={() => { setRevView("quarter"); setRevSel(null); }}>Show quarters</SetButton>}>The VAT return is per quarter.</SetNote>}
+
+                      <SetSection data-rev-period icon="facturen" title={`Invoices ${selLabel}`} sub={`${count(selInvoices.length)}, ${fmtEur2(sel.total)}`}
+                        action={<div style={{ display: "flex", gap: 6 }}>
+                          <SetButton data-rev-xlsx icon={isMobile ? undefined : "download"} aria-label="Download Excel" onClick={() => downloadInvoicesXlsx(selInvoices, selLabel, selKey)}>Excel</SetButton>
+                          <SetButton data-rev-csv icon={isMobile ? undefined : "download"} aria-label="Download CSV" onClick={() => downloadInvoicesCsv(selInvoices, selKey)}>CSV</SetButton>
+                        </div>}>
+                        {isMobile ? (
+                          <div data-rev-invoices>
+                            {selInvoices.map((i) => (
+                              <div key={i.invoice_number} style={lineStyle}>
+                                <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{i.business_name || "—"}</div><div style={small}>{day(i.issued_on)} · {i.country_code || "—"}</div><div style={small}>{planOf(i, i.billing_interval)}</div><div style={{ ...small, fontFamily: MONO, fontSize: 11, overflowWrap: "anywhere" }}>{i.invoice_number}<span style={{ display: "block", fontSize: 10 }}>{i.mollie_payment_id}</span></div></div>
+                                <div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ ...amount, marginBottom: 5 }}>{fmtEur2(i.total_eur)}</div>{vatPill(i)}{isNlVat(i) && <div style={{ ...small, fontSize: 11, marginTop: 4 }}>{fmtEur2(i.amount_excl_vat)} + {fmtEur2(i.vat_amount)} VAT</div>}</div>
+                              </div>
+                            ))}
+                            <div data-rev-total style={{ ...lineStyle, fontWeight: 700 }}><span>Total {selLabel}</span><span style={{ textAlign: "right" }}><span style={{ ...amount, display: "block" }}>{fmtEur2(sel.total)}</span><span style={{ ...small, fontWeight: 400 }}>{fmtEur2(selInvoices.reduce((s, i) => s + (Number(i.amount_excl_vat) || 0), 0))} + {fmtEur2(selInvoices.reduce((s, i) => s + (Number(i.vat_amount) || 0), 0))} VAT</span></span></div>
+                          </div>
+                        ) : (
+                          <div style={{ overflowX: "auto" }}>
+                            <table data-rev-invoices style={{ ...table, fontSize: 12.5 }}>
+                              <thead><tr>
+                                <th style={{ padding: `10px 12px 10px ${px}px`, textAlign: "left", fontSize: 12, fontWeight: 500, color: c.textMuted, borderBottom: `1px solid ${c.border}` }}>Date</th>
+                                {th("Invoice")}{th("Salon")}{th("Country")}{th("Plan")}{th("Excl. VAT", { right: true })}{th("VAT", { right: true })}{th("Total", { right: true })}{th("VAT treatment")}{th("Mollie")}
+                              </tr></thead>
+                              <tbody>
+                                {selInvoices.map((i) => (
+                                  <tr key={i.invoice_number}>
+                                    <td style={{ ...td, padding: `9px 12px 9px ${px}px`, whiteSpace: "nowrap" }}>{day(i.issued_on)}</td>
+                                    <td style={{ ...td, padding: "9px 12px", fontFamily: MONO, fontSize: 11.5, color: c.text, whiteSpace: "nowrap" }}>{i.invoice_number}</td>
+                                    <td style={{ ...td, padding: "9px 12px", color: c.text, fontWeight: 500 }}>{i.business_name || "—"}</td>
+                                    <td style={{ ...td, padding: "9px 12px" }}>{i.country_code || "—"}</td>
+                                    <td style={{ ...td, padding: "9px 12px", whiteSpace: "nowrap" }}>{planOf(i, i.billing_interval)}</td>
+                                    <td style={{ ...tdR, padding: "9px 12px" }}>{fmtEur2(i.amount_excl_vat)}</td>
+                                    <td style={{ ...tdR, padding: "9px 12px" }}>{isNlVat(i) ? fmtEur2(i.vat_amount) : "—"}</td>
+                                    <td style={{ ...tdR, padding: "9px 12px", color: c.text, fontWeight: 600 }}>{fmtEur2(i.total_eur)}</td>
+                                    <td style={{ ...td, padding: "9px 12px" }}>{vatPill(i)}</td>
+                                    <td style={{ ...td, padding: `9px ${px}px 9px 12px`, fontFamily: MONO, fontSize: 10.5, color: c.textMuted }}>{i.mollie_payment_id || "—"}</td>
+                                  </tr>
+                                ))}
+                                <tr>
+                                  <td colSpan={5} style={{ padding: `12px 12px 14px ${px}px`, fontWeight: 700 }}>Total {selLabel}</td>
+                                  {["amount_excl_vat", "vat_amount"].map(k => <td key={k} style={{ ...tdR, border: "none", fontWeight: 700, color: c.text }}>{fmtEur2(selInvoices.reduce((s, i) => s + (Number(i[k]) || 0), 0))}</td>)}
+                                  <td style={{ ...tdR, border: "none", fontWeight: 700, color: c.text }}>{fmtEur2(sel.total)}</td><td colSpan={2} />
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </SetSection>
+                    </>
+                  )}
                 </div>
               );
             })()}
 
-            {/* Trials ending soon — the conversion window worth chasing */}
-            {endingTrials.length > 0 && (
-              <div style={{ background: `${accent}0d`, border: `1px solid ${accent}33`, borderRadius: 16, padding: "14px 18px", marginBottom: 16 }}>
-                <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: accent, marginBottom: 8 }}>Trials ending soon — conversion window</div>
-                {endingTrials.map(s => (
-                  <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", fontSize: 13 }}>
-                    <span style={{ fontWeight: 500 }}>{s.business_name} <span style={{ color: c.textMuted, fontSize: 11, textTransform: "capitalize" }}>· {s.plan}</span></span>
-                    <span style={{ color: c.textSub, fontSize: 12 }}>trial ends {fmtDate(s.trial_ends_at)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Per-salon subscriptions */}
-            <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, overflow: "hidden" }}>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ background: c.bg, borderBottom: `1px solid ${c.border}` }}>
-                      {["Salon", "Plan", "Status", "Interval", "MRR", "Renews / trial ends"].map(h => (
-                        <th key={h} style={{ padding: "12px 14px", textAlign: "left", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel }}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {subs.slice(0, subsShown).map(s => {
-                      const everPaid = paidOwners.has(s.id);
-                      const badge = statusBadge(s.classification, s.churning, c, accent, everPaid);
-                      // Opgezegd (loopt af of al gestopt): de laatste opzegging
-                      // met reden onder de naam. Opnieuw betalend = niet tonen.
-                      const leaving = s.churning || s.classification === "cancelled";
-                      const lc = leaving ? lastCancelByOwner.get(s.id) : null;
-                      return (
-                        <tr key={s.id} style={{ borderBottom: `1px solid ${c.border}` }}>
-                          <td style={{ padding: "12px 14px" }}>
-                            {salonBtn(s.id, s.business_name || "(no name)", { fontWeight: 500 })}
-                            {lc && (
-                              <div data-sub-cancel-reason style={{ fontSize: 11, color: c.textMuted, marginTop: 3, lineHeight: 1.4, maxWidth: 360 }}>
-                                Cancelled {fmtDate(lc.created_at)} · <span style={{ color: lc.reason ? c.textSub : c.textMuted }}>{cancelReasonLabel(lc.reason)}</span>
-                                {lc.note && <span style={{ color: c.textSub }}> — “{lc.note}”</span>}
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ padding: "12px 14px", color: c.textSub, textTransform: "capitalize" }}>{s.plan || "—"}</td>
-                          <td style={{ padding: "12px 14px" }}>
-                            <StatusPill badge={badge} />
-                          </td>
-                          <td style={{ padding: "12px 14px", color: c.textMuted, fontSize: 11 }}>{s.billing_interval || "—"}</td>
-                          <td style={{ padding: "12px 14px", color: Number(s.mrr_eur) > 0 ? accent : c.textMuted, fontFamily: "'Cormorant Garamond',serif", fontSize: 15 }}>{fmtEur(s.mrr_eur)}</td>
-                          <td style={{ padding: "12px 14px", color: c.textMuted, fontSize: 11 }}>
-                            {s.churning
-                              ? (s.plan_expires_at ? `ends ${fmtDate(s.plan_expires_at)}` : "ends at period end")
-                              : s.classification === "paying"
-                                ? (s.plan_expires_at ? `renews ${fmtDate(s.plan_expires_at)}` : "active")
-                                : s.classification === "trialing"
-                                  ? (s.trial_ends_at ? `trial ends ${fmtDate(s.trial_ends_at)}` : "trial")
-                                  : s.classification === "past_due"
-                                    ? (everPaid
-                                      ? (s.plan_expires_at ? `unpaid since ${fmtDate(s.plan_expires_at)}` : "unpaid")
-                                      : (s.trial_ends_at ? `trial ended ${fmtDate(s.trial_ends_at)}` : "trial ended"))
-                                    : s.classification === "cancelled" && s.plan_expires_at
-                                      ? `ended ${fmtDate(s.plan_expires_at)}`
-                                      : "—"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {subs.length === 0 && <tr><td colSpan={6} style={{ padding: "24px", textAlign: "center", color: c.textMuted, fontSize: 12 }}>No subscriptions yet.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              {subs.length > subsShown && (
-                <div style={{ padding: "10px 14px" }}>
-                  <button type="button" className="btn-ghost" data-subs-more onClick={() => setSubsShown(n => n + ROWS_STEP)} style={{ fontSize: 11, padding: "7px 12px" }}>Show more ({subs.length - subsShown})</button>
-                </div>
-              )}
-            </div>
-
             {/* Betalingen (ronde 3, 12-11-2026): alles wat Mollie meldde, ook
-                checkouts die een salon opende maar niet afmaakte. Tot nu toe
+                checkouts die een salon opende maar niet afmaakte. Tot dan toe
                 zag niemand dat Brilliant Beauty op 10-09 vijf keer begon. */}
-            {(() => {
+            {money === "payments" && (() => {
               const problems = payFeed.filter(e => e.status === "expired" || e.status === "failed");
               const list = payFilter === "problems" ? problems : payFeed;
-              const toneCol = { ok: c.success, warn: c.warning, bad: c.danger, muted: c.textMuted };
               return (
-                <div data-payments style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "14px 18px", marginTop: 16 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 6 }}>
-                    <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>Payments — last 120 days</div>
-                    <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                      {[["all", `All (${payFeed.length})`], ["problems", `Not finished or failed (${problems.length})`]].map(([k, l]) => (
-                        <button key={k} type="button" data-pay-filter={k} onClick={() => { setPayFilter(k); setPayShown(ROWS_STEP); }}
-                          style={{ fontSize: 11, padding: "5px 10px", borderRadius: 8, border: `1px solid ${payFilter === k ? accent : c.border}`, background: payFilter === k ? `${accent}1a` : "transparent", color: payFilter === k ? accent : c.textSub, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
-                      ))}
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 8 }}>Everything Mollie reported: payments, monthly charges, and checkouts a salon opened but did not finish. Amounts in euro.</div>
-                  {list.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: 16, textAlign: "center" }}>Nothing here.</div>}
+                <SetSection data-payments icon="creditcard" title="Payments" sub="Everything Mollie reported in the last 120 days, also checkouts a salon opened but did not finish."
+                  action={!isMobile && payChips(problems.length)}>
+                  {isMobile && <div style={{ padding: `0 ${px}px 12px` }}>{payChips(problems.length)}</div>}
+                  {list.length === 0 && empty("Nothing here.")}
                   {list.slice(0, payShown).map(e => {
                     const p = paymentLabel(e);
                     // Afgebroken of mislukt, maar daarna toch betaald: geen probleem meer.
                     const paidLater = paidLaterOf(e);
                     return (
-                      <div key={e.id} data-pay-row={p.tone} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${c.border}`, fontSize: 12 }}>
-                        <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-                          <span style={{ color: paidLater ? c.textSub : toneCol[p.tone], fontWeight: 600 }}>{p.label}</span>
-                          <span style={{ color: c.textSub }}> · {salonById.has(e.owner_id) ? salonBtn(e.owner_id, nameOf(e), { color: c.textSub }) : (e.business_name || "(deleted salon)")}</span>
-                          {paidLater && <span data-paid-later style={{ marginLeft: 8, fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: c.success, background: `${c.success}1a`, borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" }}>paid later</span>}
-                          {e.description && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>{e.description}</div>}
+                      <div key={e.id} data-pay-row={p.tone} style={lineStyle}>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 11, minWidth: 0 }}>
+                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: paidLater ? c.textMuted : payTone[p.tone], marginTop: 6, flexShrink: 0 }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600 }}>{salonById.has(e.owner_id) ? salonBtn(e.owner_id, nameOf(e), { fontWeight: 600 }) : (e.business_name || "(deleted salon)")}</div>
+                            <div style={{ ...small, color: p.tone === "ok" || p.tone === "muted" || paidLater ? c.textMuted : payTone[p.tone] }}>{p.label}{paidLater && <span data-paid-later style={{ marginLeft: 8 }}><StatusPill badge={{ label: "paid later", color: c.success }} /></span>}</div>
+                            {e.description && <div style={small}>{e.description}</div>}
+                          </div>
                         </div>
-                        <div style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                          <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 15, color: p.tone === "ok" ? c.text : c.textMuted }}>{fmtEur2(e.amount_eur)}</div>
-                          <div style={{ fontSize: 10, color: c.textMuted }}>{fmtDateTime(e.created_at)}</div>
-                        </div>
+                        <div style={{ whiteSpace: "nowrap", textAlign: "right" }}><div style={{ ...amount, color: p.tone === "ok" ? c.text : c.textMuted }}>{fmtEur2(e.amount_eur)}</div><div style={small}>{fmtDateTime(e.created_at)}</div></div>
                       </div>
                     );
                   })}
-                  {list.length > payShown && (
-                    <button type="button" className="btn-ghost" data-pay-more onClick={() => setPayShown(n => n + ROWS_STEP)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({list.length - payShown})</button>
-                  )}
-                </div>
+                  {more(list.length, payShown, () => setPayShown(n => n + ROWS_STEP), { "data-pay-more": "" })}
+                </SetSection>
               );
             })()}
 
@@ -1462,8 +1508,8 @@ export default function AdminDashboard({ onLogout }) {
                 welke mail, geopend, checkout gestart, betaald. Plus de
                 herinneringen die sinds de invoering zonder link de deur uit
                 gingen (het maken van de link mislukte: oude dashboardknop). */}
-            {(() => {
-              const toneCol = { ok: c.success, warn: c.warning, bad: c.danger, muted: c.textMuted, sub: c.textSub };
+            {money === "payments" && (() => {
+              const toneCol = { ...payTone, sub: c.textSub };
               const OPEN = new Set(["open", "pending", "authorized"]);
               const stateOf = (l) => {
                 const n = Number(l.payments_created) || 0;
@@ -1486,416 +1532,138 @@ export default function AdminDashboard({ onLogout }) {
                 if (!purpose || t < PAY_LINKS_SINCE || now - t > 30 * 864e5) return false;
                 return !payLinks.some(l => l.owner_id === m.owner_id && l.purpose === purpose && Math.abs(new Date(l.created_at).getTime() - t) <= 15 * 60e3);
               });
-              const chip = (label, n, col) => (
-                <span style={{ fontSize: 11, padding: "4px 10px", borderRadius: 6, border: `1px solid ${c.border}`, background: c.bg, color: c.text }}>
-                  {label} <strong style={{ color: col, marginLeft: 4 }}>{n}</strong>
-                </span>
-              );
-              const salonOf = (id, fallback) => salonById.has(id) ? salonBtn(id, nameOf(salonById.get(id)), { color: c.textSub }) : (fallback || "(deleted salon)");
+              const salonOf = (id, fallback) => salonById.has(id) ? salonBtn(id, nameOf(salonById.get(id)), { fontWeight: 600 }) : (fallback || "(deleted salon)");
               return (
-                <div data-pay-links style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "14px 18px", marginTop: 16 }}>
-                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>Pay links — from payment mails</div>
-                  <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 10, lineHeight: 1.5 }}>
-                    Since 8 Dec 2026 the mails Payment failed, Trial ends in 3 days, Trial has ended and Yearly plan: renew now have a "Pay now" button, so the owner can pay without logging in. Every mail makes one link; it works 7 days.
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                    {chip("Sent", payLinks.length, accent)}
-                    {chip("Opened", nOpened, accent)}
-                    {chip("Paid with the link", nPaid, c.success)}
-                    {missing.length > 0 && chip("Sent without a link", missing.length, c.danger)}
-                  </div>
+                <SetSection data-pay-links icon="link" title="Pay links" sub={`${payLinks.length} sent, ${nOpened} opened, ${nPaid} paid with the link${missing.length ? `, ${missing.length} mail${missing.length === 1 ? "" : "s"} without a link` : ""}.`}>
                   {missing.length > 0 && (
-                    <div data-pay-links-missing style={{ border: `1px solid ${c.danger}55`, background: `${c.danger}0f`, borderRadius: 8, padding: "10px 12px", marginBottom: 10 }}>
-                      <div style={{ fontSize: 12, color: c.danger, fontWeight: 600, marginBottom: 4 }}>
-                        {missing.length === 1 ? "1 mail went out without a pay link" : `${missing.length} mails went out without a pay link`}
-                      </div>
-                      <div style={{ fontSize: 11, color: c.textSub, marginBottom: 6, lineHeight: 1.5 }}>
-                        Making the link failed, so the mail had the old "log in to your dashboard" button (or it did not go out at all). The send-emails logs say why ("betaallink").
-                      </div>
-                      {missing.map((m, i) => (
-                        <div key={i} style={{ fontSize: 12, padding: "4px 0", borderTop: i ? `1px solid ${c.border}` : "none", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                          <span>{salonOf(m.owner_id)} <span style={{ color: c.textMuted }}>· {emailKindLabel(m.kind)}</span></span>
-                          <span style={{ fontSize: 10, color: c.textMuted }}>{fmtDateTime(m.sent_at)}</span>
-                        </div>
-                      ))}
+                    <div style={{ padding: `0 ${px}px 14px` }}>
+                      <SetNote data-pay-links-missing tone="danger">
+                        <strong style={{ fontWeight: 600 }}>{missing.length === 1 ? "1 mail went out without a pay link" : `${missing.length} mails went out without a pay link`}</strong>
+                        <div style={{ color: c.textSub }}>Making the link failed, so the mail had the old "log in to your dashboard" button (or it did not go out at all). The send-emails logs say why ("betaallink").</div>
+                        {missing.map((m, i) => (
+                          <div key={i} style={{ padding: "5px 0", borderTop: `1px solid ${c.border}`, marginTop: i ? 0 : 6, display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                            <span>{salonOf(m.owner_id)} <span style={{ color: c.textMuted }}>· {emailKindLabel(m.kind)}</span></span><span style={small}>{fmtDateTime(m.sent_at)}</span>
+                          </div>
+                        ))}
+                      </SetNote>
                     </div>
                   )}
-                  {rows.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: 16, textAlign: "center" }}>No pay links yet. The first one appears here when a payment mail goes out.</div>}
+                  {rows.length === 0 && empty("No pay links yet. The first one appears here when a payment mail goes out.")}
                   {rows.slice(0, linkShown).map(({ l, s }) => (
-                    <div key={l.id} data-pay-link-row={s.tone} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${c.border}`, fontSize: 12 }}>
-                      <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-                        <span style={{ color: toneCol[s.tone], fontWeight: 600 }}>{s.label}</span>
-                        <span style={{ color: c.textSub }}> · {salonOf(l.owner_id, l.business_name || l.slug)}</span>
-                        <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>
-                          {PAY_LINK_LABEL[l.purpose] || l.purpose} · <span style={{ textTransform: "capitalize" }}>{l.plan}</span> {l.billing_interval} · {s.note}
-                        </div>
+                    <div key={l.id} data-pay-link-row={s.tone} style={lineStyle}>
+                      <div style={{ minWidth: 0 }}>
+                        <div>{salonOf(l.owner_id, l.business_name || l.slug)}</div>
+                        <div style={small}>{PAY_LINK_LABEL[l.purpose] || l.purpose} · {planOf(l, l.billing_interval)}</div><div style={small}>sent {fmtDateTime(l.created_at)}</div>
                       </div>
-                      <div style={{ whiteSpace: "nowrap", textAlign: "right", fontSize: 10, color: c.textMuted }}>sent {fmtDateTime(l.created_at)}</div>
+                      <div style={{ textAlign: "right" }}><div style={{ color: toneCol[s.tone], fontWeight: 600, fontSize: 12.5 }}>{s.label}</div><div style={small}>{s.note}</div></div>
                     </div>
                   ))}
-                  {rows.length > linkShown && (
-                    <button type="button" className="btn-ghost" data-pay-links-more onClick={() => setLinkShown(n => n + ROWS_STEP)} style={{ marginTop: 10, fontSize: 11, padding: "7px 12px" }}>Show more ({rows.length - linkShown})</button>
-                  )}
-                  <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
-                    "Opened" can also be a mail scanner that opens links. Links disappear 30 days after they expire. Payment-failed mails are not logged on their own, so only the reminder mails are checked for a missing link.
+                  {more(rows.length, linkShown, () => setLinkShown(n => n + ROWS_STEP), { "data-pay-links-more": "" })}
+                  <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
+                    <SetMore label="What is a pay link?">
+                      Since 8 Dec 2026 the mails Payment failed, Trial ends in 3 days, Trial has ended and Yearly plan: renew now have a "Pay now" button, so the owner can pay without logging in. Every mail makes one link; it works 7 days. "Opened" can also be a mail scanner that opens links. Links disappear 30 days after they expire. Payment-failed mails are not logged on their own, so only the reminder mails are checked for a missing link.
+                    </SetMore>
                   </div>
-                </div>
+                </SetSection>
               );
             })()}
 
             {/* Opzeggingen met reden (14-10-2026): de salon kiest in het
                 opzegvenster optioneel een reden en kan iets toelichten. Elke
                 opzegging staat hier, ook zonder reden. */}
-            {(() => {
+            {money === "cancel" && (() => {
               const tally = new Map();
               for (const x of cancellations) { const k = x.reason || ""; tally.set(k, (tally.get(k) || 0) + 1); }
               const tallyRows = [...tally.entries()].sort((a, b) => b[1] - a[1] || (a[0] ? 0 : 1) - (b[0] ? 0 : 1));
               return (
-                <div data-cancellations style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "14px 18px", marginTop: 16 }}>
-                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 10 }}>
-                    Cancellations — why salons leave{cancellations.length ? ` · ${cancellations.length}` : ""}
-                  </div>
-                  {cancellations.length === 0 ? (
-                    <div style={{ fontSize: 12, color: c.textMuted }}>No cancellations yet.</div>
-                  ) : (<>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-                      {tallyRows.map(([k, n]) => (
-                        <span key={k || "none"} style={{ fontSize: 11, padding: "4px 10px", borderRadius: 6, border: `1px solid ${c.border}`, background: c.bg, color: k ? c.text : c.textMuted }}>
-                          {cancelReasonLabel(k || null)} <strong style={{ color: accent, marginLeft: 4 }}>{n}</strong>
-                        </span>
-                      ))}
-                    </div>
-                    <div style={{ overflowX: "auto" }}>
-                      <table data-cancellations-table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                        <thead>
-                          <tr style={{ background: c.bg, borderBottom: `1px solid ${c.border}` }}>
-                            {["Date", "Salon", "Plan", "Reason", "Note", "Access"].map(h => (
-                              <th key={h} style={{ padding: "10px 12px", textAlign: "left", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, whiteSpace: "nowrap" }}>{h}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {cancellations.map(x => (
-                            <tr key={x.id} style={{ borderBottom: `1px solid ${c.border}`, verticalAlign: "top" }}>
-                              <td style={{ padding: "10px 12px", color: c.textSub, whiteSpace: "nowrap" }}>{fmtDate(x.created_at)}</td>
-                              <td style={{ padding: "10px 12px", color: c.text, fontWeight: 500 }}>{x.business_name || "—"}</td>
-                              <td style={{ padding: "10px 12px", color: c.textSub, textTransform: "capitalize", whiteSpace: "nowrap" }}>{[x.plan, x.billing_interval].filter(Boolean).join(" · ") || "—"}</td>
-                              <td style={{ padding: "10px 12px", color: x.reason ? c.text : c.textMuted }}>{cancelReasonLabel(x.reason)}</td>
-                              <td style={{ padding: "10px 12px", color: c.textSub, minWidth: 180, maxWidth: 420, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{x.note || <span style={{ color: c.textMuted }}>—</span>}</td>
-                              <td style={{ padding: "10px 12px", color: c.textMuted, whiteSpace: "nowrap" }}>{x.mode === "immediate" ? "ended at once" : x.access_until ? `until ${fmtDate(x.access_until)}` : "until period end"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>)}
-                  <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
-                    The reason is optional in the cancel window; cancellations from before 14 Oct 2026 have none. Turning off automatic payment during a trial is not a cancellation and is not listed.
-                  </div>
-                </div>
-              );
-            })()}
-          </>
-        )}
-
-        {/* ── SALONS TAB ── */}
-        {tab === "salons" && (
-          <>
-            <div style={{ marginBottom: 12 }}>
-              <input
-                className="input-field"
-                placeholder="Search by name, email or login, slug, or city…"
-                title="A Gmail address also finds the same inbox spelled with or without dots."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                style={{ fontSize: 13, padding: "10px 14px", width: "100%", maxWidth: 400 }}
-              />
-            </div>
-            {salonActionMsg && (
-              <div data-salon-action-msg style={{ fontSize: 12, lineHeight: 1.5, color: /^(Failed|Mollie|Deleting|The name|Deactivate the|The demo|You are|This login|Logins could)/.test(salonActionMsg) ? c.danger : c.success, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "10px 14px", marginBottom: 12, display: "flex", justifyContent: "space-between", gap: 12 }}>
-                <span>{salonActionMsg}</span>
-                <button type="button" onClick={() => setSalonActionMsg("")} aria-label="Close" style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", fontSize: 16, lineHeight: 1 }}>&times;</button>
-              </div>
-            )}
-            <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, overflow: "hidden" }}>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ background: c.bg, borderBottom: `1px solid ${c.border}` }}>
-                      {/* 14-10-2026: "Last activity" was de laatste nieuwe
-                          afspraak; nu "Last booking", en "Last seen" = wanneer
-                          de eigenaar de app laatst open had (admin_salons_list). */}
-                      {[
-                        ["Salon", null, "name"], ["Status", "Subscription status (same labels as the Revenue tab), with the plan below.", "status"], ["Staff", null, "staff"], ["Appts", null, "appts"],
-                        ["Revenue", "Completed appointments, in the salon's own currency. Sorting compares the numbers as they are, without converting currencies.", "revenue"],
-                        ["Last seen", "Last time the owner had Vellu open (login or session refresh, about hourly while the app is open). Staff accounts not counted.", "seen"],
-                        ["Last booking", "Last time a new appointment was made, by a client online or by the salon.", "booking"],
-                        ["Signed up", null, "created"], ["GCal"],
-                        ["Actions", "Deactivate: reversible (billing stops, booking page closed, logins blocked, data kept). Delete: only after deactivating; removes everything except your invoices."],
-                      ].map(([h, tip, key]) => {
-                        const active = key && salonSort.key === key;
-                        return (
-                          <th key={h} title={tip || undefined} aria-sort={active ? (salonSort.dir > 0 ? "ascending" : "descending") : undefined} style={{ padding: "12px 14px", textAlign: "left", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: active ? accent : c.textLabel, whiteSpace: "nowrap" }}>
-                            {key ? (
-                              <button type="button" data-salon-sort={key} onClick={() => setSalonSort(s => s.key === key ? { key, dir: -s.dir } : { key, dir: SORT_DEFAULT_DIR[key] })}
-                                style={{ background: "none", border: "none", padding: 0, font: "inherit", letterSpacing: "inherit", textTransform: "inherit", color: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                {h}
-                                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ opacity: active ? 1 : 0.35 }}>
-                                  {active && salonSort.dir > 0 ? <polyline points="6 15 12 9 18 15" /> : <polyline points="6 9 12 15 18 9" />}
-                                </svg>
-                              </button>
-                            ) : <span style={{ cursor: tip ? "help" : undefined }}>{h}</span>}
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedSalons.slice(0, salonShown).map(s => (
-                      <tr key={s.id} data-salon-row={s.slug} style={{ borderBottom: `1px solid ${c.border}`, opacity: s.deactivated_at ? 0.7 : 1 }}>
-                        <td style={{ padding: "12px 14px" }}>
-                          {salonBtn(s.id, s.business_name || "(no name)", { fontWeight: 500 })}
-                          <div style={{ fontSize: 10, color: c.textMuted }}>{s.email} · {s.city || "—"}</div>
-                          {/* Login-adres wijkt af van het profieladres: dan weet
-                              de salon vaak niet waarmee ze inlogt. */}
-                          {(() => {
-                            const lg = loginById.get(s.id);
-                            const rel = lg?.login_email ? addrRelation(lg.login_email, s.email) : "same";
-                            return rel === "different" || rel === "gmail_variant" ? (
-                              <div data-salon-login-differs style={{ fontSize: 10, color: c.warning, marginTop: 2 }}>Login: {lg.login_email}</div>
-                            ) : null;
-                          })()}
-                          {s.deactivated_at && (
-                            <div data-salon-deactivated style={{ fontSize: 10, color: c.danger, marginTop: 3 }}>
-                              Deactivated {fmtDate(s.deactivated_at)}{s.deactivated_reason ? ` · ${s.deactivated_reason}` : ""}
-                            </div>
-                          )}
-                        </td>
-                        <td data-salon-status style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
-                          <StatusPill badge={signupStatus(s.id).badge} />
-                          <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4, textTransform: "capitalize" }}>{[s.plan, subById.get(s.id)?.billing_interval].filter(Boolean).join(" · ") || "—"}</div>
-                        </td>
-                        <td style={{ padding: "12px 14px", color: c.textSub }}>{s.staff_count}</td>
-                        <td style={{ padding: "12px 14px", color: c.textSub }}>
-                          {s.appt_count}
-                          <div style={{ fontSize: 9, color: c.textMuted }}>{`${s.completed_count}\u00a0done · ${s.upcoming_count}\u00a0upcoming`}</div>
-                          {apptRestOf(s) && (
-                            <div data-appt-rest style={{ fontSize: 9, color: c.textMuted }} title={APPT_REST_TITLE}>{apptRestOf(s)}</div>
-                          )}
-                        </td>
-                        <td data-salon-revenue-cell style={{ padding: "12px 14px", color: accent, fontFamily: "'Cormorant Garamond',serif", fontSize: 15, whiteSpace: "nowrap" }}>{fmtCur(s.country_code, s.total_revenue)}</td>
-                        <td data-last-seen style={{ padding: "12px 14px", color: c.textSub, fontSize: 11, whiteSpace: "nowrap" }} title={s.last_seen ? fmtDateTime(s.last_seen) : undefined}>
-                          {relTime(s.last_seen)}
-                          {/* Nooit teruggekomen na het aanmelden: het signaal
-                              om te bellen, en anders niet te zien. */}
-                          {s.last_seen && s.created_at && new Date(s.last_seen).getTime() - new Date(s.created_at).getTime() < 3_600_000 && now - new Date(s.created_at).getTime() > 864e5 && (
-                            <div style={{ fontSize: 9, color: c.warning }}>only at signup</div>
-                          )}
-                        </td>
-                        <td style={{ padding: "12px 14px", color: c.textMuted, fontSize: 11, whiteSpace: "nowrap" }} title={s.last_activity ? fmtDateTime(s.last_activity) : undefined}>{relTime(s.last_activity)}</td>
-                        <td style={{ padding: "12px 14px", color: c.textMuted, fontSize: 11 }}>{fmtDate(s.created_at)}</td>
-                        <td style={{ padding: "12px 14px", color: s.google_connected ? c.success : c.textMuted, fontSize: 14 }}>{s.google_connected ? <span role="img" aria-label="connected" style={{ display: "inline-flex" }}><NavIcon name="check" size={14} color="currentColor" /></span> : "—"}</td>
-                        <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
-                          {!s.deactivated_at ? (
-                            <button type="button" data-salon-deactivate className="btn-ghost" onClick={() => { setSalonReason(""); setSalonAction({ kind: "deactivate", salon: s }); }}
-                              style={{ fontSize: 10, padding: "6px 10px", color: c.danger, borderColor: `${c.danger}55` }}>Deactivate</button>
-                          ) : (
-                            <span style={{ display: "inline-flex", gap: 6 }}>
-                              <button type="button" data-salon-reactivate className="btn-ghost" onClick={() => setSalonAction({ kind: "reactivate", salon: s })}
-                                style={{ fontSize: 10, padding: "6px 10px" }}>Reactivate</button>
-                              <button type="button" data-salon-delete className="btn-ghost" onClick={() => { setSalonConfirm(""); setSalonAction({ kind: "delete", salon: s }); }}
-                                style={{ fontSize: 10, padding: "6px 10px", color: "#fff", background: c.danger, borderColor: c.danger }}>Delete</button>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                    {visibleSalons.length === 0 && (
-                      <tr><td colSpan={10} style={{ padding: "24px", textAlign: "center", color: c.textMuted, fontSize: 12 }}>No salons match.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {sortedSalons.length > salonShown && (
-                <div style={{ padding: "10px 14px" }}>
-                  <button type="button" className="btn-ghost" data-salons-more onClick={() => setSalonShown(n => n + ROWS_STEP)} style={{ fontSize: 11, padding: "7px 12px" }}>Show more ({sortedSalons.length - salonShown})</button>
-                </div>
-              )}
-            </div>
-
-            {/* Bevestigen: deactiveren (reden optioneel), heractiveren, of
-                definitief verwijderen (salonnaam of slug overtikken). */}
-            {salonAction && (() => {
-              const { kind, salon } = salonAction;
-              const name = salon.business_name || salon.slug;
-              const norm = (v) => String(v || "").trim().toLowerCase();
-              const typedOk = kind !== "delete" || [norm(salon.slug), norm(salon.business_name)].includes(norm(salonConfirm));
-              return (
-                <div onClick={() => !salonActionBusy && setSalonAction(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 400 }}>
-                  <div onClick={e => e.stopPropagation()} data-salon-action-modal={kind} role="dialog" aria-modal="true"
-                    style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 480, width: "100%", color: c.text, maxHeight: "calc(100vh - 48px)", overflowY: "auto" }}>
-                    <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, marginBottom: 10 }}>
-                      {kind === "deactivate" ? `Deactivate ${name}?` : kind === "reactivate" ? `Reactivate ${name}?` : `Delete ${name} permanently?`}
-                    </div>
-                    <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.6, marginBottom: 14 }}>
-                      {kind === "deactivate" && <>
-                        <div>This can be undone. What happens:</div>
-                        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                          <li>Billing stops: every Mollie subscription and mandate of this salon is cancelled.</li>
-                          <li>The booking page shows "no longer taking online bookings" and the salon disappears from vellu.cc.</li>
-                          <li>The owner and staff can no longer sign in; they see that the account is deactivated.</li>
-                          <li>No more automatic emails to their clients (reminders, reviews, birthdays …).</li>
-                          <li>All data stays: appointments, clients, services, photos, invoices.</li>
-                        </ul>
-                      </>}
-                      {kind === "reactivate" && <>
-                        Logins work again, the booking page opens and the salon shows on vellu.cc again. Billing does not restart by itself: if their paid period is over, they choose a plan in the app.
-                      </>}
-                      {kind === "delete" && <>
-                        <div style={{ color: c.danger, fontWeight: 600 }}>This cannot be undone.</div>
-                        <div style={{ marginTop: 6 }}>Removed: the account and staff logins, all appointments, clients, services, photos, reviews and settings, and the Mollie customer.</div>
-                        <div style={{ marginTop: 6 }}>Kept: your invoices to this salon, with their name and details, for the 7-year tax retention. Nightly backups keep a copy for up to 30 days.</div>
-                      </>}
-                    </div>
-                    {kind === "deactivate" && (
-                      <div style={{ marginBottom: 14 }}>
-                        <label style={{ display: "block", fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginBottom: 6 }}>Reason (optional, only for you)</label>
-                        <input className="input-field" data-salon-reason value={salonReason} maxLength={300} onChange={e => setSalonReason(e.target.value)} placeholder="e.g. requested by the owner" style={{ width: "100%", fontSize: 13, padding: "10px 12px" }} />
-                      </div>
-                    )}
-                    {kind === "delete" && (
-                      <div style={{ marginBottom: 14 }}>
-                        <label style={{ display: "block", fontSize: 11, color: c.textSub, marginBottom: 6 }}>Type <strong style={{ color: c.text }}>{salon.slug}</strong> to confirm</label>
-                        <input className="input-field" data-salon-confirm value={salonConfirm} onChange={e => setSalonConfirm(e.target.value)} autoComplete="off" style={{ width: "100%", fontSize: 13, padding: "10px 12px", fontFamily: "monospace" }} />
-                      </div>
-                    )}
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" className="btn-ghost" disabled={salonActionBusy} onClick={() => setSalonAction(null)} style={{ flex: 1 }}>Cancel</button>
-                      <button type="button" className="btn-primary" data-salon-action-go disabled={salonActionBusy || !typedOk} onClick={runSalonAction}
-                        style={{ flex: 1, opacity: salonActionBusy || !typedOk ? 0.5 : 1, ...(kind === "reactivate" ? {} : { background: c.danger, color: "#fff" }) }}>
-                        {salonActionBusy ? "Working…" : kind === "deactivate" ? "Deactivate" : kind === "reactivate" ? "Reactivate" : "Delete permanently"}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-          </>
-        )}
-
-        {/* ── SIGNUPS TAB ── */}
-        {tab === "signups" && (
-          <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px" }}>
-            <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 12 }}>
-              Signups in the last 30 days — {recent.length} total
-            </div>
-            {recent.length === 0 && (
-              <div style={{ color: c.textMuted, fontSize: 12, padding: 20, textAlign: "center" }}>No signups yet.</div>
-            )}
-            {recent.map(s => (
-              <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 0", borderBottom: `1px solid ${c.border}` }}>
-                <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                  <div style={{ fontWeight: 500, fontSize: 13 }}>{salonBtn(s.id, s.business_name || "(no name)")}</div>
-                  <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>
-                    {s.email} · {s.city || "—"} · /{s.slug}
-                    {s.referred_by_name && <span style={{ color: accent }}> · referred by {s.referred_by_name}</span>}
-                  </div>
-                </div>
-                {(() => {
-                  const st = signupStatus(s.id);
-                  return (
-                    <div data-signup-status style={{ textAlign: "right", fontSize: 11, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0 }}>
-                      <StatusPill badge={st.badge} />
-                      {st.note && <div style={{ color: c.textSub, fontSize: 10 }}>{st.note}</div>}
-                      <div style={{ color: c.textMuted }}>{fmtDateTime(s.created_at)}</div>
-                    </div>
-                  );
-                })()}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* ── ONBOARDING TAB (24-10-2026): wie loopt vast + geüploade prijslijsten ── */}
-        {tab === "onboarding" && (
-          <>
-            <div data-onboarding-stuck style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px", marginBottom: 16 }}>
-              <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>Needs a nudge — {stuck.length}</div>
-              <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12 }}>Salons with an empty booking page, or at most one booking four days after signing up (the same rule as the activation email). Deactivated salons and the demo are left out.</div>
-              {stuck.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: 16, textAlign: "center" }}>Everyone is up and running.</div>}
-              {stuck.length > 0 && (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                    <thead>
-                      <tr style={{ borderBottom: `1px solid ${c.border}` }}>
-                        {["Salon", "Missing", "Signed up", "Last seen", "Status", "Services", "Bookings", "Emails sent", "Price list"].map(h => (
-                          <th key={h} style={{ padding: "8px 10px", textAlign: "left", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, whiteSpace: "nowrap" }}>{h}</th>
+                <SetSection data-cancellations icon="logout" title="Why salons leave" sub="The reason is optional, so it can be empty.">
+                  {cancellations.length === 0 ? empty("No cancellations yet.") : (
+                    <>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: `0 ${px}px 14px` }}>
+                        {tallyRows.map(([k, n]) => (
+                          <span key={k || "none"} style={{ fontSize: 12.5, padding: "6px 11px", borderRadius: 8, border: `1px solid ${c.border}`, color: k ? c.text : c.textMuted }}>{cancelReasonLabel(k || null)} <strong style={{ marginLeft: 4, color: c.text }}>{n}</strong></span>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {stuck.map(o => (
-                        <tr key={o.id} data-onboarding-row={o.slug} style={{ borderBottom: `1px solid ${c.border}` }}>
-                          <td style={{ padding: "10px" }}>
-                            {salonBtn(o.id, o.business_name || "(no name)", { fontWeight: 500 })}
-                            <div style={{ fontSize: 10, color: c.textMuted }}><a href={`mailto:${o.email}`} style={{ color: "inherit" }}>{o.email}</a> · {o.country_code || "—"}</div>
-                          </td>
-                          <td style={{ padding: "10px", color: c.warning, whiteSpace: "nowrap" }}>{o.why === "no_services" ? "No services" : o.appts ? "Only 1 booking" : "No bookings yet"}</td>
-                          <td style={{ padding: "10px", color: c.textMuted, whiteSpace: "nowrap" }}>{fmtDate(o.created_at)}</td>
-                          <td style={{ padding: "10px", color: c.textMuted, whiteSpace: "nowrap" }} title={o.last_seen ? fmtDateTime(o.last_seen) : undefined}>{relTime(o.last_seen)}</td>
-                          <td style={{ padding: "10px", whiteSpace: "nowrap", fontSize: 11 }}>
-                            {(() => { const st = signupStatus(o.id); return <><StatusPill badge={st.badge} />{st.note && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 4 }}>{st.note}</div>}</>; })()}
-                          </td>
-                          <td style={{ padding: "10px", color: c.textSub }}>{o.visible_services}{o.services !== o.visible_services ? ` (${o.services})` : ""}</td>
-                          <td style={{ padding: "10px", color: c.textSub }}>{o.appts}</td>
-                          <td data-onboarding-emails style={{ padding: "10px", fontSize: 10, color: c.textSub, whiteSpace: "nowrap", lineHeight: 1.6 }}>
-                            {(emailsByOwner.get(o.id) || []).length === 0 ? <span style={{ color: c.textMuted }}>—</span> : (emailsByOwner.get(o.id) || []).map((m, k) => (
-                              <div key={k} title={emailKindLabel(m.kind)} style={{ color: m.kind === "no_services" || m.kind === "no_bookings" ? c.text : c.textSub }}>
-                                {EMAIL_KIND_SHORT[m.kind] || m.kind} <span style={{ color: c.textMuted }}>· {dayOf(m.sent_at)}</span>
-                              </div>
-                            ))}
-                          </td>
-                          <td style={{ padding: "10px", fontSize: 11, whiteSpace: "nowrap", color: o.last_import_status === "failed" || o.last_import_status === "empty" ? c.danger : c.textSub }}>
-                            {o.last_import_at ? `${o.last_import_status}${o.last_import_found != null ? ` · ${o.last_import_found} found` : ""}${o.last_import_added != null ? ` · ${o.last_import_added} added` : ""}` : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <div data-price-imports style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px" }}>
-              <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>Uploaded price lists — {priceImports.length}</div>
-              <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12 }}>Every "read my price list" attempt. When reading failed (or found nothing), open the photo and help the salon; the files stay private.</div>
-              {priceImports.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: 16, textAlign: "center" }}>No price lists uploaded yet.</div>}
-              {priceImports.map(p => {
-                const bad = p.status === "failed" || p.status === "empty";
-                return (
-                  <div key={p.id} data-price-import-admin={p.status} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 0", borderBottom: `1px solid ${c.border}` }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 500, fontSize: 13 }}>{p.business_name || "(no name)"} <span style={{ fontSize: 11, color: c.textMuted, fontWeight: 400 }}>· {fmtDateTime(p.created_at)}</span></div>
-                      <div style={{ fontSize: 11, color: bad ? c.danger : c.textSub, marginTop: 2 }}>
-                        {p.status === "ok" ? `${p.services_found} found${p.applied_at ? ` · ${p.services_added} added` : " · not added (yet)"}` : p.status === "empty" ? "Nothing recognised" : p.status === "processing" ? "Still reading (or stopped halfway)" : `Failed${p.error ? `: ${String(p.error).slice(0, 120)}` : ""}`}
                       </div>
+                      <div data-cancellations-table>
+                        {cancellations.map(x => (
+                          <div key={x.id} style={{ ...lineStyle, alignItems: "flex-start" }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 600 }}>{salonById.has(x.owner_id) ? salonBtn(x.owner_id, nameOf(x)) : (x.business_name || "—")}</div>
+                              <div style={{ color: x.reason ? c.textSub : c.textMuted, marginTop: 2 }}>{cancelReasonLabel(x.reason)}</div>
+                              {x.note && <div style={{ color: c.textSub, marginTop: 4, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxWidth: 560 }}>“{x.note}”</div>}
+                            </div>
+                            <div style={{ ...small, textAlign: "right", flexShrink: 0 }}><div style={{ color: c.text }}>{fmtDate(x.created_at)}</div><div>{planOf(x, x.billing_interval)}</div><div>{x.mode === "immediate" ? "ended at once" : x.access_until ? `access until ${fmtDate(x.access_until)}` : "until period end"}</div></div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
+                    <SetMore label="What is listed here?">Cancellations from before 14 Oct 2026 have no reason. Turning off automatic payment during a trial is not a cancellation and is not listed.</SetMore>
+                  </div>
+                </SetSection>
+              );
+            })()}
+          </>
+        )}
+
+        {/* ── ONBOARDING (24-10-2026): wie loopt vast + geüploade prijslijsten ── */}
+        {tabNow === "onboarding" && (
+          <>
+            <SetSection data-onboarding-stuck icon="target" title="Needs a nudge" sub={stuck.length ? `${stuck.length} salon${stuck.length === 1 ? "" : "s"} with an empty booking page, or at most one booking four days after signing up.` : undefined}>
+              {stuck.length === 0 && empty(loaded ? "Everyone is up and running." : "Loading…")}
+              {stuck.map(o => {
+                const st = signupStatus(o.id), mails = emailsByOwner.get(o.id) || [], badImport = o.last_import_status === "failed" || o.last_import_status === "empty";
+                return (
+                  <div key={o.id} data-onboarding-row={o.slug} style={{ borderTop: `1px solid ${c.border}`, padding: `15px ${px}px` }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>{salonBtn(o.id, o.business_name || "(no name)", { fontWeight: 600, fontSize: 14 })}<StatusPill badge={{ label: o.why === "no_services" ? "No services" : o.appts ? "Only 1 booking" : "No bookings yet", color: c.warning }} /></div>
+                        <div style={{ ...small, marginTop: 2, overflowWrap: "anywhere" }}><a href={`mailto:${o.email}`} style={{ color: "inherit" }}>{o.email}</a> · {o.country_code || "—"}</div>
+                      </div>
+                      <div style={{ textAlign: isMobile ? "left" : "right" }}><StatusPill badge={st.badge} />{st.note && <div style={{ ...small, marginTop: 3 }}>{st.note}</div>}</div>
                     </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {(Array.isArray(p.files) ? p.files : []).map((f, i) => (
-                        <button key={f.path} type="button" className="btn-ghost" disabled={!!fileBusy} onClick={() => openPriceFile(f.path)} style={{ fontSize: 10, padding: "6px 10px" }}>
-                          {fileBusy === f.path ? "…" : `${f.type === "application/pdf" ? "PDF" : "Photo"} ${i + 1}`}
-                        </button>
+                    <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 6}, minmax(0, 1fr))`, gap: "10px 14px", marginTop: 12 }}>
+                      {[["Signed up", fmtDate(o.created_at)], ["Last seen", relTime(o.last_seen)], ["Services", `${o.visible_services}${o.services !== o.visible_services ? ` (of ${o.services})` : ""}`], ["Bookings", o.appts],
+                        ["Emails sent", mails.length ? <span data-onboarding-emails>{mails.map((m, k) => <span key={k} title={emailKindLabel(m.kind)} style={{ display: "block" }}>{EMAIL_KIND_SHORT[m.kind] || m.kind}, {dayOf(m.sent_at)}</span>)}</span> : "none"],
+                        ["Price list", o.last_import_at ? <span style={{ color: badImport ? c.danger : undefined }}>{o.last_import_status}{o.last_import_found != null ? `, ${o.last_import_found} found` : ""}{o.last_import_added != null ? `, ${o.last_import_added} added` : ""}</span> : "none"]].map(([k, v]) => (
+                        <div key={k} style={{ minWidth: 0 }}><div style={small}>{k}</div><div style={{ fontSize: 13, marginTop: 1, overflowWrap: "anywhere" }}>{v}</div></div>
                       ))}
                     </div>
                   </div>
                 );
               })}
-            </div>
+            </SetSection>
+
+            <div style={{ margin: `-4px 4px 16px` }}><SetMore label="Who is listed here?">Salons with an empty booking page, or at most one booking four days after signing up: the same rule as the activation email. Deactivated salons and the demo are left out.</SetMore></div>
+
+            <SetSection data-price-imports icon="upload" title="Uploaded price lists" sub="When reading failed, open the photo and help the salon.">
+              {priceImports.length === 0 && empty("No price lists uploaded yet.")}
+              {priceImports.map(p => {
+                const bad = p.status === "failed" || p.status === "empty";
+                return (
+                  <div key={p.id} data-price-import-admin={p.status} style={{ ...lineStyle, flexWrap: "wrap" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600 }}>{salonById.has(p.owner_id) ? salonBtn(p.owner_id, nameOf(p)) : (p.business_name || "(no name)")} <span style={{ ...small, fontWeight: 400 }}>· {fmtDateTime(p.created_at)}</span></div>
+                      <div style={{ fontSize: 12.5, color: bad ? c.danger : c.textSub, marginTop: 2 }}>
+                        {p.status === "ok" ? `${p.services_found} found${p.applied_at ? ` · ${p.services_added} added` : " · not added (yet)"}` : p.status === "empty" ? "Nothing recognised" : p.status === "processing" ? "Still reading (or stopped halfway)" : `Failed${p.error ? `: ${String(p.error).slice(0, 120)}` : ""}`}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {(Array.isArray(p.files) ? p.files : []).map((f, i) => (
+                        <SetButton key={f.path} icon="eye" disabled={!!fileBusy} onClick={() => openPriceFile(f.path)}>{fileBusy === f.path ? "Opening…" : `${f.type === "application/pdf" ? "PDF" : "Photo"} ${i + 1}`}</SetButton>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}><SetMore label="More about these files">Every "read my price list" attempt is listed. The files stay private: a link to a file works for 10 minutes.</SetMore></div>
+            </SetSection>
           </>
         )}
 
-        {/* ── RATINGS TAB — "Beoordeel Vellu": what salon owners think ── */}
-        {tab === "ratings" && (() => {
+        {/* ── BEOORDELINGEN: "Beoordeel Vellu", wat saloneigenaren vinden ── */}
+        {tabNow === "ratings" && (() => {
           const real = ratings.filter(r => !r.is_demo);
           const avg = real.length ? real.reduce((s, r) => s + Number(r.rating), 0) / real.length : 0;
           const togglePublished = async (r) => {
@@ -1904,183 +1672,229 @@ export default function AdminDashboard({ onLogout }) {
             setRatings(list => list.map(x => x.owner_id === r.owner_id ? { ...x, published: !!data } : x));
           };
           const stars = (n) => (
-            <span style={{ display: "inline-flex", gap: 2, verticalAlign: "middle" }} aria-label={`${n} of 5`}>
+            <span role="img" style={{ display: "inline-flex", gap: 2, verticalAlign: "middle" }} aria-label={`${n} of 5`}>
               {[1, 2, 3, 4, 5].map(i => <Star key={i} size={14} filled={i <= n} color={accent} stroke={i <= n ? accent : c.textMuted} />)}
             </span>
           );
+          const notYet = invites.filter(i => !i.sent_at).length;
           return (
             <>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 16 }}>
-                <StatCard label="Average" value={real.length ? avg.toFixed(1) : "—"} sub={`${real.length} rating${real.length === 1 ? "" : "s"} · demo excluded · on vellu.cc from 3`} accent={accent} c={c} />
-                <StatCard label="5 stars" value={real.filter(r => Number(r.rating) === 5).length} sub={`${real.filter(r => Number(r.rating) <= 3).length} at 3 or lower`} accent={accent} c={c} />
-                <StatCard label="Allowed public" value={real.filter(r => r.allow_public).length} sub="salon ticked the box" accent={accent} c={c} />
-                <StatCard label="Published" value={real.filter(r => r.published).length} sub="quotes live on vellu.cc" accent={accent} c={c} />
-              </div>
-              <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12, lineHeight: 1.5 }}>
-                Salons rate Vellu on the page behind the personal link in the rating email (vellu.cc/beoordeel/…, the same link also lets them change their answer later). Their answers are private: only you see them, here. Nothing appears on vellu.cc unless you switch it on below, and even then only the average (from 3 ratings) plus quotes a salon allowed AND you published.
-              </div>
+              <Tiles>
+                <Tile label="Average" value={real.length ? avg.toFixed(1) : "—"} sub={`${real.length} rating${real.length === 1 ? "" : "s"}, demo not counted`} />
+                <Tile label="5 stars" value={real.filter(r => Number(r.rating) === 5).length} sub={`${real.filter(r => Number(r.rating) <= 3).length} at 3 or lower`} />
+                <Tile label="May be public" value={real.filter(r => r.allow_public).length} sub="the salon ticked the box" />
+                <Tile label="On vellu.cc" value={real.filter(r => r.published).length} sub="quotes you published" />
+              </Tiles>
+
+              <SetSection icon="salon" title="Answers" sub="Private: only you see them, here.">
+                {ratings.length === 0 && empty("No ratings yet.")}
+                {ratings.map(r => (
+                  <div key={r.owner_id} data-admin-rating style={{ padding: `16px ${px}px`, borderTop: `1px solid ${c.border}`, display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 2.4fr) 170px", gap: isMobile ? 10 : 20, alignItems: "start" }}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>{salonById.has(r.owner_id) ? salonBtn(r.owner_id, nameOf(r)) : nameOf(r)}{r.is_demo && <span style={{ ...small, marginLeft: 6, fontWeight: 400 }}>demo</span>}</div>
+                      <div style={{ marginTop: 5 }}>{stars(Number(r.rating))}</div>
+                      <div style={{ ...small, marginTop: 5 }}>{[(r.city || "").trim(), r.country_code, relTime(r.updated_at)].filter(Boolean).join(" · ")}</div>
+                    </div>
+                    <div style={{ fontSize: 13, lineHeight: 1.55, minWidth: 0, overflowWrap: "anywhere" }}>
+                      <div style={small}>What they think of Vellu</div><div style={{ color: r.liked ? c.text : c.textMuted }}>{r.liked || "—"}</div>
+                      <div style={{ ...small, marginTop: 9 }}>Missing or would change</div><div style={{ color: r.missing ? c.text : c.textMuted }}>{r.missing || "—"}</div>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: isMobile ? "center" : "flex-end", gap: 9 }}>
+                      <StatusPill badge={{ label: r.published ? "on vellu.cc" : r.allow_public ? "may be public" : "private", color: r.published || r.allow_public ? c.success : c.textMuted }} />
+                      {r.allow_public && <SetButton data-admin-publish tone={r.published ? "danger" : "primary"} onClick={() => togglePublished(r)}>{r.published ? "Unpublish" : "Publish on vellu.cc"}</SetButton>}
+                    </div>
+                  </div>
+                ))}
+              </SetSection>
+
               {/* Schakelaar voor de website: standaard uit. */}
-              <div data-admin-site-toggle style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", background: c.bgCard, border: `1px solid ${siteOn ? `${accent}55` : c.border}`, borderRadius: 16, padding: "12px 18px", marginBottom: 16 }}>
-                <div style={{ fontSize: 12 }}>
-                  <span style={{ fontWeight: 600 }}>vellu.cc: </span>
-                  <span style={{ color: siteOn ? accent : c.textSub }}>{siteOn ? "average rating is shown on the homepage (from 3 ratings)" : "nothing is shown on the homepage"}</span>
-                </div>
-                <button className="btn-ghost" disabled={siteBusy} onClick={toggleSite} style={{ fontSize: 10, padding: "8px 12px", color: siteOn ? c.danger : accent }}>
-                  {siteBusy ? "Working…" : siteOn ? "Hide from vellu.cc" : "Show on vellu.cc"}
-                </button>
-              </div>
+              <SetSection data-admin-site-toggle icon="eye" title="On the website">
+                <SetRow label="Show the average on the homepage" hint={siteOn ? "On: vellu.cc shows the average, from 3 ratings." : "Off: vellu.cc shows nothing."}
+                  control={<SetSwitch on={siteOn} disabled={siteBusy} label="Show the average on the homepage" onChange={toggleSite} />}
+                  moreLabel="What becomes public?" more="Salons rate Vellu on the page behind the personal link in the rating email (vellu.cc/beoordeel/…, the same link also lets them change their answer later). Their answers are private. Nothing appears on vellu.cc unless you switch it on here, and even then only the average (from 3 ratings) plus quotes a salon allowed and you published." />
+              </SetSection>
+
               {/* De mail: eerst een test naar jezelf, dan naar de salons die
                   'm nog niet kregen; per salon opnieuw sturen kan altijd
                   (zelfde link). */}
-              <div data-admin-invites style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "16px 18px", marginBottom: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 6 }}>
-                  <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>
-                    Rating email — {invites.filter(i => i.sent_at).length} of {invites.length} sent · {invites.filter(i => i.opened_at).length} opened the link · {invites.filter(i => i.answered_at).length} answered
-                  </div>
+              <SetSection data-admin-invites icon="mail" title="Rating email" sub={`${invites.filter(i => i.sent_at).length} of ${invites.length} sent, ${invites.filter(i => i.opened_at).length} opened the link, ${invites.filter(i => i.answered_at).length} answered.`}>
+                <div style={{ padding: `0 ${px}px 14px` }}>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn-ghost" data-admin-send-test disabled={sendBusy || !me} onClick={() => sendInvites("test", null, "en")} style={{ fontSize: 10, padding: "8px 12px" }}>
-                      {sendBusy ? "Working…" : `Send me a test${me ? ` (${me})` : ""}`}
-                    </button>
-                    <button className="btn-ghost" data-admin-send-test-nl disabled={sendBusy || !me} onClick={() => sendInvites("test", null, "nl")} style={{ fontSize: 10, padding: "8px 12px" }}>
-                      Dutch test
-                    </button>
-                    <button className="btn-primary" data-admin-send-all disabled={sendBusy || invites.every(i => i.sent_at)} onClick={() => sendInvites("send")} style={{ width: "auto", fontSize: 10, padding: "8px 14px", opacity: invites.every(i => i.sent_at) ? 0.5 : 1 }}>
-                      {`Send to salons not yet invited (${invites.filter(i => !i.sent_at).length})`}
-                    </button>
+                    <SetButton tone="solid" data-admin-send-all disabled={sendBusy || !notYet} onClick={() => sendInvites("send")} style={{ opacity: notYet ? 1 : 0.5, color: onAccentInk(accent, c.btnOnDark) }}>{notYet ? `Send to ${notYet} not yet invited` : "Everyone is invited"}</SetButton>
+                    <SetButton data-admin-send-test disabled={sendBusy || !me} onClick={() => sendInvites("test", null, "en")}>{sendBusy ? "Working…" : "Send me a test"}</SetButton>
+                    <SetButton data-admin-send-test-nl disabled={sendBusy || !me} onClick={() => sendInvites("test", null, "nl")}>Dutch test</SetButton>
                   </div>
+                  {me && <div style={{ ...small, marginTop: 8, overflowWrap: "anywhere" }}>A test goes to {me}.</div>}
+                  {sendMsg && <SetNote data-admin-send-msg role="status" tone={/^Failed/.test(sendMsg) ? "danger" : "ok"} style={{ marginTop: 12 }}>{sendMsg}</SetNote>}
+                  <SetMore label="What do they get?">
+                    Every salon gets the English mail, subject "How is Vellu working for you? Rate it in one minute", sent as "Vellu" and signed Team Vellu (no personal name), replies go to mirahventures@vellu.cc. The page behind the link opens in English with a Dutch switch. A test is one mail. Each salon gets its own link vellu.cc/beoordeel/… that also lets them change their answer later. Resend sends the same link again. "Opened the link" means they clicked the link in the mail and saw the page; whether they opened the mail itself is not tracked.
+                  </SetMore>
                 </div>
-                <div style={{ fontSize: 11, color: c.textMuted, lineHeight: 1.5, marginBottom: 10 }}>
-                  Every salon gets the English mail, subject "How is Vellu working for you? Rate it in one minute", sent as "Vellu" and signed Team Vellu (no personal name), replies go to mirahventures@vellu.cc. The page behind the link opens in English with a Dutch switch. A test is one mail. Each salon gets its own link vellu.cc/beoordeel/… that also lets them change their answer later. Resend sends the same link again.
-                  {" "}<strong style={{ color: c.textSub, fontWeight: 600 }}>"Opened link" means they clicked the link in the mail and saw the page; whether they opened the mail itself is not tracked.</strong>
-                </div>
-                {sendMsg && <div data-admin-send-msg style={{ fontSize: 12, color: /^Failed/.test(sendMsg) ? c.danger : c.success, marginBottom: 10 }}>{sendMsg}</div>}
-                {invites.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: "8px 0" }}>No active salons.</div>}
+                {invites.length === 0 && empty("No active salons.")}
                 {invites.map(i => (
-                  <div key={i.owner_id} data-admin-invite style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "7px 0", fontSize: 12, borderBottom: `1px solid ${c.border}` }}>
-                    <span style={{ fontWeight: 500, minWidth: 0 }}>{i.business_name || <em style={{ color: c.textMuted }}>(no name)</em>} <span style={{ color: c.textMuted, fontWeight: 400 }}>· {i.email}</span></span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 10, color: c.textSub, whiteSpace: "nowrap" }}>
-                      <span>{i.sent_at ? `sent ${relTime(i.sent_at)}${i.sent_count > 1 ? ` (${i.sent_count}x)` : ""}` : "not sent"}</span>
-                      {/* 16-10-2026 ("i cant see if they opened the link"): "opened"
-                          las als de mail; het is de link (app_rating_invite zet
-                          opened_at bij het openen van de pagina). Met tijd erbij,
-                          en bij beantwoord staat het openen in de tooltip. */}
-                      <span data-invite-status
-                        title={i.opened_at ? `Link opened ${fmtDateTime(i.opened_at)}${i.answered_at ? ` · answered ${fmtDateTime(i.answered_at)}` : ""}` : undefined}
-                        style={{ color: i.answered_at ? c.success : i.opened_at ? accent : c.textMuted }}>
-                        {i.answered_at ? `answered ${relTime(i.answered_at)}`
-                          : i.opened_at ? `opened link ${relTime(i.opened_at)}`
-                          : i.sent_at ? "link not opened" : "—"}
+                  <div key={i.owner_id} data-admin-invite style={lineStyle}>
+                    <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                      <div style={{ fontWeight: 600 }}>{i.business_name || "(no name)"}</div>
+                      <div style={small}>{i.sent_at ? `Sent ${relTime(i.sent_at)}${i.sent_count > 1 ? ` (${i.sent_count}x)` : ""}` : "Not sent"}{isMobile ? <span style={{ display: "block" }}>{i.email}</span> : ` · ${i.email}`}</div>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "flex-end" : "center", gap: isMobile ? 6 : 12, flexShrink: 0 }}>
+                      {/* 16-10-2026 ("i cant see if they opened the link"): het is
+                          de link, niet de mail (app_rating_invite zet opened_at bij
+                          het openen van de pagina). */}
+                      <span data-invite-status title={i.opened_at ? `Link opened ${fmtDateTime(i.opened_at)}${i.answered_at ? ` · answered ${fmtDateTime(i.answered_at)}` : ""}` : undefined}
+                        style={{ fontSize: 12.5, textAlign: "right", color: i.answered_at ? c.success : i.opened_at ? accent : c.textMuted }}>
+                        {i.answered_at ? `answered ${relTime(i.answered_at)}` : i.opened_at ? `opened link ${relTime(i.opened_at)}` : i.sent_at ? "link not opened" : ""}
                       </span>
-                      <button className="btn-ghost" disabled={sendBusy} onClick={() => sendInvites("send", [i.owner_id])} style={{ fontSize: 10, padding: "6px 10px" }}>
-                        {i.sent_at ? "Resend" : "Send"}
-                      </button>
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, overflow: "hidden" }}>
-                {ratings.length === 0 && <div style={{ color: c.textMuted, fontSize: 12, padding: 24, textAlign: "center" }}>No ratings yet.</div>}
-                {ratings.map(r => (
-                  <div key={r.owner_id} data-admin-rating style={{ padding: "16px 18px", borderBottom: `1px solid ${c.border}`, display: "grid", gridTemplateColumns: "minmax(160px, 1fr) 2fr auto", gap: 16, alignItems: "start" }}>
-                    <div>
-                      <div style={{ fontWeight: 500, fontSize: 13 }}>
-                        <a href={`/${r.slug}`} target="_blank" rel="noreferrer" style={{ color: c.text, textDecoration: "none" }}>{r.business_name || <em style={{ color: c.textMuted }}>(no name)</em>}</a>
-                        {r.is_demo && <span style={{ marginLeft: 6, fontSize: 9, color: c.textMuted, textTransform: "uppercase", letterSpacing: "0.08em" }}>demo</span>}
-                      </div>
-                      <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>{(r.city || "—").trim()} · {r.country_code || "—"} · {relTime(r.updated_at)}</div>
-                      <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>{stars(Number(r.rating))}<span style={{ fontSize: 11, color: c.textSub }}>{r.rating}/5</span></div>
-                    </div>
-                    <div style={{ fontSize: 12, lineHeight: 1.55 }}>
-                      <div style={{ color: c.textLabel, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em" }}>What they think of Vellu</div>
-                      <div style={{ color: r.liked ? c.text : c.textMuted }}>{r.liked || "—"}</div>
-                      <div style={{ color: c.textLabel, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", marginTop: 8 }}>Missing / would change</div>
-                      <div style={{ color: r.missing ? c.text : c.textMuted }}>{r.missing || "—"}</div>
-                    </div>
-                    <div style={{ textAlign: "right", fontSize: 11 }}>
-                      <div style={{ color: r.allow_public ? c.success : c.textMuted, marginBottom: 8 }}>{r.allow_public ? "may be public" : "private"}</div>
-                      <button className="btn-ghost" data-admin-publish disabled={!r.allow_public} onClick={() => togglePublished(r)}
-                        style={{ fontSize: 10, padding: "8px 12px", opacity: r.allow_public ? 1 : 0.4, color: r.published ? c.danger : accent, whiteSpace: "nowrap" }}>
-                        {r.published ? "Unpublish" : "Publish on vellu.cc"}
-                      </button>
+                      <SetButton disabled={sendBusy} onClick={() => sendInvites("send", [i.owner_id])}>{i.sent_at ? "Resend" : "Send"}</SetButton>
                     </div>
                   </div>
                 ))}
-              </div>
+              </SetSection>
             </>
           );
         })()}
 
-        {/* ── CRON HEALTH TAB ── */}
-        {tab === "cron" && (
-          <div style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 6 }}>
-              <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel }}>
-                Cron jobs — runs in last 7 days
-              </div>
-              {cronAt && (
-                <span data-cron-checked style={{ fontSize: 11, color: c.textMuted }} title="Times on this tab are counted from this moment. The page reloads every hour and when you come back to it.">
-                  Checked {new Date(cronAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: 11, color: c.textMuted, marginBottom: 12, lineHeight: 1.5 }}>
-              Red: the last run failed, or the job stopped (no run within its interval: 3 hours for the hourly payment checks, 25 hours for the rest, the same limits as the watchdog email). Orange: an error in the last 7 days, but the latest run succeeded.
-            </div>
-            {cronRows.length === 0 && (
-              <div style={{ color: c.textMuted, fontSize: 12, padding: 20, textAlign: "center" }}>{loaded ? "No cron runs logged yet." : "Loading…"}</div>
-            )}
-            {cronRows.map(j => {
-              // Drie standen: rood = nu stuk (laatste run faalde, of de job is
-              // stil: geen hartslag binnen zijn interval, of nog nooit), oranje
-              // = hersteld (fout in het 7-dagenvenster, laatste run ok), groen
-              // = schoon. Tot 12-11-2026 keek de stip alleen naar fouten: een
-              // job die gewoon stopte bleef groen.
-              const { level, stale, failed, ageH, maxH } = j.st;
-              const lastOk = j.last_status === "success";
-              const dotColor = level === "down" ? c.danger : level === "recovered" ? c.warning : c.success;
-              const age = ageH < 48 ? `${Math.round(ageH)} hours` : `${Math.round(ageH / 24)} days`;
-              return (
-                <div key={j.job_name} data-cron-row={j.job_name} data-cron-level={level} style={{ padding: "14px 0", borderBottom: `1px solid ${c.border}` }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: dotColor, display: "inline-block" }} />
-                      <span style={{ fontFamily: "monospace", fontSize: 13, fontWeight: 500 }}>{j.job_name}</span>
+        {/* ── SYSTEEM: nieuwsbrieven + de automatische taken ── */}
+        {tabNow === "system" && (
+          <>
+            {/* Nieuwsbrieven: verstuurd, teruggekomen, stilgezet */}
+            <SetSection data-newsletters icon="mail" title="Newsletters" sub="Sent by the salons in the last 90 days.">
+              {newsletters.length === 0 && empty(failedLoad("admin_newsletters") ? "Could not load." : loaded ? "No newsletters yet." : "Loading…")}
+              {/* Gepauzeerd eerst: daar moet iets mee gebeuren. */}
+              {[...newsletters].sort((a, b) => (b.status === "paused") - (a.status === "paused")).slice(0, newsShown).map((n) => {
+                const f = newsletterFigures(n);
+                const color = n.status === "paused" ? c.danger : n.status === "sending" ? accent : n.status === "done" ? c.success : c.textMuted;
+                const extra = [
+                  n.suppressed > 0 && `${num(n.suppressed)} held back by Resend (bounced before)`,
+                  n.complained > 0 && `${num(n.complained)} spam complaint${n.complained === 1 ? "" : "s"}`,
+                  n.failed > 0 && `${num(n.failed)} not sent`,
+                  n.skipped > 0 && `${num(n.skipped)} skipped beforehand`,
+                  n.status === "paused" && (NEWS_PAUSE[n.paused_reason] || "paused"),
+                  n.status === "sending" && n.next_part_at && `next part ${fmtDateTime(n.next_part_at)}`,
+                ].filter(Boolean).join(" · ");
+                return (
+                  <div key={n.id} data-newsletter-row={n.status} style={{ ...lineStyle, display: "block" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                      <div style={{ minWidth: 0, overflowWrap: "anywhere" }}><div style={{ fontWeight: 600 }}>{salonBtn(n.owner_id, n.business_name || "(no name)")}</div><div style={small}>{n.subject}</div></div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}><StatusPill badge={{ label: f.badge, color }} /><div style={{ ...small, marginTop: 3 }}>{fmtDate(n.created_at)}</div></div>
                     </div>
-                    <span style={{ fontSize: 11, color: stale ? c.danger : c.textMuted }}>{j.missing ? "never ran" : `last ran ${relTime(j.last_ran_at, cronAt ?? now)}`}</span>
+                    <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: c.bgCardHover, overflow: "hidden", margin: "9px 0 8px" }}><div style={{ height: "100%", width: `${n.total ? Math.min(100, (100 * n.sent) / n.total) : 0}%`, background: color }} /></div>
+                    <div style={{ fontSize: 12.5, color: c.text }}>
+                      {num(n.sent)} of {num(n.total)} sent · {n.checked_at
+                        ? <span data-newsletter-bounced style={{ color: f.high ? c.danger : c.text, fontWeight: f.high ? 600 : 400 }}>{num(n.bounced)} came back ({f.pct.toLocaleString("nl-NL", { maximumFractionDigits: 1 })}%)</span>
+                        : <span style={{ color: c.textMuted }}>bounces not counted yet</span>}
+                    </div>
+                    {extra && <div style={{ ...small, marginTop: 2 }}>{extra}</div>}
                   </div>
-                  {!j.missing && (
-                    <div style={{ display: "flex", gap: 16, fontSize: 11, color: c.textSub, marginTop: 8, flexWrap: "wrap" }}>
-                      <span>{j.runs_last_7d} runs</span>
-                      <span style={{ color: j.errors_last_7d > 0 ? (lastOk ? c.warning : c.danger) : c.textMuted }}>{j.errors_last_7d} errors</span>
-                      <span>{j.total_items_processed_7d} items processed</span>
-                      <span style={{ color: lastOk ? c.success : j.last_status === "degraded" ? c.warning : c.danger }}>last: {j.last_status}</span>
+                );
+              })}
+              {more(newsletters.length, newsShown, () => setNewsShown(k => k + ROWS_STEP), { "data-newsletters-more": "" })}
+              {newsletters.length > 0 && <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
+                <SetMore label="How many may come back?">Resend allows at most {NEWS_MAX_BOUNCE}% of all Vellu emails together to come back. Counted every few hours until 4 days after the last part, because a full mailbox is only reported hours later.</SetMore>
+              </div>}
+            </SetSection>
+
+            {/* Drie standen: rood = nu stuk (laatste run faalde, of de taak is
+                stil: geen hartslag binnen zijn interval, of nog nooit), oranje
+                = hersteld (fout in het 7-dagenvenster, laatste run ok), groen
+                = schoon. Tot 12-11-2026 keek de stip alleen naar fouten: een
+                taak die gewoon stopte bleef groen. */}
+            <SetSection data-cron icon="repeat" title="Automatic jobs" sub={cronRows.length ? (cronDown ? `${jobsText}, ${jobsOk} fine.` : `${jobsText}.`) : undefined}
+              action={cronAt && <span data-cron-checked style={small} title="Times here are counted from this moment. The page reloads every hour and when you come back to it.">Checked {new Date(cronAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</span>}>
+              {cronRows.length === 0 && empty(failedLoad("admin_cron_summary") ? "Could not load." : loaded ? "No runs logged yet." : "Loading…")}
+              {cronRows.map(j => {
+                const { level, stale, failed, ageH, maxH } = j.st;
+                const lastOk = j.last_status === "success";
+                const dotColor = level === "down" ? c.danger : level === "recovered" ? c.warning : c.success;
+                const age = ageH < 48 ? `${Math.round(ageH)} hours` : `${Math.round(ageH / 24)} days`;
+                const [label, what] = CRON_LABEL[j.job_name] || [j.job_name, ""];
+                return (
+                  <div key={j.job_name} data-cron-row={j.job_name} data-cron-level={level} style={{ ...lineStyle, display: "block" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 14 }}>
+                      <div style={{ display: "flex", gap: 11, minWidth: 0 }}>
+                        <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: "50%", background: dotColor, marginTop: 5, flexShrink: 0 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600 }}>{label}</div>
+                          <div style={small}>{what}{isMobile && !j.missing && <span style={{ display: "block" }}>{cronCount(j)}</span>}{what && <span style={{ fontFamily: MONO, fontSize: 10.5, display: isMobile ? "block" : "inline" }}>{isMobile ? "" : " · "}{j.job_name}</span>}</div>
+                        </div>
+                      </div>
+                      <div style={{ ...small, textAlign: "right", flexShrink: 0 }}>
+                        <div style={{ color: level === "down" ? c.danger : c.text, fontWeight: level === "down" ? 600 : 400 }}>{j.missing ? "never ran" : relTime(j.last_ran_at, cronAt ?? now)}</div>
+                        {!isMobile && !j.missing && <div>{cronCount(j)}</div>}
+                      </div>
                     </div>
-                  )}
-                  {(j.missing || stale) && (
-                    <div data-cron-stale style={{ marginTop: 8, fontSize: 11, color: c.danger, background: `${c.danger}14`, border: `1px solid ${c.danger}33`, borderRadius: 8, padding: "8px 10px" }}>
-                      {j.missing
-                        ? `No run recorded. It should run at least every ${maxH} hours.`
-                        : `Stopped: no run for ${age}. It should run at least every ${maxH} hours.`}
-                    </div>
-                  )}
-                  {failed && j.last_error && (
-                    <div style={{ marginTop: 8, fontSize: 10, color: c.danger, background: `${c.danger}14`, border: `1px solid ${c.danger}33`, borderRadius: 8, padding: "8px 10px", fontFamily: "monospace" }}>
-                      {j.last_error}
-                    </div>
-                  )}
-                  {/* Hersteld: toon wél wat er mis was (en wanneer), zodat een
-                      oranje stip zichzelf verklaart zonder database-duik. */}
-                  {lastOk && j.errors_last_7d > 0 && j.last_error_7d && (
-                    <div style={{ marginTop: 8, fontSize: 10, color: c.warning, background: `${c.warning}14`, border: `1px solid ${c.warning}33`, borderRadius: 8, padding: "8px 10px", fontFamily: "monospace" }}>
-                      recovered — latest run succeeded · last error {relTime(j.last_error_at_7d, cronAt ?? now)}: {j.last_error_7d}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    {(j.missing || stale) && <SetNote data-cron-stale tone="danger" style={{ marginTop: 10 }}>{j.missing ? `No run recorded. It should run at least every ${maxH} hours.` : `Stopped: no run for ${age}. It should run at least every ${maxH} hours.`}</SetNote>}
+                    {failed && j.last_error && <SetNote data-cron-error tone="danger" style={{ marginTop: 10 }}><span style={{ fontFamily: MONO, fontSize: 11, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{j.last_error}</span></SetNote>}
+                    {/* Hersteld: toon wél wat er mis was (en wanneer), zodat een
+                        oranje stip zichzelf verklaart zonder database-duik. */}
+                    {lastOk && j.errors_last_7d > 0 && j.last_error_7d && <SetNote data-cron-recovered tone="warn" style={{ marginTop: 10 }}>Works again. Last error {relTime(j.last_error_at_7d, cronAt ?? now)}: <span style={{ fontFamily: MONO, fontSize: 11, overflowWrap: "anywhere" }}>{j.last_error_7d}</span></SetNote>}
+                    {j.last_status === "degraded" && <SetNote data-cron-degraded tone="warn" style={{ marginTop: 10 }}>The last run worked only in part.</SetNote>}
+                  </div>
+                );
+              })}
+              <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}><SetMore label="What do the colors mean?">Red: the last run failed, or the job stopped (no run within its interval: 3 hours for the hourly payment checks, 25 hours for the rest, the same limits as the watchdog email). Orange: an error in the last 7 days, but the latest run succeeded. Numbers are from the last 7 days.</SetMore></div>
+            </SetSection>
+          </>
         )}
-      </div>
+      </AdminShell>
+
+      {/* Bevestigen: deactiveren (reden optioneel), heractiveren, of
+          definitief verwijderen (salonnaam of slug overtikken). */}
+      {salonAction && (() => {
+        const { kind, salon } = salonAction;
+        const name = salon.business_name || salon.slug;
+        const norm = (v) => String(v || "").trim().toLowerCase();
+        const typedOk = kind !== "delete" || [norm(salon.slug), norm(salon.business_name)].includes(norm(salonConfirm));
+        return (
+          <div onClick={() => !salonActionBusy && setSalonAction(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 450 }}>
+            <div onClick={e => e.stopPropagation()} data-salon-action-modal={kind} role="dialog" aria-modal="true"
+              style={{ fontFamily: "var(--body-font, 'DM Sans', sans-serif)", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, padding: 24, maxWidth: 480, width: "100%", color: c.text, maxHeight: "calc(100vh - 48px)", overflowY: "auto" }}>
+              <div style={{ fontFamily: DISP, fontSize: 28, fontWeight: 400, lineHeight: 1.15, marginBottom: 10 }}>
+                {kind === "deactivate" ? `Deactivate ${name}?` : kind === "reactivate" ? `Reactivate ${name}?` : `Delete ${name} permanently?`}
+              </div>
+              <div style={{ fontSize: 13, color: c.textSub, lineHeight: 1.6, marginBottom: 14 }}>
+                {kind === "deactivate" && <>
+                  <div>This can be undone. What happens:</div>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    <li>Billing stops: every Mollie subscription and mandate of this salon is cancelled.</li>
+                    <li>The booking page shows "no longer taking online bookings" and the salon disappears from vellu.cc.</li>
+                    <li>The owner and staff can no longer sign in; they see that the account is deactivated.</li>
+                    <li>No more automatic emails to their clients (reminders, reviews, birthdays …).</li>
+                    <li>All data stays: appointments, clients, services, photos, invoices.</li>
+                  </ul>
+                </>}
+                {kind === "reactivate" && <>
+                  Logins work again, the booking page opens and the salon shows on vellu.cc again. Billing does not restart by itself: if their paid period is over, they choose a plan in the app.
+                </>}
+                {kind === "delete" && <>
+                  <div style={{ color: c.danger, fontWeight: 600 }}>This cannot be undone.</div>
+                  <div style={{ marginTop: 6 }}>Removed: the account and staff logins, all appointments, clients, services, photos, reviews and settings, and the Mollie customer.</div>
+                  <div style={{ marginTop: 6 }}>Kept: your invoices to this salon, with their name and details, for the 7-year tax retention. Nightly backups keep a copy for up to 30 days.</div>
+                </>}
+              </div>
+              {kind === "deactivate" && (
+                <div style={{ marginBottom: 14 }}>
+                  <label style={{ display: "block", fontSize: 12, color: c.textSub, marginBottom: 6 }}>Reason (optional, only for you)</label>
+                  <input className="input-field" data-salon-reason value={salonReason} maxLength={300} onChange={e => setSalonReason(e.target.value)} placeholder="e.g. requested by the owner" style={{ width: "100%", fontSize: 13, padding: "10px 12px" }} />
+                </div>
+              )}
+              {kind === "delete" && (
+                <div style={{ marginBottom: 14 }}>
+                  <label style={{ display: "block", fontSize: 11, color: c.textSub, marginBottom: 6 }}>Type <strong style={{ color: c.text }}>{salon.slug}</strong> to confirm</label>
+                  <input className="input-field" data-salon-confirm value={salonConfirm} onChange={e => setSalonConfirm(e.target.value)} autoComplete="off" style={{ width: "100%", fontSize: 13, padding: "10px 12px", fontFamily: MONO }} />
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className="btn-ghost" disabled={salonActionBusy} onClick={() => setSalonAction(null)} style={{ flex: 1 }}>Cancel</button>
+                <button type="button" className="btn-primary" data-salon-action-go disabled={salonActionBusy || !typedOk} onClick={runSalonAction}
+                  style={{ flex: 1, opacity: salonActionBusy || !typedOk ? 0.5 : 1, ...(kind === "reactivate" ? {} : { background: c.danger, color: "#fff", boxShadow: selRing(c.danger, c.bg, false) }) }}>
+                  {salonActionBusy ? "Working…" : kind === "deactivate" ? "Deactivate" : kind === "reactivate" ? "Reactivate" : "Delete permanently"}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── SALON DETAIL (ronde 3, 12-11-2026): alles over één salon op één
           plek. Opent vanuit elke salonnaam; sluit met Escape, X of ernaast
@@ -2106,34 +1920,33 @@ export default function AdminDashboard({ onLogout }) {
           : sub.classification === "past_due" ? (everPaid ? (sub.plan_expires_at ? `Unpaid since ${fmtDate(sub.plan_expires_at)}` : "Unpaid") : (sub.trial_ends_at ? `Trial ended ${fmtDate(sub.trial_ends_at)}` : "Trial ended"))
           : sub.classification === "cancelled" ? (sub.plan_expires_at ? `Cancelled, access ended ${fmtDate(sub.plan_expires_at)}` : "Cancelled")
           : null;
-        const label = { fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: c.textLabel };
+        const label = { fontSize: 12, color: c.textMuted };
         const Section = ({ title, n, children }) => (
-          <div style={{ marginTop: 22 }}>
-            <div style={{ ...label, marginBottom: 8 }}>{title}{n != null ? ` — ${n}` : ""}</div>
+          <section style={{ marginTop: 12, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: "14px 16px" }}>
+            <h3 style={{ margin: "0 0 9px", fontFamily: DISP, fontSize: 21, fontWeight: 400, lineHeight: 1.1 }}>{title}{n ? <span style={{ color: c.textMuted }}> {n}</span> : ""}</h3>
             {children}
-          </div>
+          </section>
         );
         const row = (key, left, right, sub2) => (
-          <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, padding: "7px 0", borderTop: `1px solid ${c.border}`, fontSize: 12 }}>
-            <div style={{ minWidth: 0 }}>{left}{sub2 && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 2 }}>{sub2}</div>}</div>
-            <div style={{ whiteSpace: "nowrap", color: c.textMuted, fontSize: 11, textAlign: "right" }}>{right}</div>
+          <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, padding: "9px 0", borderTop: `1px solid ${c.border}`, fontSize: 13 }}>
+            <div style={{ minWidth: 0 }}>{left}{sub2 && <div style={{ fontSize: 12, color: c.textMuted, marginTop: 2, lineHeight: 1.45 }}>{sub2}</div>}</div>
+            <div style={{ color: c.textMuted, fontSize: 12, textAlign: "right", flexShrink: 0, maxWidth: "62%" }}>{right}</div>
           </div>
         );
         const facts = [
-          ["Signed up", fmtDate(s.created_at)],
+          ["Signed up", s.created_at ? `${fmtDate(s.created_at)}, ${new Date(s.created_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "—"],
           ["Last seen", s.last_seen ? relTime(s.last_seen) : "—"],
           ["Last booking", s.last_activity ? relTime(s.last_activity) : "—"],
-          ["Country", s.country_code || "—"],
           ["Plan", [s.plan, sub?.billing_interval].filter(Boolean).join(" · ") || "—"],
           ["MRR", fmtEur(sub?.mrr_eur)],
-          ["Appointments", `${s.appt_count} · ${s.completed_count}\u00a0done · ${s.upcoming_count}\u00a0upcoming${apptRestOf(s) ? ` · ${apptRestOf(s)}` : ""}`],
+          ["Appointments", <>{`${s.appt_count || 0} · ${s.completed_count || 0}\u00a0done · ${s.upcoming_count || 0}\u00a0upcoming${apptRestOf(s) ? ` · ${apptRestOf(s)}` : ""}`}{s.past_open_count > 0 && <span data-appt-rest style={{ display: "block", fontSize: 11, color: c.textMuted, marginTop: 2, lineHeight: 1.4 }}>{APPT_REST_TITLE}</span>}</>],
           ["Revenue", fmtCur(s.country_code, s.total_revenue)],
           ["Services on booking page", ob ? `${ob.visible_services}${ob.services !== ob.visible_services ? ` (of ${ob.services})` : ""}` : "—"],
           ["Staff accounts", s.staff_count],
           ["Google Calendar", s.google_connected ? "connected" : "—"],
           ["Referral code", s.referral_code || "—"],
         ];
-        const toneCol = { ok: c.success, warn: c.warning, bad: c.danger, muted: c.textMuted };
+        const toneCol = payTone;
         // Login (08-12-2026): exact adres uit auth.users en hoe het zich
         // verhoudt tot het profieladres (owner-mails) en het salonadres
         // (boekingspagina). Wijkt een van beide af, dan valt dat op.
@@ -2146,7 +1959,7 @@ export default function AdminDashboard({ onLogout }) {
         const addrNote = (key, what, addr, rel) => (rel === "different" || rel === "gmail_variant") && (
           <div key={key} data-login-note={key} data-login-rel={rel} style={{ marginTop: 8, fontSize: 12, lineHeight: 1.5, color: c.text, background: `${c.warning}14`, border: `1px solid ${c.warning}55`, borderRadius: 8, padding: "8px 10px" }}>
             <span style={{ color: c.warning, fontWeight: 600 }}>{what}: </span>
-            <span style={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>{addr}</span>
+            <span style={{ fontFamily: MONO, overflowWrap: "anywhere" }}>{addr}</span>
             <div style={{ color: c.textSub, fontSize: 11, marginTop: 3 }}>
               {rel === "gmail_variant"
                 ? "Same Gmail inbox, different spelling. Gmail ignores dots, the Vellu login does not: they must sign in with the exact login address above."
@@ -2159,14 +1972,14 @@ export default function AdminDashboard({ onLogout }) {
         return (
           <div onClick={() => setDetailId(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 400, display: "flex", justifyContent: "flex-end" }}>
             <aside data-salon-detail={s.slug} role="dialog" aria-modal="true" aria-label={`${nameOf(s)} details`} onClick={e => e.stopPropagation()}
-              style={{ width: "min(560px, 100%)", height: "100%", overflowY: "auto", overscrollBehavior: "contain", background: c.bg, borderLeft: `1px solid ${c.border}`, color: c.text, padding: "22px 24px 48px", boxSizing: "border-box", fontFamily: "'Jost',sans-serif" }}>
+              style={{ width: "min(600px, 100%)", fontFamily: "var(--body-font, 'DM Sans', sans-serif)", height: "100%", overflowY: "auto", overscrollBehavior: "contain", background: c.bg, borderLeft: `1px solid ${c.border}`, color: c.text, padding: "22px 24px 48px", boxSizing: "border-box" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ ...label, color: accent, marginBottom: 6 }}>Salon</div>
-                  <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 30, fontWeight: 300, lineHeight: 1.1, overflowWrap: "anywhere" }}>{nameOf(s)}</div>
+                  <div style={{ ...label, marginBottom: 4 }}>{[s.city, s.country_code].filter(Boolean).join(", ") || "Salon"}</div>
+                  <div style={{ fontFamily: DISP, fontSize: 36, fontWeight: 400, lineHeight: 1.05, overflowWrap: "anywhere" }}>{nameOf(s)}</div>
                 </div>
                 <button type="button" data-salon-detail-close aria-label="Close" onClick={() => setDetailId(null)}
-                  style={{ width: 36, height: 36, borderRadius: "50%", border: `1px solid ${c.border}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  style={{ width: 36, height: 36, borderRadius: 8, border: `1px solid ${c.border}`, background: "transparent", color: c.textSub, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                 </button>
               </div>
@@ -2192,7 +2005,7 @@ export default function AdminDashboard({ onLogout }) {
                 </div>
               )}
 
-              <div data-salon-facts style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "12px 18px", marginTop: 20 }}>
+              <div data-salon-facts style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 3}, minmax(0, 1fr))`, gap: "14px 18px", marginTop: 18, background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 12, padding: 16 }}>
                 {facts.map(([k, v]) => (
                   <div key={k}>
                     <div style={label}>{k}</div>
@@ -2217,10 +2030,10 @@ export default function AdminDashboard({ onLogout }) {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "9px 12px", borderRadius: 8, border: `1px solid ${loginDiffers ? `${c.warning}88` : c.border}`, background: loginDiffers ? `${c.warning}0d` : c.bgCard }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={label}>Login address (exact)</div>
-                        <div data-login-email style={{ fontFamily: "monospace", fontSize: 13, marginTop: 3, overflowWrap: "anywhere" }}>{lg.login_email || "—"}</div>
+                        <div data-login-email style={{ fontFamily: MONO, fontSize: 13, marginTop: 3, overflowWrap: "anywhere" }}>{lg.login_email || "—"}</div>
                       </div>
                       {lg.login_email && (
-                        <button type="button" className="btn-ghost" data-login-copy onClick={() => copyText(`login-${detailId}`, lg.login_email)} style={{ fontSize: 10, padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <button type="button" className="btn-ghost" data-login-copy onClick={() => copyText(`login-${detailId}`, lg.login_email)} style={{ fontSize: 11, padding: "7px 11px", display: "inline-flex", alignItems: "center", gap: 6 }}>
                           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                           {copied === `login-${detailId}` ? "Copied" : "Copy"}
                         </button>
@@ -2272,13 +2085,13 @@ export default function AdminDashboard({ onLogout }) {
 
               <Section title="Emails Vellu sent" n={mails.length}>
                 {mails.length === 0
-                  ? <div style={{ fontSize: 12, color: c.textMuted }}>No account emails (activation or trial) yet.</div>
+                  ? <div style={{ fontSize: 13, color: c.textMuted }}>No account emails (activation or trial) yet.</div>
                   : mails.map((m, k) => row(k, emailKindLabel(m.kind), fmtDateTime(m.sent_at)))}
               </Section>
 
               <Section title="Payments, last 120 days" n={pays.length}>
                 {pays.length === 0
-                  ? <div style={{ fontSize: 12, color: c.textMuted }}>Nothing from Mollie.</div>
+                  ? <div style={{ fontSize: 13, color: c.textMuted }}>Nothing from Mollie.</div>
                   : pays.map(e => {
                     const p = paymentLabel(e);
                     const paidLater = paidLaterOf(e);
@@ -2288,8 +2101,8 @@ export default function AdminDashboard({ onLogout }) {
 
               <Section title="Invoices" n={invs.length}>
                 {invs.length === 0
-                  ? <div style={{ fontSize: 12, color: c.textMuted }}>No invoices.</div>
-                  : invs.map(i => row(i.invoice_number, <span style={{ fontFamily: "monospace", fontSize: 11 }}>{i.invoice_number}</span>, <>{fmtEur2(i.total_eur)}<div style={{ fontSize: 10 }}>{fmtDate(i.issued_on)}</div></>, [i.plan, i.billing_interval].filter(Boolean).join(" · ")))}
+                  ? <div style={{ fontSize: 13, color: c.textMuted }}>No invoices.</div>
+                  : invs.map(i => row(i.invoice_number, <span style={{ fontFamily: MONO, fontSize: 11 }}>{i.invoice_number}</span>, <>{fmtEur2(i.total_eur)}<div style={{ fontSize: 10 }}>{fmtDate(i.issued_on)}</div></>, planOf(i, i.billing_interval)))}
               </Section>
 
               {imports.length > 0 && (
@@ -2297,6 +2110,23 @@ export default function AdminDashboard({ onLogout }) {
                   {imports.map(p => row(p.id, p.status === "ok" ? `${p.services_found} found${p.applied_at ? `, ${p.services_added} added` : ", not added"}` : p.status, fmtDateTime(p.created_at)))}
                 </Section>
               )}
+
+              {/* Tot 29-12-2026 een rode knop in elke regel van de lijst. */}
+              <Section title="Account">
+                {msgInPanel && salonMsg}
+                {!s.deactivated_at ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                    <span style={{ flex: "1 1 240px", fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>Deactivating stops billing, closes the booking page and blocks the logins. All data stays, and you can undo it.</span>
+                    <SetButton data-salon-deactivate tone="danger" onClick={() => { setSalonReason(""); setSalonAction({ kind: "deactivate", salon: s }); }}>Deactivate</SetButton>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <span style={{ flex: "1 1 240px", fontSize: 12, color: c.textSub, lineHeight: 1.5 }}>Deleting removes everything except your invoices to this salon, and cannot be undone.</span>
+                    <SetButton data-salon-reactivate onClick={() => setSalonAction({ kind: "reactivate", salon: s })}>Reactivate</SetButton>
+                    <SetButton data-salon-delete tone="danger" onClick={() => { setSalonConfirm(""); setSalonAction({ kind: "delete", salon: s }); }}>Delete</SetButton>
+                  </div>
+                )}
+              </Section>
             </aside>
           </div>
         );
@@ -2308,10 +2138,10 @@ export default function AdminDashboard({ onLogout }) {
       {resetFor && (
         <div onClick={() => !resetBusy && setResetFor(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 450 }}>
           <div onClick={e => e.stopPropagation()} data-reset-modal role="dialog" aria-modal="true" aria-label="Send reset link"
-            style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 480, width: "100%", color: c.text, maxHeight: "calc(100vh - 48px)", overflowY: "auto", boxSizing: "border-box", fontFamily: "'Jost',sans-serif" }}>
-            <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 24, fontWeight: 300, marginBottom: 10 }}>Send a reset link to {resetFor.name}?</div>
+            style={{ fontFamily: "var(--body-font, 'DM Sans', sans-serif)", background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, padding: 24, maxWidth: 480, width: "100%", color: c.text, maxHeight: "calc(100vh - 48px)", overflowY: "auto", boxSizing: "border-box" }}>
+            <div style={{ fontFamily: DISP, fontSize: 28, fontWeight: 400, lineHeight: 1.15, marginBottom: 10 }}>Send a reset link to {resetFor.name}?</div>
             <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.6 }}>The normal Vellu password reset email goes to this exact login address:</div>
-            <div data-reset-to style={{ fontFamily: "monospace", fontSize: 14, margin: "10px 0 12px", padding: "10px 12px", borderRadius: 8, border: `1px solid ${c.border}`, background: c.bgCard, overflowWrap: "anywhere" }}>{resetFor.login}</div>
+            <div data-reset-to style={{ fontFamily: MONO, fontSize: 14, margin: "10px 0 12px", padding: "10px 12px", borderRadius: 8, border: `1px solid ${c.border}`, background: c.bgCard, overflowWrap: "anywhere" }}>{resetFor.login}</div>
             <ul style={{ margin: "0 0 16px", paddingLeft: 18, fontSize: 12, color: c.textSub, lineHeight: 1.6 }}>
               <li>This emails the salon. Only send it when they asked for help.</li>
               <li>The link opens vellu.cc/owner, where they choose a new password. Their current password keeps working until then.</li>
@@ -2331,6 +2161,7 @@ export default function AdminDashboard({ onLogout }) {
           </div>
         </div>
       )}
+      </SetProvider>
     </Layout>
   );
 }

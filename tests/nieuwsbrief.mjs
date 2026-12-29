@@ -80,9 +80,10 @@ export const delen = {
   "nieuwsbrief: aantallen voor de beheerder": { doe: async (t) => {
     const rij = (o) => ({ id: "a", owner_id: "o1", business_name: "Voorbeeldsalon", subject: "Nieuwe openingstijden", status: "sending", paused_reason: null, total: 1200, skipped: 40, sent: 600, failed: 0, bounced: 12, suppressed: 3, complained: 0, parts_done: 1, parts_total: 2, created_at: uur(-5), next_part_at: uur(19), finished_at: null, checked_at: uur(-1), ...o });
     const h = await open(t, { scherm: "beheer", adres: "/admin", vooraf: (S) => { S.beheerder = true; S.nieuwsbrieven = [rij(), rij({ id: "b", business_name: "Andere salon", status: "paused", paused_reason: "bounces", sent: 500, bounced: 48 }), rij({ id: "c", business_name: "Derde salon", status: "done", sent: 80, total: 80, bounced: 0, checked_at: null })]; } });
-    await h.p.waitForSelector("[data-newsletters]", { timeout: 20000 }); const s = await h.p.$eval("[data-newsletters]", (e) => e.innerText.replace(/\s+/g, " "));
+    await h.p.waitForSelector("[data-attention=newsletter_paused]", { timeout: 20000 });
+    t.goed("pauze staat bij Needs attention", /Andere salon/.test(await h.p.$eval("[data-attention=newsletter_paused]", (e) => e.innerText)));
+    await h.zie('[data-admin-tab="system"]'); await h.p.waitForSelector("[data-newsletters]", { timeout: 8000 }); const s = await h.p.$eval("[data-newsletters]", (e) => e.innerText.replace(/\s+/g, " "));
     t.goed("verstuurd en teruggekomen", /600 of 1\.200 sent · 12 came back \(2%\)/.test(s) && /3 held back/.test(s), s); t.goed("boven de grens in cijfers", /48 came back \(9,6%\)/.test(s) && /too many came back/.test(s), s); t.goed("nog niet geteld is geen nul", /80 of 80 sent · bounces not counted yet/.test(s), s);
-    t.goed("gepauzeerd staat bovenaan", /Andere salon/.test(await h.p.$eval("[data-newsletter-row]", (e) => e.innerText)));
-    t.goed("pauze staat bij Needs attention", /Andere salon/.test(await h.p.$eval("[data-attention=newsletter_paused]", (e) => e.innerText).catch(() => ""))); await h.dicht();
+    t.goed("gepauzeerd staat bovenaan", /Andere salon/.test(await h.p.$eval("[data-newsletter-row]", (e) => e.innerText))); await h.dicht();
   } },
 };

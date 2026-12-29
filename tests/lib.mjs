@@ -87,10 +87,13 @@ function antwoord(S, q, u) {
       profiel.stock_count_started_at = null; return [200, n];
     }
     if (/^get_booked_slots/.test(tabel)) return [200, []];
+    if (S.rpc && tabel in S.rpc) return S.rpc[tabel] === "FOUT" ? [500, { message: "met opzet mislukt" }] : [200, S.rpc[tabel]]; // antwoorden die de test zelf geeft
     if (tabel === "newsletter_undelivered") return [200, S.nietGekregen || []];
     if (tabel === "admin_newsletters") return [200, S.nieuwsbrieven || []];
     return [200, tabel === "my_referral_count" ? 0 : tabel === "is_admin" ? !!S.beheerder : null];
   }
+  if (u.pathname.startsWith("/functions/v1/") && q.method() === "POST") (S.functies ||= []).push({ naam: u.pathname.slice(14), wat: JSON.parse(q.postData() || "{}") });
+  if (S.antwoord && u.pathname.slice(14) in S.antwoord) return [200, S.antwoord[u.pathname.slice(14)]];
   if (u.pathname === "/functions/v1/book-appointment") { S.boeking = JSON.parse(q.postData()); return [200, { success: true, appointment_id: "a9", emails_sent: true }]; }
   if (u.pathname === "/functions/v1/create-staff-account") { (S.uitnodigingen ||= []).push(JSON.parse(q.postData())); return [200, { success: true }]; }
   if (u.pathname === "/functions/v1/send-newsletter") {
