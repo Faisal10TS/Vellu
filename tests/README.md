@@ -20,6 +20,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `team.mjs` | medewerker bewerken: één Opslaan-knop, en niets gaat stil verloren |
 | `planning.mjs` | hetzelfde voor blokkades en uitzonderingsdagen |
 | `melding.mjs` | tik op een melding op de telefoon opent die afspraak in de agenda |
+| `nieuwsbrief.mjs` | de salon ziet wie de nieuwsbrief niet kreeg, de beheerder hoeveel er terugkwamen |
 | `reken.mjs` | barcodes vergelijken, belasting per land, automatisch betalen |
 | `lib.mjs` | de verzonnen salon en de hulpjes om erdoorheen te klikken |
 

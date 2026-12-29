@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-12-2026: na de grote nieuwsbrief van een salon. Lijst uit de RPC
+    // newsletter_undelivered; zie NewsletterUndelivered.jsx.
+    id: "2026-12-29c",
+    date: "2026-12-29",
+    title: { nl: "Wie kreeg je nieuwsbrief niet?", en: "Who didn't get your newsletter?", es: "¿Quién no recibió tu boletín?" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Na een nieuwsbrief zie je bij Instellingen, Klanten, Nieuwsbrief welke klanten hem niet kregen. Stuur ze meteen een WhatsApp of zet het goede e-mailadres op hun klantkaart.",
+          en: "After a newsletter, go to Settings, Clients, Newsletter to see which clients didn't get it. Send them a WhatsApp right away or put the right email address on their client card.",
+          es: "Después de un boletín, en Ajustes, Clientes, Boletín ves qué clientes no lo recibieron. Escríbeles enseguida por WhatsApp o pon el correo correcto en su ficha.",
+        },
+      },
+    ],
+  },
+  {
     // 29-12-2026: eigenaren drukten bij een teamlid op de zwevende Opslaan, die
     // haar niet bewaarde. Nu is dat de enige knop, ook voor een blokkade en een
     // uitzonderingsdag; zie openForms en saveUnsaved in OwnerApp.

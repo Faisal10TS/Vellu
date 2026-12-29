@@ -292,6 +292,16 @@ function StatCard({ label, value, sub, accent, c }) {
   );
 }
 
+const NEWS_PAUSE = { bounces: "too many came back", complaints: "spam complaints", quota: "Resend limit reached", blocked: "Resend refuses the emails", check: "could not check delivery" };
+// Nieuwsbrieven (29-12-2026, admin_newsletters): per nieuwsbrief hoeveel er
+// verstuurd is, hoeveel er terugkwam en of hij stilstaat. Resend staat hooguit
+// 4% bounces en 0,08% spamklachten toe, over alle mails van Vellu samen.
+const NEWS_MAX_BOUNCE = 4;
+function newsletterFigures(n) {
+  const pct = n.sent ? (100 * n.bounced) / n.sent : 0;
+  return { pct, high: pct > NEWS_MAX_BOUNCE, badge: { sending: "sending", paused: "paused", done: "sent", stopped: "stopped" }[n.status] || n.status };
+}
+
 export default function AdminDashboard({ onLogout }) {
   setFormatRegion(null); // VS fase 2: admin schrijft altijd zoals Vellu, ook na een Amerikaanse salonpagina
   const { colors: c } = useTheme();
@@ -365,6 +375,8 @@ export default function AdminDashboard({ onLogout }) {
   const [linkShown, setLinkShown] = useState(ROWS_STEP);
   const [subsShown, setSubsShown] = useState(ROWS_STEP); // Revenue: abonnementen per salon
   const [salonShown, setSalonShown] = useState(ROWS_STEP); // tab Salons
+  const [newsletters, setNewsletters] = useState([]);
+  const [newsShown, setNewsShown] = useState(5);
   // Salons-tab sorteren en het detailpaneel (salon-id of null).
   const [salonSort, setSalonSort] = useState({ key: "created", dir: -1 });
   const [detailId, setDetailId] = useState(null);
@@ -423,10 +435,11 @@ export default function AdminDashboard({ onLogout }) {
         ["admin_lifecycle_emails"],
         ["admin_salon_logins"],
         ["admin_pay_links"],
+        ["admin_newsletters"],
       ];
       const results = await Promise.all(calls.map(([fn, args]) => supabase.rpc(fn, args).then(r => r, e => ({ data: null, error: { message: String(e?.message || e) } }))));
       if (seq !== loadSeq.current) return;
-      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl] = results;
+      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl] = results;
       // Een kapotte RPC gaf vroeger alleen een lege tab (augustus 2026: drie
       // tabs wekenlang leeg zonder melding). Nu staat bovenaan wat niet laadde.
       setLoadErrors(results.map((r, i) => r.error ? { fn: calls[i][0], message: r.error.message || String(r.error.code || "error") } : null).filter(Boolean));
@@ -450,6 +463,7 @@ export default function AdminDashboard({ onLogout }) {
       put(le, setLifeEmails);
       put(lg, setLogins);
       put(pl, setPayLinks);
+      put(nl, setNewsletters);
       setLoaded(true);
       setLoadedAt(Date.now());
       setNow(Date.now());
@@ -818,6 +832,8 @@ export default function AdminDashboard({ onLogout }) {
   const attention = [
     { key: "cron", tone: "danger", tab: "cron", tabLabel: "Cron health", title: "Cron job stopped or failing",
       items: cronRows.filter(j => j.st.level === "down").map(j => ({ name: j.job_name })) },
+    { key: "newsletter_paused", tone: "danger", tab: "overview", tabLabel: "Newsletters", title: "Newsletter paused",
+      items: newsletters.filter(n => n.status === "paused").map(n => ({ id: n.owner_id, name: n.business_name || "(no name)", extra: NEWS_PAUSE[n.paused_reason] || null })) },
     { key: "payment_failed", tone: "danger", tab: "billing", tabLabel: "Revenue", title: "Payment failed",
       items: paymentFailed.map(s => it(s, s.plan_expires_at ? `unpaid since ${dayOf(s.plan_expires_at)}` : null)) },
     { key: "unfinished", tone: "warning", tab: "billing", tabLabel: "Revenue", title: "Tried to pay, did not finish",
@@ -978,7 +994,7 @@ export default function AdminDashboard({ onLogout }) {
                         ))}
                       </div>
                     </div>
-                    <button type="button" onClick={() => { if (a.key === "unfinished") setPayFilter("problems"); setTab(a.tab); }} style={{ fontSize: 11, color: accent, background: "none", border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", padding: "3px 0", flexShrink: 0, fontFamily: "inherit" }}>
+                    <button type="button" onClick={() => { if (a.key === "unfinished") setPayFilter("problems"); if (a.key === "newsletter_paused") document.querySelector("[data-newsletters]")?.scrollIntoView({ behavior: "smooth", block: "start" }); setTab(a.tab); }} style={{ fontSize: 11, color: accent, background: "none", border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", padding: "3px 0", flexShrink: 0, fontFamily: "inherit" }}>
                       {a.tabLabel}
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
                     </button>
@@ -1041,6 +1057,50 @@ export default function AdminDashboard({ onLogout }) {
                   <span>{sparkline.last} (today)</span>
                 </div>
                 {sparkline.lines.length > 1 && <div style={{ fontSize: 10, color: c.textMuted, marginTop: 6, textAlign: "center" }}>Each currency is its own line; amounts are not converted.</div>}
+              </div>
+            )}
+
+            {/* Nieuwsbrieven: verstuurd, teruggekomen, stilgezet */}
+            {newsletters.length > 0 && (
+              <div data-newsletters style={{ background: c.bgCard, border: `1px solid ${c.border}`, borderRadius: 16, padding: "18px 20px", marginBottom: 16, scrollMarginTop: 16 }}>
+                <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: c.textLabel, marginBottom: 4 }}>Newsletters, last 90 days</div>
+                {/* Gepauzeerd eerst: daar moet iets mee gebeuren. */}
+                {[...newsletters].sort((a, b) => (b.status === "paused") - (a.status === "paused")).slice(0, newsShown).map((n, i) => {
+                  const f = newsletterFigures(n), num = (x) => Number(x || 0).toLocaleString("nl-NL");
+                  const color = n.status === "paused" ? c.danger : n.status === "sending" ? accent : n.status === "done" ? c.success : c.textMuted;
+                  const more = [
+                    n.suppressed > 0 && `${num(n.suppressed)} held back by Resend (bounced before)`,
+                    n.complained > 0 && `${num(n.complained)} spam complaint${n.complained === 1 ? "" : "s"}`,
+                    n.failed > 0 && `${num(n.failed)} not sent`,
+                    n.skipped > 0 && `${num(n.skipped)} skipped beforehand`,
+                    n.status === "paused" && (NEWS_PAUSE[n.paused_reason] || "paused"),
+                    n.status === "sending" && n.next_part_at && `next part ${fmtDateTime(n.next_part_at)}`,
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <div key={n.id} data-newsletter-row={n.status} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderTop: i ? `1px solid ${c.border}` : "none", fontSize: 13 }}>
+                      <div style={{ minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.5 }}>
+                        <div style={{ fontWeight: 500 }}>{salonBtn(n.owner_id, n.business_name || "(no name)")}</div>
+                        <div style={{ fontSize: 12, color: c.textSub }}>{n.subject}</div>
+                        <div style={{ fontSize: 12, color: c.text, marginTop: 3 }}>
+                          {num(n.sent)} of {num(n.total)} sent · {n.checked_at
+                            ? <span data-newsletter-bounced style={{ color: f.high ? c.danger : c.text, fontWeight: f.high ? 600 : 400 }}>{num(n.bounced)} came back ({f.pct.toLocaleString("nl-NL", { maximumFractionDigits: 1 })}%)</span>
+                            : <span style={{ color: c.textMuted }}>bounces not counted yet</span>}
+                        </div>
+                        {more && <div style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>{more}</div>}
+                      </div>
+                      <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0, fontSize: 11, color: c.textMuted, whiteSpace: "nowrap" }}>
+                        <StatusPill badge={{ label: f.badge, color }} />
+                        <div>{fmtDate(n.created_at)}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {newsletters.length > newsShown && (
+                  <button type="button" className="btn-ghost" data-newsletters-more onClick={() => setNewsShown(k => k + ROWS_STEP)} style={{ marginTop: 6, fontSize: 11, padding: "7px 12px" }}>Show more ({newsletters.length - newsShown})</button>
+                )}
+                <div style={{ fontSize: 11, color: c.textMuted, marginTop: 10, lineHeight: 1.5 }}>
+                  Resend allows at most {NEWS_MAX_BOUNCE}% of all Vellu emails together to come back. Counted every few hours until 4 days after the last part, because a full mailbox is only reported hours later.
+                </div>
               </div>
             )}
 

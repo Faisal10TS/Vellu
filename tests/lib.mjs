@@ -87,10 +87,16 @@ function antwoord(S, q, u) {
       profiel.stock_count_started_at = null; return [200, n];
     }
     if (/^get_booked_slots/.test(tabel)) return [200, []];
-    return [200, tabel === "my_referral_count" ? 0 : tabel === "is_admin" ? false : null];
+    if (tabel === "newsletter_undelivered") return [200, S.nietGekregen || []];
+    if (tabel === "admin_newsletters") return [200, S.nieuwsbrieven || []];
+    return [200, tabel === "my_referral_count" ? 0 : tabel === "is_admin" ? !!S.beheerder : null];
   }
   if (u.pathname === "/functions/v1/book-appointment") { S.boeking = JSON.parse(q.postData()); return [200, { success: true, appointment_id: "a9", emails_sent: true }]; }
   if (u.pathname === "/functions/v1/create-staff-account") { (S.uitnodigingen ||= []).push(JSON.parse(q.postData())); return [200, { success: true }]; }
+  if (u.pathname === "/functions/v1/send-newsletter") {
+    const b = JSON.parse(q.postData() || "{}"); if (b.preview_only) return [200, { sent: 0, total: 240, parts: 1, preview: true }];
+    (S.verstuurd ||= []).push(b); return [200, { sent: 240, total: 240, failed: 0 }];
+  }
   if (!u.pathname.startsWith("/rest/v1/")) return [200, {}];
   // Alles wat de app wegschrijft, om na te kijken wat er echt is opgeslagen.
   if (q.method() !== "GET" && q.method() !== "HEAD") {
@@ -117,6 +123,8 @@ function antwoord(S, q, u) {
     rijen = q.headers().authorization?.includes(S.sleutel) ? (S.afspraken ||= [afspraak()]).filter(past) : [];
   }
   if (tabel === "staff_members") rijen = S.team || [];
+  if (tabel === "manual_clients") rijen = S.klanten || [];
+  if (tabel === "newsletter_campaigns") rijen = S.nieuwsbrief ? [S.nieuwsbrief] : [];
   if (S.rijen?.[tabel]) rijen = S.rijen[tabel];
   if (tabel === "products") {
     const id = u.searchParams.get("id"), sinds = u.searchParams.get("stock_counted_at");

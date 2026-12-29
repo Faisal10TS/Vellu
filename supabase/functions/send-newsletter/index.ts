@@ -24,7 +24,14 @@
 //   - domeinen zonder mailserver (gmail.con) slaan we vooraf over;
 //   - wie hem heeft staat in newsletter_recipients, en elke groep van 100 gaat
 //     met een vaste Idempotency-Key: na een storing nooit dubbel.
-// Lijsten tot en met PART_SIZE gaan nog precies zoals eerst.
+// Lijsten tot en met PART_SIZE gaan nog precies zoals eerst: in één keer.
+//
+// NIET AANGEKOMEN (29-12-2026). Elke nieuwsbrief, ook een kleine, staat in
+// newsletter_campaigns. Tot FOLLOW_MS na het laatste deel kijkt de planner bij
+// Resend na wat er met elke mail gebeurde (newsletter_recipients.delivery). De
+// salon ziet die klanten met telefoonnummer (RPC newsletter_undelivered), de
+// beheerder de aantallen (admin_newsletters).
+//
 // Na een pauze, in newsletter_campaigns: toch doorgaan = skip_check true en
 // status 'sending'; stoppen = status 'stopped'.
 //
@@ -50,6 +57,8 @@ const MAX_COMPLAINTS = 2;       // 0,08% is bij deze aantallen al 2 klachten
 const CLAIM_MS = 10 * 60_000;
 const KEY_VALID_MS = 23 * 3600_000;   // Idempotency-Key leeft 24 uur
 const CHECK_GIVE_UP_MS = 3 * 3600_000;
+const FOLLOW_MS = 4 * 864e5;          // zo lang na het laatste deel nog nakijken
+const FOLLOW_EVERY_MS = 5.5 * 3600_000; // en hoe vaak (een volle mailbox meldt zich pas na uren)
 
 const ALLOWED_ORIGINS = [
   "https://vellu.cc",
@@ -178,7 +187,8 @@ function nextPartAt(tz: string, now = new Date()): string {
 // titel, de tekst van de salon in een kaart, onderaan de afmeldregels.
 function mailer(profile: any, subject: string, message: string) {
   const salonName = profile.business_name || "Vellu";
-  const replyTo = profile.salon_email || profile.email || undefined;
+  // Het eerste geldige adres: met een tikfout in het salonadres weigert Resend elke mail.
+  const replyTo = [profile.salon_email, profile.email].map((x) => String(x || "").trim()).find((x) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(x)) || undefined;
   const logo = safeImg(profile.logo_url);
   const k = clientKit(profile.accent_color);
   const bodyHtml = esc(message).replace(/\r?\n/g, "<br>");
@@ -297,13 +307,21 @@ async function postResend(path: string, payload: unknown, key: string): Promise<
 // ── Bounces en klachten van deze nieuwsbrief ──────────────────────────────
 // GET /emails geeft de verzonden mails van het account, nieuwste eerst, met de
 // laatste gebeurtenis. We bladeren tot alles van deze nieuwsbrief gezien is.
-async function checkDelivery(campaign: any): Promise<{ ok: boolean; bounced: number; complained: number; seen: number; detail?: string }> {
+// Weigert Resend een losse mail om het adres van de klant? De melding noemt dan
+// het veld: "Invalid `to` field. ...". Elke andere weigering ligt niet aan de klant.
+const badAddress = (text: string) => /`to`/.test(text);
+const NOT_DELIVERED = ["bounced", "suppressed", "failed"];
+// `pace` = pauze tussen twee bladzijden; de aanvragen tellen mee voor de grens
+// per seconde van het hele account.
+async function checkDelivery(campaign: any, pace = 120): Promise<{ ok: boolean; bounced: number; complained: number; seen: number; detail?: string }> {
   const { data, error } = await fetchAll(() => supabase
-    .from("newsletter_recipients").select("resend_id")
+    .from("newsletter_recipients").select("id, resend_id, delivery")
     .eq("campaign_id", campaign.id).eq("status", "sent").not("resend_id", "is", null).order("pos"));
   if (error) return { ok: false, bounced: 0, complained: 0, seen: 0, detail: "database" };
-  const want = new Set((data || []).map((r: any) => String(r.resend_id)));
+  const want = new Map<string, any>((data || []).map((r: any) => [String(r.resend_id), r]));
   const n = want.size;
+  // Wat er per ontvanger verandert: nieuwe uitkomst → rij-id's.
+  const changed = new Map<string | null, string[]>();
   let bounced = 0, complained = 0, seen = 0, after = "";
   const since = Date.parse(campaign.created_at) - 5 * 60_000;
   for (let page = 0; page < 80 && want.size; page++) {
@@ -319,8 +337,12 @@ async function checkDelivery(campaign: any): Promise<{ ok: boolean; bounced: num
     const j = await res.json();
     const rows: any[] = j.data || [];
     for (const m of rows) {
-      if (!want.delete(String(m.id))) continue;
+      const r = want.get(String(m.id));
+      if (!r) continue;
+      want.delete(String(m.id));
       seen++;
+      const now = NOT_DELIVERED.includes(m.last_event) ? m.last_event : null;
+      if (now !== (r.delivery || null)) changed.set(now, [...(changed.get(now) || []), r.id]);
       if (m.last_event === "bounced") bounced++;
       if (m.last_event === "complained") complained++;
     }
@@ -329,7 +351,15 @@ async function checkDelivery(campaign: any): Promise<{ ok: boolean; bounced: num
     const at = Date.parse(String(last.created_at).replace(" ", "T").replace(/\+00$/, "Z"));
     if (Number.isFinite(at) && at < since) break;
     after = String(last.id);
-    await sleep(120);
+    await sleep(pace);
+  }
+  // Per ontvanger vastleggen. Lukt dat niet, dan telt de controle nog wel: de
+  // volgende keer proberen we het opnieuw.
+  for (const [delivery, ids] of changed) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { error: e } = await supabase.from("newsletter_recipients").update({ delivery }).in("id", ids.slice(i, i + 100));
+      if (e) console.error("nieuwsbrief: uitkomst per ontvanger vastleggen mislukt:", e.message);
+    }
   }
   // Te weinig teruggevonden = geen oordeel; dan niet blind doorsturen.
   if (n && seen < n * 0.9) return { ok: false, bounced, complained, seen, detail: `${seen} van ${n} mails teruggevonden` };
@@ -456,7 +486,8 @@ async function sendPart(c: any, profile: any): Promise<{ sent: number; left: num
           stop = { reason: one.kind, detail: one.detail };
           break;
         }
-        await setStatus([r], one.kind === "ok" ? { status: "sent", resend_id: one.ids[0] || null } : { status: "failed" });
+        await setStatus([r], one.kind === "ok" ? { status: "sent", resend_id: one.ids[0] || null }
+          : one.kind === "invalid" && badAddress(one.detail) ? { status: "failed", delivery: "unusable" } : { status: "failed" });
         if (one.kind === "ok") sent++;
         await sleep(120);
       }
@@ -472,7 +503,7 @@ async function sendPart(c: any, profile: any): Promise<{ sent: number; left: num
     if (stop) break;
   }
 
-  const totals = { sent: await countStatus(c.id, ["sent"]), failed: await countStatus(c.id, ["failed"]), last_part_at: new Date().toISOString() };
+  const totals = { sent: await countStatus(c.id, ["sent"]), failed: await countStatus(c.id, ["failed"], 0, c.total), last_part_at: new Date().toISOString() };
   // Los van de status: ook als de salon intussen op stoppen drukte klopt de teller.
   await supabase.from("newsletter_campaigns").update({ ...totals, claimed_at: null }).eq("id", c.id);
   if (stop) { await pause(c, salon, stop.reason, {}, stop.detail); return { sent, left: 1 }; }
@@ -501,6 +532,29 @@ async function cronAuthorized(req: Request): Promise<boolean> {
     return !error && data === true;
   } catch { return false; }
 }
+// Nakijken wat er met de verstuurde mails gebeurde, ook na het laatste deel (de
+// controle hierboven loopt alleen vóór een volgend deel). Verandert nooit iets
+// aan het versturen zelf en telt niet als storing: lukt het niet, dan over een
+// uur weer.
+async function followUp(t0: number) {
+  const now = Date.now();
+  const { data, error } = await supabase.from("newsletter_campaigns").select("*")
+    .gt("sent", 0)
+    .gt("last_part_at", new Date(now - FOLLOW_MS).toISOString())
+    .lt("last_part_at", new Date(now - 20 * 60_000).toISOString())
+    .or(`checked_at.is.null,checked_at.lt.${new Date(now - FOLLOW_EVERY_MS).toISOString()}`)
+    .order("checked_at", { ascending: true, nullsFirst: true }).limit(5);
+  if (error) { console.error("nieuwsbrief: nakijken mislukt:", error.message); return; }
+  for (const c of data || []) {
+    if (Date.now() - t0 > 60_000) break;
+    const h = await checkDelivery(c, 400);
+    if (!h.ok) { console.error(`nieuwsbrief ${c.id}: nakijken mislukt:`, h.detail); continue; }
+    const { error: e } = await supabase.from("newsletter_campaigns")
+      .update({ bounced: h.bounced, complained: h.complained, checked_at: new Date().toISOString() }).eq("id", c.id);
+    if (e) console.error("nieuwsbrief: aantallen vastleggen mislukt:", e.message);
+  }
+}
+
 async function runDueParts() {
   const t0 = Date.now();
   const problems: string[] = [];
@@ -542,9 +596,13 @@ async function runDueParts() {
         if (r.left) problems.push(`${salon}: deel niet af`);
       } catch (e) { problems.push(`${id}: ${String((e as Error)?.message || e)}`); }
     }
+    try { await followUp(t0); } catch (e) { console.error("nieuwsbrief: nakijken mislukt:", e); }
     // Opruimen: een half weggeschreven start, en ontvangers van oude nieuwsbrieven.
     await supabase.from("newsletter_campaigns").delete().eq("status", "preparing").lt("created_at", new Date(Date.now() - 30 * 60_000).toISOString());
-    const { data: old } = await supabase.from("newsletter_campaigns").select("id").lt("finished_at", new Date(Date.now() - 60 * 864e5).toISOString()).limit(50);
+    // Nieuwste eerst: elke nieuwsbrief komt zo aan de beurt zodra hij oud genoeg is
+    // (de rij zelf blijft staan, dus oudste eerst zou steeds dezelfde pakken).
+    const { data: old } = await supabase.from("newsletter_campaigns").select("id").in("status", ["done", "stopped"])
+      .lt("created_at", new Date(Date.now() - 60 * 864e5).toISOString()).order("created_at", { ascending: false }).limit(100);
     if (old?.length) await supabase.from("newsletter_recipients").delete().in("campaign_id", old.map((o: any) => o.id));
   } catch (e) { problems.push(String((e as Error)?.message || e)); }
   try {
@@ -587,6 +645,17 @@ async function startCampaign(profile: any, subject: string, message: string, seg
       return { status: 500, body: { error: "db_error" } };
     }
   }
+  // Overgeslagen adressen (geen mailserver) staan achteraan in dezelfde lijst, op
+  // 'failed': sendPart pakt ze nooit, maar de salon ziet wie ze miste. Lukt dit
+  // niet, dan gaat de nieuwsbrief gewoon door.
+  const going = new Set(list);
+  const dropped = emails.filter((em) => !going.has(em));
+  for (let i = 0; i < dropped.length; i += 500) {
+    const { error } = await supabase.from("newsletter_recipients").insert(dropped.slice(i, i + 500).map((email, n) => ({
+      campaign_id: made.id, email, pos: list.length + i + n, status: "failed", delivery: "unusable",
+    })));
+    if (error) console.error("nieuwsbrief: overgeslagen adressen vastleggen mislukt:", error.message);
+  }
   const { error: goErr } = await supabase.from("newsletter_campaigns").update({ status: "sending", next_part_at: new Date().toISOString() }).eq("id", made.id);
   if (goErr) { await supabase.from("newsletter_campaigns").delete().eq("id", made.id); return { status: 500, body: { error: "db_error" } }; }
   // Vanaf hier is hij gestart: gaat er iets mis, dan pakt de planner hem op.
@@ -599,6 +668,29 @@ async function startCampaign(profile: any, subject: string, message: string, seg
   }
   const { data: now } = await supabase.from("newsletter_campaigns").select("*").eq("id", made.id).maybeSingle();
   return { status: 200, body: { campaign: now || made } };
+}
+
+// Kleine nieuwsbrief (in één keer verstuurd) achteraf vastleggen, zodat ook
+// daarvan te zien is wie hem niet kreeg. De mails zijn dan al weg: mislukt dit,
+// dan merkt de salon daar niets van.
+type Result = { email: string; status: "sent" | "failed"; id: string | null; unusable?: boolean };
+async function recordSmall(ownerId: string, subject: string, message: string, segment: string, startedAt: string, results: Result[]) {
+  const sent = results.filter((r) => r.status === "sent").length;
+  if (!sent) return; // niets verstuurd: de tekst staat nog op het scherm van de salon
+  try {
+    const at = new Date().toISOString();
+    const { data: made, error } = await supabase.from("newsletter_campaigns").insert({
+      owner_id: ownerId, subject, message, segment, status: "done",
+      total: results.length, sent, failed: results.length - sent,
+      part_size: PART_SIZE, parts_total: 1, parts_done: 1,
+      created_at: startedAt, last_part_at: at, finished_at: at,
+    }).select("id").single();
+    if (error || !made) throw new Error(error?.message || "geen rij");
+    const { error: rErr } = await supabase.from("newsletter_recipients").insert(results.map((r, pos) => ({
+      campaign_id: made.id, email: r.email, pos, status: r.status, resend_id: r.id, attempted_at: at, delivery: r.unusable ? "unusable" : null,
+    })));
+    if (rErr) throw new Error(rErr.message);
+  } catch (e) { console.error("nieuwsbrief: vastleggen mislukt:", String((e as Error)?.message || e)); }
 }
 
 serve(async (req) => {
@@ -799,6 +891,8 @@ serve(async (req) => {
   // Send in batches of 100 via Resend's batch endpoint. Each entry is an
   // individual email (single recipient) so addresses stay private.
   let sent = 0;
+  const startedAt = new Date().toISOString();
+  const results: Result[] = [];
   const errors: { status: number; body: string }[] = [];
   for (let i = 0; i < recipients.length; i += CHUNK) {
     const chunk = recipients.slice(i, i + CHUNK);
@@ -811,6 +905,8 @@ serve(async (req) => {
       });
       if (res.ok) {
         sent += chunk.length;
+        const made = await res.json().catch(() => null);
+        chunk.forEach(({ to }, n) => results.push({ email: to, status: "sent", id: made?.data?.[n]?.id || null }));
       } else {
         const errText = await res.text();
         errors.push({ status: res.status, body: errText.slice(0, 400) });
@@ -819,21 +915,27 @@ serve(async (req) => {
         // batch. Fall back to individual sends so the good addresses still get
         // the email and only the bad one is dropped.
         for (const { to, token } of chunk) {
+          const one: Result = { email: to, status: "failed", id: null };
+          results.push(one);
           try {
             const r = await fetch("https://api.resend.com/emails", {
               method: "POST",
               headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
               body: JSON.stringify(mailFor(to, token)),
             });
-            if (r.ok) sent++;
+            if (r.ok) { sent++; one.status = "sent"; one.id = (await r.json().catch(() => null))?.id || null; }
+            else one.unusable = badAddress(await r.text().catch(() => ""));
           } catch { /* skip this recipient */ }
         }
       }
     } catch (e) {
       errors.push({ status: 0, body: String(e).slice(0, 400) });
       console.error("Resend batch exception:", e);
+      const known = new Set(results.map((r) => r.email));
+      for (const { to } of chunk) if (!known.has(to)) results.push({ email: to, status: "failed", id: null });
     }
   }
+  await recordSmall(ownerId, subject, message, segment, startedAt, results);
 
   // Report the real outcome so the dashboard can show a failure instead of a
   // false "sent!" — a 200 with sent:0 + errors means Resend rejected the batch.

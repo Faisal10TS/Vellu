@@ -65,6 +65,7 @@ import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from ".
 import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, SetNote, SetButton } from "./settingsUI.jsx";
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
+import NewsletterUndelivered from "./NewsletterUndelivered.jsx";
 import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
 import { cleanCode, codeHits, normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
 
@@ -1041,14 +1042,30 @@ function newsletterDay(day, lang) {
 }
 const NEWSLETTER_RUN_COLS = "id, subject, status, total, sent, ends_on, finished_at";
 
-function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
-  const [segment, setSegment] = useState("all"); // "all" | "loyal" | "new" | "dormant"
+// Wat er al getypt is, blijft staan als de eigenaar even een klantkaart opent (de
+// lijst "kregen je nieuwsbrief niet" staat in hetzelfde blok). Alleen in het
+// geheugen van dit venster, per salon. `busy` = belofte zolang er een verzending
+// loopt: wie dan terugkomt, kan niet nog een keer versturen.
+const newsletterDraft = { ownerId: null, subject: "", message: "", segment: "all", busy: null };
+const newsletterDraftOf = (ownerId) => (newsletterDraft.ownerId === ownerId ? newsletterDraft : { subject: "", message: "", segment: "all", busy: null });
+function NewsletterBlock({ ownerId, salonName, countryCode, msgLang, lang, c, accent, toast, onOpenClient }) {
+  const [subject, setSubject] = useState(() => newsletterDraftOf(ownerId).subject);
+  const [message, setMessage] = useState(() => newsletterDraftOf(ownerId).message);
+  // "all" | "loyal" | "new" | "dormant"; hoort bij de getypte tekst.
+  const [segment, setSegment] = useState(() => { const d = newsletterDraftOf(ownerId); return d.subject || d.message ? d.segment : "all"; });
+  useEffect(() => {
+    if (newsletterDraft.ownerId !== ownerId) newsletterDraft.busy = null;
+    Object.assign(newsletterDraft, { ownerId, subject, message, segment });
+  }, [ownerId, subject, message, segment]);
+  // Ook als dit blok intussen niet meer op het scherm staat.
+  const clearDraft = () => {
+    if (newsletterDraft.ownerId === ownerId) { newsletterDraft.subject = ""; newsletterDraft.message = ""; }
+    setSubject(""); setMessage("");
+  };
   const [count, setCount] = useState(null);
   const [plan, setPlan] = useState(null); // { parts, ends_on } bij een lijst die in delen gaat
   const [confirming, setConfirming] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState(() => !!newsletterDraftOf(ownerId).busy);
   const [run, setRun] = useState(null); // laatste nieuwsbrief in delen
   const [stopping, setStopping] = useState(false);
 
@@ -1070,6 +1087,20 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerId]);
   const isRunning = (r) => r?.status === "sending" || r?.status === "paused";
+  // Teruggekomen terwijl de verzending nog liep: wachten tot die klaar is.
+  useEffect(() => {
+    const busy = newsletterDraftOf(ownerId).busy;
+    if (!busy) return;
+    let off = false;
+    busy.then(() => {
+      if (off) return;
+      const d = newsletterDraftOf(ownerId);
+      setSubject(d.subject); setMessage(d.message); setSending(false);
+      loadRun().catch(() => {});
+    });
+    return () => { off = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerId]);
 
   const stop = async () => {
     setStopping(true);
@@ -1118,6 +1149,10 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
   const canSend = subject.trim() && message.trim() && (count || 0) > 0 && !sending;
 
   const send = async () => {
+    if (newsletterDraftOf(ownerId).busy) return;
+    let ready;
+    const busy = new Promise((r) => { ready = r; });
+    newsletterDraft.busy = busy;
     setSending(true);
     try {
       const { data, error } = await supabase.functions.invoke("send-newsletter", {
@@ -1127,7 +1162,7 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
       // Grote lijst: het eerste deel is weg, de rest gaat vanzelf.
       if (data.campaign) {
         setRun(data.campaign);
-        setSubject(""); setMessage(""); setConfirming(false);
+        clearDraft(); setConfirming(false);
         if (data.campaign.status === "sending") toast.show(lang === "nl" ? "Je nieuwsbrief wordt verstuurd" : lang === "es" ? "Tu boletín se está enviando" : "Your newsletter is being sent");
         return;
       }
@@ -1150,10 +1185,12 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
           ? `${sent} de ${total} enviados, ${failed} fallaron. Ojo: volver a enviar manda el correo otra vez a todo el segmento.`
           : `${sent} of ${total} sent, ${failed} failed. Note: sending again emails the whole segment once more.`, "error");
         setConfirming(false);
+        loadRun().catch(() => {});
         return;
       }
+      loadRun().catch(() => {});
       toast.show(lang === "nl" ? `Nieuwsbrief verstuurd naar ${sent} klant${sent === 1 ? "" : "en"}` : lang === "es" ? `Boletín enviado a ${sent} cliente${sent === 1 ? "" : "s"}` : `Newsletter sent to ${sent} client${sent === 1 ? "" : "s"}`);
-      setSubject(""); setMessage(""); setConfirming(false);
+      clearDraft(); setConfirming(false);
     } catch (e) {
       console.error("Newsletter send failed:", e);
       // Verbinding weg terwijl hij wél gestart is (of er liep er al een): dan
@@ -1161,6 +1198,8 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
       if (isRunning(await loadRun().catch(() => null))) { setConfirming(false); return; }
       toast.show(lang === "nl" ? "Versturen mislukt — probeer opnieuw" : lang === "es" ? "No se pudo enviar — inténtalo de nuevo" : "Send failed — try again", "error");
     } finally {
+      if (newsletterDraft.busy === busy) newsletterDraft.busy = null;
+      ready();
       setSending(false);
     }
   };
@@ -1169,20 +1208,24 @@ function NewsletterBlock({ ownerId, lang, c, accent, toast }) {
   // kaart, kop en uitleg, dus hier geen eigen kaartrand, kop of intro.
   const lbl = { fontSize: 11.5, fontWeight: 600, color: c.textSub, marginBottom: 6, display: "block" };
 
-  if (isRunning(run)) return <NewsletterProgress run={run} lang={lang} c={c} accent={accent} onStop={stop} stopping={stopping} />;
+  // Wie de laatste nieuwsbrief niet kreeg, ook terwijl hij nog loopt.
+  const missed = <NewsletterUndelivered salonName={salonName} countryCode={countryCode} msgLang={msgLang} stamp={`${run?.id}|${run?.status}|${run?.sent}`} onOpenClient={onOpenClient} />;
+  if (isRunning(run)) return <><NewsletterProgress run={run} lang={lang} c={c} accent={accent} onStop={stop} stopping={stopping} /><div style={{ marginTop: 18 }}>{missed}</div></>;
   // Een week lang zien hoe de vorige is afgelopen.
   const justEnded = run?.finished_at && Date.now() - Date.parse(run.finished_at) < 7 * 864e5 ? run : null;
   const endedN = Number(justEnded?.sent || 0).toLocaleString(dateLocale(lang));
+  const endedOne = Number(justEnded?.sent) === 1;
 
   return (
     <div>
       {justEnded && (
         <SetNote tone={justEnded.status === "done" ? "ok" : "info"} style={{ marginBottom: 14 }}>
           {justEnded.status === "done"
-            ? (lang === "nl" ? `"${justEnded.subject}" is verstuurd naar ${endedN} klanten.` : lang === "es" ? `"${justEnded.subject}" se envió a ${endedN} clientes.` : `"${justEnded.subject}" was sent to ${endedN} clients.`)
+            ? (lang === "nl" ? `"${justEnded.subject}" is verstuurd naar ${endedN} ${endedOne ? "klant" : "klanten"}.` : lang === "es" ? `"${justEnded.subject}" se envió a ${endedN} ${endedOne ? "cliente" : "clientes"}.` : `"${justEnded.subject}" was sent to ${endedN} ${endedOne ? "client" : "clients"}.`)
             : (lang === "nl" ? `"${justEnded.subject}" is gestopt. ${endedN} klanten hebben hem gekregen.` : lang === "es" ? `"${justEnded.subject}" se detuvo. ${endedN} clientes lo recibieron.` : `"${justEnded.subject}" was stopped. ${endedN} clients received it.`)}
         </SetNote>
       )}
+      {missed}
       <label style={lbl}>{lang === "nl" ? "Doelgroep" : lang === "es" ? "Segmento" : "Segment"}</label>
       {/* Mobiel als 2×2-grid: vier gelijke segment-chips i.p.v. 3+1-wrap. */}
       <div style={(typeof window !== "undefined" && window.innerWidth <= 1024) ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 4 } : { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
@@ -4643,7 +4686,7 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
 // instellingen van de salon; null/uit = geen stempelkaart-blok op de kaarten.
 // hideMoney: saloncomputer op slot (06-12-2026), dan geen "Besteed" per klant.
-function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0, requireUnlock = null }) {
+function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0, requireUnlock = null, focusEmail = "", onFocusDone = null }) {
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState([]);
   // Verborgen klanten ("Klant verwijderen" bij een klant met afspraken):
@@ -6089,6 +6132,16 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
     setSelected(cl);
     if (!twoPane) setTimeout(() => { try { window.scrollTo(0, 0); appScroller()?.scrollTo(0, 0); } catch { /* geen venster */ } }, 0);
   };
+  // Komt de eigenaar vanaf een ander scherm voor één klant (focusEmail), dan
+  // gaat die kaart open zodra de lijst er is. Staat het adres op meer kaarten
+  // of nergens, dan zoeken we erop.
+  useEffect(() => {
+    if (!focusEmail || loading) return;
+    const hits = clients.filter((x) => x.email === focusEmail);
+    if (hits.length === 1) openClient(hits[0]); else { setSearch(focusEmail); setClientsShown(CLIENTS_FOLD); }
+    onFocusDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusEmail, loading]);
   const closeClient = () => {
     setSelected(null);
     if (!twoPane) setTimeout(() => {
@@ -8126,6 +8179,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // true = de pagina mag weg zonder de vraag van de browser (al bevestigd).
   const allowUnloadRef = useRef(false);
   const [calDate, setCalDate] = useState(fmt(getToday()));
+  // Klantkaart openen vanuit een ander scherm (nieuwsbrief): het e-mailadres.
+  const [clientFocus, setClientFocus] = useState("");
   const [agendaStaff, setAgendaStaff] = useState(null); // null = all, or staff member id
   // Dashboard has its own staff scope (kept separate from the agenda's so
   // switching tabs doesn't silently re-filter the other view).
@@ -9981,6 +10036,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [leaveAsk, leaveSaving]);
+  // Gaat Klanten toch niet open (Verder aanpassen, of weg vóór de lijst er was),
+  // dan niet later alsnog die ene klantkaart openen.
+  useEffect(() => { if (clientFocus && view !== "klanten" && !leaveAsk) setClientFocus(""); }, [clientFocus, view, leaveAsk]);
   leaveGuardRef.current = (next) => {
     if (!inSettingsView || typeof next !== "string" || next === "instellingen" || !unsaved) return false;
     setLeaveAsk({ target: next });
@@ -18747,6 +18805,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 setView("facturen");
               }}
               hideMoney={pcLocked}
+              focusEmail={clientFocus}
+              onFocusDone={() => setClientFocus("")}
               // Stempel met de hand op de saloncomputer: eerst de pincode.
               requireUnlock={(fn) => { if (pcLockedRef.current) { setPcDialog({ mode: "unlock", onUnlock: fn }); return; } fn(); }}
               // Klantkaart (december 2026): "Opnieuw boeken" opent + Afspraak met
@@ -28617,10 +28677,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 </div>
                 <NewsletterBlock
                   ownerId={salonData.owner_id}
+                  salonName={salonData.name}
+                  countryCode={salonData.country_code}
+                  msgLang={salonLangOf(salonData)}
                   lang={lang}
                   c={c}
                   accent={accent}
                   toast={toast}
+                  onOpenClient={(email) => { setClientFocus(email); setView("klanten"); }}
                 />
               </SetSection>
               )}
