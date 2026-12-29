@@ -38,7 +38,7 @@ const invoices = facturen.map(({ d, s, prijs, nl }, i) => ({
 })).reverse();
 
 const betalend = S.filter((s) => s.stand === "paying"), mrr = betalend.reduce((t, s) => t + (s.interval === "yearly" ? (MRR[s.plan] * 10) / 12 : MRR[s.plan]), 0);
-const TAKEN = ["newsletter-parts", "send-reminders", "send-reminders-digest", "send-followups", "send-rebook-nudge", "db-backup", "check-pending-payments", "prepay-watch", "send-renewal-reminder", "vercel-cron-health-check", "send-birthday-emails", "send-activation-nudges", "cron-watchdog", "past-blocks-cleanup", "send-followups-early"];
+const TAKEN = ["newsletter-parts", "check-mail-delivery", "send-reminders", "send-reminders-digest", "send-followups", "send-rebook-nudge", "db-backup", "check-pending-payments", "prepay-watch", "send-renewal-reminder", "vercel-cron-health-check", "send-birthday-emails", "send-activation-nudges", "cron-watchdog", "past-blocks-cleanup", "send-followups-early"];
 
 // Notities: een kleine nagebouwde tabel, zodat bewaren en wissen echt werkt.
 const notitieTabel = () => {
@@ -80,6 +80,8 @@ export const beheerGegevens = ({ storing = false } = {}) => ({
   admin_lifecycle_emails: [[10, "no_services", -10], [9, "no_bookings", -2], [7, "trial_expired", -27], [7, "trial_ending", -30]].map(([i, kind, d]) => ({ owner_id: id(i), kind, sent_at: dag(d) })),
   admin_salon_logins: S.map((s) => ({ owner_id: s.id, login_email: s.i === 4 ? "mila.brows@example.test" : mail(s.naam), profile_email: mail(s.naam), salon_email: mail(s.naam), last_sign_in_at: uur(s.gezien - 40), sessions_30d: s.gezien > -200 ? 1 : 0, session_last_at: uur(s.gezien), recovery_sent_at: null, email_confirmed_at: dag(-s.oud), banned_until: null })),
   admin_pay_links: [{ id: "l1", owner_id: id(6), purpose: "payment_failed", plan: "starter", billing_interval: "monthly", created_at: dag(-3), expires_at: dag(4), opened_at: dag(-2), used_at: null, payments_created: 0, last_payment_status: null }, { id: "l2", owner_id: id(2), purpose: "renewal_reminder", plan: "starter", billing_interval: "yearly", created_at: dag(-12), expires_at: dag(-5), opened_at: dag(-12), used_at: dag(-11), payments_created: 1, last_payment_status: "paid" }],
+  // Coral Nails: 3 komende afspraken; Pure Skin Studio krijgt zelf ook geen mail.
+  admin_mail_problems: [[8, 0, 1, "salon"], [1, 3, 41, null], [0, 1, 6, null], [3, 0, 2, null]].map(([i, upcoming, clients, salon_mail]) => ({ owner_id: id(i), business_name: S[i].naam, upcoming, clients, salon_mail })),
   admin_newsletters: [{ id: "n1", owner_id: id(1), business_name: S[1].naam, subject: "Openingstijden in januari", status: storing ? "paused" : "sending", paused_reason: storing ? "bounces" : null, sent: 500, total: 1180, bounced: storing ? 31 : 9, suppressed: 4, complained: 0, failed: 0, skipped: 12, checked_at: uur(-2), next_part_at: uur(16), created_at: dag(-1) }, { id: "n2", owner_id: id(0), business_name: S[0].naam, subject: "Nieuwe behandelingen", status: "done", paused_reason: null, sent: 412, total: 412, bounced: 6, suppressed: 0, complained: 0, failed: 0, skipped: 3, checked_at: dag(-12), next_part_at: null, created_at: dag(-15) }],
 });
 

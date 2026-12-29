@@ -368,3 +368,10 @@ enabled = true
 # het cron-geheim, ieder ander via auth.getUser(jwt), anders 401.
 verify_jwt = false
 entrypoint = "./functions/send-newsletter/index.ts"
+
+[functions.check-mail-delivery]
+enabled = true
+# Alleen de planner (pg_cron, elk uur, x-cron-secret); de functie controleert dat
+# zelf. verify_jwt=false: de poort weigert de publieke sleutel van pg_cron.
+verify_jwt = false
+entrypoint = "./functions/check-mail-delivery/index.ts"

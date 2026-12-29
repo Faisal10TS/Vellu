@@ -75,8 +75,8 @@ export default function NewsletterUndelivered({ salonName, countryCode, msgLang,
           : L(`${num(n)} klanten kregen je nieuwsbrief niet`, `${num(n)} clients didn't get your newsletter`, `${num(n)} clientes no recibieron tu boletín`)}
       </div>
       <div style={{ fontSize: 12, color: c.textSub, lineHeight: 1.5, margin: "4px 0 12px" }}>
-        {L("Meestal bestaat het e-mailadres niet meer of zit de mailbox vol. Zet een nieuw adres op de klantkaart, dan verdwijnt de klant uit deze lijst.",
-          "Usually the email address no longer exists or the mailbox is full. Put a new address on the client card and the client disappears from this list.",
+        {L("Meestal bestaat het e-mailadres niet meer of zit de mailbox vol. Zet een nieuw adres op het klantprofiel, dan verdwijnt de klant uit deze lijst.",
+          "Usually the email address no longer exists or the mailbox is full. Put a new address on the client profile and the client disappears from this list.",
           "Normalmente el correo ya no existe o el buzón está lleno. Pon un correo nuevo en la ficha del cliente y desaparecerá de esta lista.")}
       </div>
       <SetButton data-newsletter-undelivered-toggle aria-expanded={open} onClick={() => { setOpen((o) => !o); setShown(STEP); }}>
@@ -100,7 +100,7 @@ export default function NewsletterUndelivered({ salonName, countryCode, msgLang,
                     <a className="btn-ghost" data-newsletter-undelivered-wa href={getWhatsAppUrl(r.phone, text, countryCode)} target="_blank" rel="noopener noreferrer"
                       style={{ width: "auto", fontSize: 10.5, padding: "8px 13px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", textDecoration: "none", color: "#25D366", borderColor: "#25D36655" }}><WaIcon size={13} />WhatsApp</a>
                   )}
-                  <SetButton data-newsletter-undelivered-card onClick={() => { Object.assign(back, { at: Date.now(), index, shown }); onOpenClient(r.email); }}>{L("Klantkaart", "Client card", "Ficha")}</SetButton>
+                  <SetButton data-newsletter-undelivered-card onClick={() => { Object.assign(back, { at: Date.now(), index, shown }); onOpenClient(r.email); }}>{L("Klantprofiel", "Client profile", "Ficha")}</SetButton>
                 </div>
               </div>
             );

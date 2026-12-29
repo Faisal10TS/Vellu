@@ -47,6 +47,7 @@ const CRON_MAX_AGE_H = {
   "db-backup": 25, "check-pending-payments": 3, "prepay-watch": 3, "send-renewal-reminder": 25,
   "vercel-cron-health-check": 25, "send-birthday-emails": 25, "send-activation-nudges": 25, "cron-watchdog": 25,
   "past-blocks-cleanup": 3, "send-followups-early": 2, "newsletter-parts": 3,
+  "check-mail-delivery": 3,
 };
 // Stand van één job: "down" (rood: laatste run faalde, te lang stil of nooit
 // gedraaid), "recovered" (oranje: fout of gedeeltelijk mislukt in de laatste 7
@@ -311,12 +312,17 @@ const CRON_LABEL = {
   "check-pending-payments": ["Payment check", "Catches payments Mollie did not report"],
   "prepay-watch": ["Prepayments", "Reminds clients and frees unpaid reservations"],
   "newsletter-parts": ["Newsletters in parts", "Sends the next part of a large newsletter"],
+  "check-mail-delivery": ["Email delivery check", "Looks up which emails did not arrive"],
   "past-blocks-cleanup": ["Old blocked times", "Removes past blocked times for salons that want that"],
   "db-backup": ["Backup", "Saves a copy of all data every night"],
   "cron-watchdog": ["Daily check of all jobs", "Emails you when a job stops"],
   "vercel-cron-health-check": ["Check on the daily check", "Makes sure the daily check itself runs"],
 };
 const num = (x) => Number(x || 0).toLocaleString("nl-NL");
+
+// Welk adres van de salon zelf werkt niet (admin_mail_problems: "salon,login").
+const OWN_MAIL = { salon: "salon address", account: "account address", login: "login address" };
+const ownMail = (m) => String(m.salon_mail || "").split(",").map((k) => OWN_MAIL[k]).filter(Boolean).join(" and ");
 
 const NEWS_PAUSE = { bounces: "too many came back", complaints: "spam complaints", quota: "Resend limit reached", blocked: "Resend refuses the emails", check: "could not check delivery" };
 // Nieuwsbrieven (29-12-2026, admin_newsletters): per nieuwsbrief hoeveel er
@@ -432,6 +438,9 @@ export default function AdminDashboard({ onLogout }) {
   const [salonShown, setSalonShown] = useState(ROWS_STEP); // tab Salons
   const [newsletters, setNewsletters] = useState([]);
   const [newsShown, setNewsShown] = useState(5);
+  // Mails die niet aankomen, per salon (admin_mail_problems): alleen aantallen.
+  const [mailMisses, setMailMisses] = useState([]);
+  const [missShown, setMissShown] = useState(5);
   // Salons-tab sorteren en het detailpaneel (salon-id of null).
   const [salonSort, setSalonSort] = useState({ key: "created", dir: -1 });
   const [detailId, setDetailId] = useState(null);
@@ -496,10 +505,11 @@ export default function AdminDashboard({ onLogout }) {
         ["admin_salon_notes_list"],
         ["admin_salon_activity"],
         ["admin_booking_sources"],
+        ["admin_mail_problems"],
       ];
       const results = await Promise.all(calls.map(([fn, args]) => supabase.rpc(fn, args).then(r => r, e => ({ data: null, error: { message: String(e?.message || e) } }))));
       if (seq !== loadSeq.current) return;
-      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl, nt, ac, bs] = results;
+      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl, nt, ac, bs, mp] = results;
       // Een kapotte RPC gaf vroeger alleen een lege tab (augustus 2026: drie
       // tabs wekenlang leeg zonder melding). Nu staat bovenaan wat niet laadde.
       setLoadErrors(results.map((r, i) => r.error ? { fn: calls[i][0], message: r.error.message || String(r.error.code || "error") } : null).filter(Boolean));
@@ -527,6 +537,7 @@ export default function AdminDashboard({ onLogout }) {
       if (notesAt.current < sentAt) put(nt, setNotes);
       put(ac, setActivity);
       put(bs, setSources);
+      put(mp, setMailMisses);
       setLoaded(true);
       setLoadedAt(Date.now());
       setNow(Date.now());
@@ -962,6 +973,8 @@ export default function AdminDashboard({ onLogout }) {
         const n = notesOf(s.id)[0]; // net nog gesproken? dan staat dat erbij
         return it(s, `${quietText(q)}${n && now - new Date(n.created_at).getTime() < 30 * 864e5 ? `, note ${dayOf(n.created_at)}` : ""}`);
       }) },
+    { key: "salon_mail", tone: "warning", tab: "system", tabLabel: "System", title: "Email address of a salon doesn't work",
+      items: mailMisses.filter(m => m.salon_mail).map(m => ({ id: m.owner_id, name: m.business_name || "(no name)", extra: `${ownMail(m)}, call or WhatsApp` })) },
     { key: "trial_ended", tone: "warning", tab: "salons", to: { filter: "risk" }, tabLabel: "Salons", title: "Trial ended without a plan",
       items: trialEnded.filter(s => !unfinishedIds.has(s.id)).map(s => { const t = subById.get(s.id)?.trial_ends_at; return it(s, t ? dayOf(t) : null); }) },
     { key: "stuck", tone: "warning", tab: "onboarding", tabLabel: "Onboarding", title: "Stuck in onboarding",
@@ -1198,7 +1211,7 @@ export default function AdminDashboard({ onLogout }) {
   };
 
   const TONE_GROUP = [["danger", "Do this now"], ["warning", "Follow up"], ["info", "Coming up"]];
-  const ATTENTION_ICON = { cron: "alerttri", newsletter_paused: "mail", payment_failed: "creditcard", unfinished: "creditcard", leaving: "logout", quiet: "analytics", trial_ended: "clock", stuck: "target", trial_ending: "clock", renewing: "repeat" };
+  const ATTENTION_ICON = { cron: "alerttri", newsletter_paused: "mail", payment_failed: "creditcard", unfinished: "creditcard", leaving: "logout", quiet: "analytics", salon_mail: "mail", trial_ended: "clock", stuck: "target", trial_ending: "clock", renewing: "repeat" };
   const salonMsg = salonActionMsg && (
     <SetNote data-salon-action-msg role="status" tone={salonActionMsg.bad ? "danger" : "ok"} style={{ marginBottom: 14 }}
       action={<button type="button" onClick={() => setSalonActionMsg(null)} aria-label="Close" style={{ background: "none", border: "none", color: c.textMuted, cursor: "pointer", padding: 4, display: "inline-flex" }}><NavIcon name="xmark" size={14} /></button>}>{salonActionMsg.text}</SetNote>
@@ -1976,6 +1989,25 @@ export default function AdminDashboard({ onLogout }) {
               {more(newsletters.length, newsShown, () => setNewsShown(k => k + ROWS_STEP), { "data-newsletters-more": "" })}
               {newsletters.length > 0 && <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
                 <SetMore label="How many may come back?">Resend allows at most {NEWS_MAX_BOUNCE}% of all Vellu emails together to come back. Counted every few hours until 4 days after the last part, because a full mailbox is only reported hours later.</SetMore>
+              </div>}
+            </SetSection>
+
+            {/* Mails die niet aankomen: bij klanten van een salon, of bij de salon zelf */}
+            <SetSection data-mail-misses icon="mail" title="Emails that don't arrive" sub="Confirmations, reminders and other emails, per salon.">
+              {mailMisses.length === 0 && empty(failedLoad("admin_mail_problems") ? "Could not load." : loaded ? "Every email arrived." : "Loading…")}
+              {mailMisses.slice(0, missShown).map((m) => (
+                <div key={m.owner_id} data-mail-miss-row style={lineStyle}>
+                  <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                    <div style={{ fontWeight: 600 }}>{salonBtn(m.owner_id, m.business_name || "(no name)")}</div>
+                    <div style={small}>{m.clients ? `${num(m.clients)} client${m.clients === 1 ? "" : "s"} with an address that doesn't work` : "All client addresses work"}</div>
+                    {m.salon_mail && <div data-mail-miss-salon style={{ ...small, color: c.warning }}>Emails to the salon itself don't arrive ({ownMail(m)})</div>}
+                  </div>
+                  {m.upcoming > 0 && <div style={{ textAlign: "right", flexShrink: 0 }}><div style={amount}>{num(m.upcoming)}</div><div style={small}>upcoming appointment{m.upcoming === 1 ? "" : "s"}</div></div>}
+                </div>
+              ))}
+              {more(mailMisses.length, missShown, () => setMissShown(k => k + ROWS_STEP), { "data-mail-miss-more": "" })}
+              {mailMisses.length > 0 && <div style={{ padding: `4px ${px}px 14px`, borderTop: `1px solid ${c.border}` }}>
+                <SetMore label="What does the salon see?">The clients with an upcoming appointment who won't get a reminder. They are on the salon's dashboard and on the appointment, with a WhatsApp button. Checked every hour. An address leaves this list as soon as an email arrives there again.</SetMore>
               </div>}
             </SetSection>
 

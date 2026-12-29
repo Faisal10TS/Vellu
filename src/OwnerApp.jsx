@@ -59,6 +59,8 @@ import { BreakChip, BreakLine, BreakRow, dayWithValidBreak, overlapsBreak, break
 import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import AnalyticsView from "./AnalyticsView.jsx";
 import DashboardView from "./DashboardView.jsx";
+import { useMailProblems, mailFails, mailKey } from "./mailProblems.js";
+import MailProblemNote from "./MailProblemNote.jsx";
 import { CLIENT_SORTS, factsOf, matchesFilter, filterCounts, sortClients, foldText, historyByYear, staffNamesOf, rebookSuggestion, allergiesOf, lastAdviceOf, priceOf as clientPriceOf, serviceLabelOf, BIRTHDAY_TAG_DAYS, upcomingByAltKey } from "./clientsData.js";
 import { cropImgStyle } from "./photoCrop.js";
 import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from "./settingsUI.jsx";
@@ -4893,7 +4895,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
       const hit = (data?.sent || []).find((s) => String(s.client_email || "").toLowerCase() === email);
       toast.show(hit
         ? L3(`Stempelkaart${hit.staff_name ? ` bij ${hit.staff_name}` : ""} vol: code ${hit.code} is gemaild`, `Loyalty card${hit.staff_name ? ` with ${hit.staff_name}` : ""} full: code ${hit.code} emailed`, `Tarjeta${hit.staff_name ? ` con ${hit.staff_name}` : ""} completa: código ${hit.code} enviado`)
-        : L3("Stempelkaart vol: de code staat op de klantkaart", "Loyalty card full: the code is on the client card", "Tarjeta completa: el código está en la ficha del cliente"));
+        : L3("Stempelkaart vol: de code staat op het klantprofiel", "Loyalty card full: the code is on the client profile", "Tarjeta completa: el código está en la ficha del cliente"));
     }).catch((e) => console.error("loyalty-notify:", e));
   };
   // Stempels met de hand (12-12-2026, verzoek Get Niq'd Up): +1 en -1, en een
@@ -8247,6 +8249,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // deze salon (fmtAmt, fmtTime, dateLocale lezen deze schakelaar). Bij elke
   // render, zodat een regiowissel in Instellingen meteen doorwerkt.
   setFormatRegion(salonData.country_code);
+  // Klanten bij wie mail niet aankomt (mailProblems.js): e-mailadres -> al geregeld?
+  const [mailProblems, mailProblemDone] = useMailProblems(salonData.owner_id, (salonData.appointments || []).length);
   const [saved, setSaved] = useState(false);
   // Klantenstop-schakelaar (Instellingen > Planning & boekingen) slaat direct
   // op; de ref vangt een dubbele tik af nog voordat de state is bijgewerkt.
@@ -9879,6 +9883,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Elke optelling per stylist loopt daarom via deze ene functie.
   const shareOf = (a, staffId) => staffShareOf(a, staffId, salonData.services || [], salonData.staff || []);
   const dashAppts = dashStaff ? appts.filter(a => apptInvolvesStaff(a, dashStaff)) : appts;
+  // Komende afspraken van klanten bij wie mail niet aankomt (mailProblems.js).
+  // De klok één keer per keer tekenen: per afspraak is dat bij duizenden te traag.
+  const mailNow = mailProblems.size ? salonNow(salonData) : null;
+  const mailFailsFor = (a) => mailFails(mailProblems, a, mailNow);
   // "Vandaag" op de klok van de salon, en op tijd gesorteerd: de lijst in het
   // geheugen staat alleen op datum (nieuwe rijen vooraan), en het dashboard
   // toont er maar drie — zonder sortering kon de eerstvolgende klant achter
@@ -15976,6 +15984,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           })()}
         </div>
       </div>
+      {mailFailsFor(a) && (
+        <MailProblemNote a={a} lang={lang} c={c} salonName={salonData.name} countryCode={salonData.country_code}
+          msgLang={APPT_LANGS.includes(a.lang) ? a.lang : langOfClient(a.client_email) || defaultApptLang}
+          done={mailProblems.get(mailKey(a.client_email))} onDone={() => mailProblemDone(a.client_email)}
+          onOpenClient={(email) => { setApptDetail(null); setClientFocus(email); setView("klanten"); }} />
+      )}
       {a.client_allergies && (
         <div style={{ fontSize: 10, color: c.warning, background: `${c.warning}14`, border: `1px solid ${c.warning}28`, borderRadius: 8, padding: "6px 10px", marginBottom: 6 }}>
           <NavIcon name="alerttri" size={11} color="currentColor" /> {t.clientAllergies}: {a.client_allergies}
@@ -18086,6 +18100,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               <DashboardView
                 salonData={salonData} lang={lang} c={c} accent={accent} isMobile={isMobile} cur={cur}
                 dashStaff={dashStaff} dashAppts={dashAppts} todayAppts={todayAppts} renderApptCard={renderApptCard}
+                mailMissed={dashAppts.filter(a => mailFailsFor(a) && !mailProblems.get(mailKey(a.client_email)))}
                 receivables={dashStaff ? receivables.filter(a => apptInvolvesStaff(a, dashStaff)) : receivables} bdayToday={bdayToday} isStarter={isStarter}
                 // Snelle acties: zoals vóór december 2026, zonder de eenmalige
                 // agenda-download (11-12-2026 weg: verwarrend naast Telefoon-agenda,
@@ -28597,8 +28612,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     <SetRow
                       label={T3("Stempelkaart gebruiken", "Use a loyalty card", "Usar tarjeta de fidelidad")}
                       hint={T3("Na een aantal bezoeken krijgt de klant vanzelf een kortingscode per mail.", "After a number of visits the client automatically gets a discount code by email.", "Tras varias visitas el cliente recibe automáticamente por correo un código de descuento.")}
-                      more={T3("Afgeronde afspraken tellen vanzelf. Op de klantkaart zet je er met de hand een stempel bij of neem je een papieren kaart over. De klant ziet de eigen kaart via een link in de mails. Klanten zonder e-mailadres sparen niet; aan de kassa vul je de code in bij korting.",
-                        "Completed appointments count automatically. On the client card you can add a stamp by hand or carry over a paper card. Clients see their own card through a link in the emails. Clients without an email address can't collect; at the till, enter the code as a discount.",
+                      more={T3("Afgeronde afspraken tellen vanzelf. Op het klantprofiel zet je er met de hand een stempel bij of neem je een papieren kaart over. De klant ziet de eigen kaart via een link in de mails. Klanten zonder e-mailadres sparen niet; aan de kassa vul je de code in bij korting.",
+                        "Completed appointments count automatically. On the client profile you can add a stamp by hand or carry over a paper card. Clients see their own card through a link in the emails. Clients without an email address can't collect; at the till, enter the code as a discount.",
                         "Las citas completadas cuentan solas. En la ficha del cliente puedes añadir un sello a mano o pasar una tarjeta de papel. El cliente ve su propia tarjeta con un enlace en los correos. Los clientes sin correo no acumulan; en caja, introduce el código como descuento.")}
                       control={<SetSwitch on={on} label={T3("Stempelkaart", "Loyalty card", "Tarjeta de fidelidad")}
                         onChange={() => update(d => { d.loyalty_enabled = !d.loyalty_enabled; if (d.loyalty_enabled && !d.loyalty_since) d.loyalty_since = fmt(salonNow(salonData)); return d; })} />}
@@ -28616,12 +28631,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         />
                       )}
                       {/* Voor wie? Iedereen, of alleen klanten met het vinkje op
-                          hun klantkaart (08-09). Bij "gekozen" staat de spaar-regel
+                          hun klantprofiel (08-09). Bij "gekozen" staat de spaar-regel
                           niet op de publieke pagina. */}
                       <SetRow
                         label={T3("Voor wie?", "For whom?", "¿Para quién?")}
                         hint={salonData.loyalty_scope === "selected"
-                          ? T3("Zet per klant 'Stempelkaart' aan op haar klantkaart.", "Turn on 'Loyalty card' on each client's card.", "Activa 'Tarjeta de fidelidad' en la ficha de cada cliente.")
+                          ? T3("Zet per klant 'Stempelkaart' aan op haar klantprofiel.", "Turn on 'Loyalty card' on each client's card.", "Activa 'Tarjeta de fidelidad' en la ficha de cada cliente.")
                           : T3("Elke klant met een e-mailadres spaart vanzelf mee.", "Every client with an email address collects automatically.", "Cada cliente con correo acumula automáticamente.")}
                         more={salonData.loyalty_scope === "selected"
                           ? T3("Eerdere bezoeken tellen dan meteen mee. De spaarregel staat niet op je boekingspagina.", "Earlier visits count right away. The loyalty line is not shown on your booking page.", "Las visitas anteriores cuentan de inmediato. La línea de fidelidad no aparece en tu página de reservas.")
@@ -28648,14 +28663,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         hint={salonData.loyalty_show_code !== false
                           ? T3("De klant ziet de code meteen op de eigen stempelkaart.", "Clients see the code right away on their own loyalty card.", "El cliente ve el código enseguida en su propia tarjeta.")
                           : T3("De kaart zegt alleen dat er korting klaarstaat; de code staat in de mail.", "The card only says a discount is waiting; the code is in the email.", "La tarjeta solo dice que hay un descuento; el código está en el correo.")}
-                        more={T3("De link naar de kaart staat in de bevestigings-, herinnerings- en reviewmail. Je deelt hem ook vanaf de klantkaart.", "The link to the card is in the confirmation, reminder and review emails. You can also share it from the client card.", "El enlace a la tarjeta está en los correos de confirmación, recordatorio y reseña. También lo compartes desde la ficha del cliente.")}
+                        more={T3("De link naar de kaart staat in de bevestigings-, herinnerings- en reviewmail. Je deelt hem ook vanaf het klantprofiel.", "The link to the card is in the confirmation, reminder and review emails. You can also share it from the client profile.", "El enlace a la tarjeta está en los correos de confirmación, recordatorio y reseña. También lo compartes desde la ficha del cliente.")}
                         control={<SetSwitch on={salonData.loyalty_show_code !== false} label={T3("Code op de kaart van de klant", "Code on the client's card", "Código en la tarjeta del cliente")}
                           onChange={() => update(d => { d.loyalty_show_code = d.loyalty_show_code === false; return d; })} />}
                       />
                       <SetRow
                         label={T3("Code en startdatum", "Code and start date", "Código y fecha de inicio")}
-                        more={T3("Zet de datum eerder om eerdere bezoeken mee te tellen. Op een klantkaart kun je per klant een eigen startdatum kiezen, bijv. de dag dat haar papieren kaart vol was.",
-                          "Set an earlier date to count past visits. On a client card you can pick her own start date, e.g. the day her paper card was full.",
+                        more={T3("Zet de datum eerder om eerdere bezoeken mee te tellen. Op een klantprofiel kun je per klant een eigen startdatum kiezen, bijv. de dag dat haar papieren kaart vol was.",
+                          "Set an earlier date to count past visits. On a client profile you can pick her own start date, e.g. the day her paper card was full.",
                           "Pon una fecha anterior para contar visitas pasadas. En la ficha de cada cliente puedes elegir su propia fecha de inicio, p. ej. el día en que se llenó su tarjeta de papel.")}
                       >
                         <SetGrid>

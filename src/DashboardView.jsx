@@ -1,8 +1,9 @@
 // Dashboard van de eigenaar (december 2026): het scherm voor VANDAAG.
 //
-// - Even regelen: alleen wat nu een actie vraagt (afspraken van eerder die nog
-//   niet zijn afgerond, nog te ontvangen geld, jarigen, wachtlijst, klanten die
-//   aan de beurt zijn). Niets open = "Alles bij".
+// - Even regelen: alleen wat nu een actie vraagt (klanten met een afspraak die
+//   geen mail krijgen, afspraken van eerder die nog niet zijn afgerond, nog te
+//   ontvangen geld, jarigen, wachtlijst, klanten die aan de beurt zijn). Niets
+//   open = "Alles bij".
 // - Vandaag: compacte tijdlijn met een nu-lijn, de volgende klant uitgelicht en
 //   vrije gaten. Tik op een afspraak = de gewone afspraakkaart (renderApptCard)
 //   met alle knoppen eronder.
@@ -20,6 +21,7 @@ import {
   buildClients, dueClients,
 } from "./analyticsData.js";
 import { loadApptHistory, mergeHistory } from "./apptHistory.js";
+import { mailKey } from "./mailProblems.js";
 
 const TX = {
   nl: {
@@ -31,6 +33,8 @@ const TX = {
     dur: (h, m) => (h ? `${h} u${m ? ` ${m} min` : ""}` : `${m} min`),
     tomorrow: (n, t) => (n ? `Morgen: ${n === 1 ? "1 afspraak" : `${n} afspraken`}, eerste om ${t}` : "Morgen staat er nog niets."),
     todo: "Even regelen", allDone: "Alles bij. Er staat niets open.",
+    mail: (n) => (n === 1 ? "1 klant krijgt je mail niet" : `${n} klanten krijgen je mail niet`),
+    mailSub: (n) => (n === 1 ? "Heeft wel een afspraak, maar krijgt geen herinnering." : "Ze hebben wel een afspraak, maar krijgen geen herinnering."),
     pastOpen: (n) => `${n === 1 ? "1 afspraak" : `${n} afspraken`} van eerder nog niet afgerond`,
     pastOpenSub: "Telt pas mee als omzet als je ze afrondt.", finish: "Afronden", hide: "Verberg", showAll: (n) => `Toon alle (${n})`,
     receivable: (v) => `${v} nog te ontvangen`, receivableSub: (n) => (n === 1 ? "1 open post" : `${n} open posten`), view: "Bekijk",
@@ -50,6 +54,8 @@ const TX = {
     dur: (h, m) => (h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`),
     tomorrow: (n, t) => (n ? `Tomorrow: ${n === 1 ? "1 appointment" : `${n} appointments`}, first at ${t}` : "Nothing booked for tomorrow yet."),
     todo: "To do", allDone: "All caught up. Nothing is open.",
+    mail: (n) => (n === 1 ? "1 client doesn't get your emails" : `${n} clients don't get your emails`),
+    mailSub: (n) => (n === 1 ? "Has an appointment, but won't get a reminder." : "They have an appointment, but won't get a reminder."),
     pastOpen: (n) => `${n === 1 ? "1 earlier appointment" : `${n} earlier appointments`} not completed yet`,
     pastOpenSub: "They only count as revenue once you complete them.", finish: "Complete", hide: "Hide", showAll: (n) => `Show all (${n})`,
     receivable: (v) => `${v} still to receive`, receivableSub: (n) => (n === 1 ? "1 open item" : `${n} open items`), view: "View",
@@ -69,6 +75,8 @@ const TX = {
     dur: (h, m) => (h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`),
     tomorrow: (n, t) => (n ? `Mañana: ${n === 1 ? "1 cita" : `${n} citas`}, la primera a las ${t}` : "Para mañana aún no hay nada."),
     todo: "Pendiente", allDone: "Todo al día. No hay nada pendiente.",
+    mail: (n) => (n === 1 ? "1 cliente no recibe tus correos" : `${n} clientes no reciben tus correos`),
+    mailSub: (n) => (n === 1 ? "Tiene una cita, pero no recibirá el recordatorio." : "Tienen una cita, pero no recibirán el recordatorio."),
     pastOpen: (n) => `${n === 1 ? "1 cita anterior" : `${n} citas anteriores`} sin completar`,
     pastOpenSub: "Solo cuentan como ingresos cuando las completas.", finish: "Completar", hide: "Ocultar", showAll: (n) => `Ver todas (${n})`,
     receivable: (v) => `${v} por cobrar`, receivableSub: (n) => (n === 1 ? "1 pendiente" : `${n} pendientes`), view: "Ver",
@@ -201,7 +209,7 @@ function Stat({ label, value, delta, sub, c }) {
 
 export default function DashboardView({
   salonData, lang, c, accent, isMobile, cur, dashStaff, dashAppts, todayAppts, renderApptCard,
-  receivables = [], bdayToday = [], isStarter, quickActions = [],
+  receivables = [], bdayToday = [], isStarter, quickActions = [], mailMissed = [],
   onOpenAgenda, onOpenClients, onOpenInvoices, onOpenAnalytics,
 }) {
   const tx = TX[lang] || TX.en;
@@ -224,6 +232,8 @@ export default function DashboardView({
   const [openId, setOpenId] = useState(null);
   const [pastOpenShown, setPastOpenShown] = useState(false);
   const [pastAll, setPastAll] = useState(false);
+  const [mailShown, setMailShown] = useState(false);
+  const [mailAll, setMailAll] = useState(false);
   const [waitlist, setWaitlist] = useState([]);
   const [history, setHistory] = useState(null);
   const toggle = (id) => setOpenId(v => (v === id ? null : id));
@@ -289,6 +299,7 @@ export default function DashboardView({
   }, [todayAppts, nowMin, today, salonData, isTeam, occMembers, dashAppts, amountOf, tx]);
 
   // ── Even regelen ──
+  const mailRows = useMemo(() => [...mailMissed].sort((x, y) => x.date.localeCompare(y.date) || String(x.time || "").localeCompare(String(y.time || ""))), [mailMissed]);
   const pastOpen = useMemo(() => dashAppts
     .filter(a => a.status === "confirmed" && a.date && a.date < today && !isSaleRow(a))
     .sort((x, y) => y.date.localeCompare(x.date) || String(y.time || "").localeCompare(String(x.time || ""))), [dashAppts, today]);
@@ -337,6 +348,26 @@ export default function DashboardView({
 
   // ── Blokken ──
   const todos = [];
+  if (mailRows.length) {
+    const n = new Set(mailRows.map(a => mailKey(a.client_email))).size;
+    const shown = mailAll ? mailRows : mailRows.slice(0, 5);
+    todos.push({
+      key: "mail", icon: "mail", tone: c.warning, title: tx.mail(n), sub: tx.mailSub(n),
+      action: { label: mailShown ? tx.hide : tx.view, expanded: mailShown, onClick: () => setMailShown(v => !v) },
+      children: mailShown && (
+          <div data-dash-mail style={{ marginTop: 8 }}>
+            {shown.map(a => (
+              // Eigen sleutel: een klant van vandaag staat ook in de lijst van vandaag.
+              <ApptRow key={a.id} a={a} open={openId === `mail-${a.id}`} onToggle={() => toggle(`mail-${a.id}`)} renderApptCard={renderApptCard}
+                c={c} accent={accent} tx={tx} mark={null} dateLabel={fmtShortDate(a.date)} showStaff={showStaff} bleed={isMobile ? 0 : 12} />
+            ))}
+            {!mailAll && mailRows.length > 5 && (
+              <button type="button" onClick={() => setMailAll(true)} style={{ background: "none", border: "none", color: accent, fontSize: 11, cursor: "pointer", padding: "8px 10px", font: "inherit" }}>{tx.showAll(mailRows.length)}</button>
+            )}
+          </div>
+      ),
+    });
+  }
   if (pastOpen.length) {
     const shown = pastAll ? pastOpen : pastOpen.slice(0, 5);
     todos.push({

@@ -86,6 +86,10 @@ const MONITORED = [
   // :10 → send-newsletter): elke run een hartslag, ook als er niets loopt.
   // Ligt hij stil, dan krijgt de rest van een grote klantenlijst niets.
   { name: "newsletter-parts", schedule: "hourly at :10 (pg_cron)", maxAgeHours: 3, badLookbackHours: 24 },
+  // Komen de mails aan? (sinds 29-12-2026, pg_cron check-mail-delivery-hourly op
+  // :50): elke run een hartslag. Ligt hij stil, dan ziet een salon niet meer dat
+  // een klant geen bevestiging of herinnering kreeg.
+  { name: "check-mail-delivery", schedule: "hourly at :50 (pg_cron)", maxAgeHours: 3, badLookbackHours: 24 },
 ];
 
 // Alleen de planner (pg_cron met x-cron-secret uit de vault, of Vercel's

@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-12-2026: bevestigingen en herinneringen die niet aankomen. Adressen uit
+    // de RPC my_mail_problems; zie mailProblems.js en check-mail-delivery.
+    id: "2026-12-29d",
+    date: "2026-12-29",
+    title: { nl: "Zie wie je mail niet krijgt", en: "See who doesn't get your emails", es: "Mira quién no recibe tus correos" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Komt een bevestiging of herinnering niet aan bij een klant? Dan zie je dat op je dashboard en bij de afspraak. Vraag met één tik via WhatsApp om een ander e-mailadres.",
+          en: "Did a confirmation or reminder not reach a client? You now see that on your dashboard and on the appointment. Ask for another email address on WhatsApp with one tap.",
+          es: "¿Una confirmación o un recordatorio no le llegó a un cliente? Ahora lo ves en tu panel y en la cita. Pide otro correo por WhatsApp con un toque.",
+        },
+      },
+    ],
+  },
+  {
     // 29-12-2026: na de grote nieuwsbrief van een salon. Lijst uit de RPC
     // newsletter_undelivered; zie NewsletterUndelivered.jsx.
     id: "2026-12-29c",
@@ -23,8 +40,8 @@ export const RELEASES = [
       {
         kind: "new", audience: ["owner"],
         text: {
-          nl: "Na een nieuwsbrief zie je bij Instellingen, Klanten, Nieuwsbrief welke klanten hem niet kregen. Stuur ze meteen een WhatsApp of zet het goede e-mailadres op hun klantkaart.",
-          en: "After a newsletter, go to Settings, Clients, Newsletter to see which clients didn't get it. Send them a WhatsApp right away or put the right email address on their client card.",
+          nl: "Na een nieuwsbrief zie je bij Instellingen, Klanten, Nieuwsbrief welke klanten hem niet kregen. Stuur ze meteen een WhatsApp of zet het goede e-mailadres op hun klantprofiel.",
+          en: "After a newsletter, go to Settings, Clients, Newsletter to see which clients didn't get it. Send them a WhatsApp right away or put the right email address on their client profile.",
           es: "Después de un boletín, en Ajustes, Clientes, Boletín ves qué clientes no lo recibieron. Escríbeles enseguida por WhatsApp o pon el correo correcto en su ficha.",
         },
       },

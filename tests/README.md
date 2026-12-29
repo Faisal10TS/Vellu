@@ -21,6 +21,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `planning.mjs` | hetzelfde voor blokkades en uitzonderingsdagen |
 | `melding.mjs` | tik op een melding op de telefoon opent die afspraak in de agenda |
 | `nieuwsbrief.mjs` | de salon ziet wie de nieuwsbrief niet kreeg, de beheerder hoeveel er terugkwamen |
+| `mail.mjs` | mails die niet aankomen: het nakijken bij Resend (nagebouwd), de melding bij de afspraak en op het dashboard |
 | `beheer.mjs` | vellu.cc/admin: elke pagina gaat open, de links kloppen, en een salon uitzetten vraagt eerst (gegevens in `beheer-gegevens.mjs`) |
 | `reken.mjs` | barcodes vergelijken, belasting per land, automatisch betalen |
 | `lib.mjs` | de verzonnen salon en de hulpjes om erdoorheen te klikken |
