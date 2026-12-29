@@ -153,7 +153,14 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     return () => { gone = true; lock?.release?.().catch(() => {}); };
   }, [since]);
 
-  const close = () => { onSync(rowsRef.current, since || null); onClose(); };
+  // Wat er geteld is terug naar de app. Ook als het venster van buitenaf
+  // dichtgaat (tik op een melding): anders houdt de app de oude voorraad en
+  // barcode vast, en zet het bewerken van zo'n product ze weer terug.
+  const synced = useRef(false), syncRef = useRef(null);
+  const sync = (list, started) => { synced.current = true; onSync(list, started); };
+  useEffect(() => { syncRef.current = since === undefined ? null : () => onSync(rowsRef.current, since); });
+  useEffect(() => () => { if (!synced.current) syncRef.current?.(); }, []);
+  const close = () => { sync(rowsRef.current, since || null); onClose(); };
 
   const total = rows.length;
   const done = useMemo(() => rows.filter(isCounted).length, [rows, isCounted]);
@@ -304,7 +311,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     toast.show(zero && data > 0
       ? L(`Telling afgerond, ${num(data)} producten op 0 gezet`, `Count finished, ${num(data)} products set to 0`, `Recuento finalizado, ${num(data)} productos puestos a 0`)
       : L("Telling afgerond", "Count finished", "Recuento finalizado"));
-    onSync(fresh || rowsRef.current, null);
+    sync(fresh || rowsRef.current, null);
     onClose();
   };
 

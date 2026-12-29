@@ -37,8 +37,11 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
   // meldt terug of het open is, zodat die balk kan wijken.
   useEffect(() => {
     const onOpen = () => { setOpen(true); setTimeout(() => inputRef.current?.focus(), 100); };
+    // Tik op een melding (OwnerApp): de chat gaat dicht, het gesprek blijft staan.
+    const onClose = () => setOpen(false);
     window.addEventListener("vellu-open-chat", onOpen);
-    return () => window.removeEventListener("vellu-open-chat", onOpen);
+    window.addEventListener("vellu-close-chat", onClose);
+    return () => { window.removeEventListener("vellu-open-chat", onOpen); window.removeEventListener("vellu-close-chat", onClose); };
   }, []);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("vellu-chat-state", { detail: { open } }));

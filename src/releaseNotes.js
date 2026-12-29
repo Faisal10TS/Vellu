@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 29-12-2026: idee van een salon. Alleen meldingen vanaf vandaag dragen de
+    // link mee (book-appointment, cancel-appointment, prepay-watch); zie pushLink.js.
+    id: "2026-12-29",
+    date: "2026-12-29",
+    title: { nl: "Van melding naar afspraak", en: "From notification to appointment", es: "De la notificación a la cita" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Tik op je telefoon op de melding van een nieuwe of geannuleerde afspraak en je ziet meteen die afspraak, op de goede dag in je agenda. Dit werkt voor nieuwe meldingen vanaf vandaag.",
+          en: "Tap the notification of a new or cancelled appointment on your phone and you go straight to that appointment, on the right day in your calendar. This works for new notifications from today.",
+          es: "Toca en tu móvil la notificación de una cita nueva o cancelada y verás enseguida esa cita, en el día correcto de tu agenda. Funciona con las notificaciones nuevas a partir de hoy.",
+        },
+      },
+    ],
+  },
+  {
     // 28-12-2026: op een laptop met aanraakscherm (of na één keer "Gebruik de
     // camera") opende Scan product steeds de camera. Zie onComputer in scanInput.js.
     id: "2026-12-28b",

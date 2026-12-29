@@ -7,6 +7,7 @@ import {
   dateLocale, setFormatRegion, fmtTime, readableAccent, accentTextOn,
 } from "./shared.jsx";
 import { planIsActive } from "./autopay.js";
+import { clearApptLink, startApptLinks } from "./pushLink.js";
 import { useSiteFonts } from "./appFonts.js";
 import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
@@ -311,6 +312,9 @@ function OwnerEntryPage({ lang, setLang }) {
     } catch { return ""; }
   });
 
+  // Tik op een melding: de link opvangen, ook tijdens laden of inloggen.
+  useEffect(() => startApptLinks(), []);
+
   // Check for existing session on mount (and on auth state changes so password-reset
   // callbacks / magic links don't race the initial mount).
   useEffect(() => {
@@ -409,6 +413,7 @@ function OwnerEntryPage({ lang, setLang }) {
   const handleLogout = async () => {
     await forgetPushOnThisDevice();
     await supabase.auth.signOut();
+    clearApptLink();
     setOwner(null);
     setStaffUser(null);
   };

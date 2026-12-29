@@ -2,7 +2,7 @@
 // is, los van commitnamen: voor én na het committen is de vingerafdruk gelijk.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,10 @@ export const vanMap = () => {
   const map = mkdtempSync(join(tmpdir(), "vellu-kenmerk-")), env = { GIT_INDEX_FILE: join(map, "index") };
   try {
     git(["read-tree", "HEAD"], env);
-    git(["add", "-A", "--", ...PADEN.filter((p) => existsSync(join(PROJECT, p)))], env);
+    // Per pad, en mappen met een schuine streep: "src" heet op schijf SRC, en
+    // anders slaat git een NIEUW bestand daarin stil over. Dan klopte het bewijs
+    // bij een versie waar dat bestand in ontbreekt.
+    for (const p of PADEN.filter((p) => existsSync(join(PROJECT, p)))) git(["add", "-A", "--", statSync(join(PROJECT, p)).isDirectory() ? p + "/" : p], env);
     return vanVersie(git(["write-tree"], env));
   } finally { rmSync(map, { recursive: true, force: true }); }
 };

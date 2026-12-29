@@ -39,6 +39,7 @@ import { paymentsAsCashRows, withPaymentsDeducted } from "./reportData.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
 import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
 import { tapTimeOf, nearestHalfHour } from "./dayTap.js";
+import { onApptLink, clearApptLink } from "./pushLink.js";
 import DurationInput from "./DurationInput.jsx";
 import { fmtDur } from "./duration.js";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
@@ -12557,6 +12558,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const openEditAppt = (raw) => {
     const a = fullAppt(raw);
     setEditingAppt(a);
+    setEditKey(k => k + 1);
     // service_price is stored as the FINAL amount (base minus discount), so
     // reconstruct the base price for the form: base = final + discount.
     // That way reopening the modal never double-applies the discount.
@@ -13689,6 +13691,120 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     }
     return null;
   };
+  // ── Tik op een melding: die afspraak open in de agenda (29-12-2026) ──
+  // { id, date, asked } zolang er een link openstaat, zie pushLink.js. Eerst naar
+  // de agenda via setView, dus met "Wijzigingen opslaan?" als er in Instellingen
+  // nog iets openstaat (asked = die stap is gezet). Kiest de eigenaar daar voor
+  // blijven, dan vervalt de link.
+  const [apptLink, setApptLink] = useState(null);
+  // Vensters op dezelfde laag liggen op volgorde van openen. Een nieuwe sleutel
+  // zet het afspraakvenster vooraan, ook over "Afspraak bewerken" heen, en tikt
+  // de eigenaar daarna op Bewerk, dan het bewerken weer (openEditAppt).
+  const [sheetKey, setSheetKey] = useState(0);
+  const [editKey, setEditKey] = useState(0);
+  useEffect(() => onApptLink(setApptLink), []);
+  // Vensters die óver het afspraakvenster liggen, of die bij een andere afspraak
+  // horen, gaan dicht: anders lijkt de tik niets te doen, of komt een product op
+  // de afspraak van de vorige klant. Wat eronder ligt (+ Afspraak, bewerken,
+  // blokkeren) blijft staan met alles wat al was ingevuld.
+  const clearForApptLink = () => {
+    setMoreOpen(false);
+    window.dispatchEvent(new CustomEvent("vellu-close-chat"));
+    confirmNoRef.current?.();
+    setPcDialog(null);
+    setRescheduling(null);
+    setProductSaleFor(null);
+    setInvoicePickerFor(null);
+    setPayFor(null);
+    setPayMethodFor(null);
+    setInvDesk(null);
+    closeInvoicePreview();
+    setSaleDetail(null);
+    setShowVouchers(false);
+    setStockCountOpen(false);
+    setScanTarget(null);
+    setQrOpen(false);
+    setCopyExtrasFrom(null);
+    setCropEditor(null);
+  };
+  useEffect(() => {
+    if (!apptLink || !dataLoaded || showOnboarding || tourOpen) return;
+    const done = () => { clearApptLink(); setApptLink(null); };
+    if (!apptLink.asked) {
+      clearForApptLink();
+      setApptLink({ ...apptLink, asked: true });
+      setView("agenda");
+      return;
+    }
+    if (view !== "agenda") { if (!leaveAsk) done(); return; }
+    // Prijslijst inlezen staat ín Instellingen en is nu dus weg. Pas hier uit:
+    // bij "Verder aanpassen" bleef de eigenaar daar.
+    setShowPriceImport(false);
+    const showDay = (day) => { setCalDate(day); setCalViewMode("day"); setCalWeekOffset(0); };
+    const { id, date } = apptLink;
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    let alive = true;
+    if (date) showDay(date);
+    // De verse rij van de server: een boeking die binnenkwam terwijl de app
+    // sliep staat nog niet in het geheugen, en wat er wel staat kan intussen
+    // verplaatst, geannuleerd of verwijderd zijn. Vlak na het wakker worden is
+    // de verbinding of de inlog er soms nog niet: dan opnieuw proberen. Zonder
+    // sessie geeft de database een leeg antwoord ZONDER fout (zie resync); dat
+    // telt dus niet als "bestaat niet". { row } = zeker, null = niet gelukt.
+    const fetchRow = async () => {
+      while (alive) {
+        try {
+          if ((await sessionUserId()) === salonData.owner_id) {
+            const { data, error } = await supabase.from("appointments").select("*").eq("id", id).eq("owner_id", salonData.owner_id).maybeSingle();
+            if (!error) return { row: data };
+          }
+        } catch { /* geen net: zo meteen nog eens */ }
+        await pause(1000);
+      }
+      return null;
+    };
+    (async () => {
+      const known = findApptRow(id);
+      const hit = await Promise.race([fetchRow(), pause(known ? 2500 : 10000).then(() => null)]);
+      if (!alive) return;
+      const row = hit ? hit.row : known;
+      done(); // stopt ook fetchRow (opruimen hieronder)
+      update(d => {
+        const rows = d.appointments || [];
+        if (hit && !hit.row) d.appointments = rows.filter(a => a.id !== id);
+        else if (hit && rows.some(a => a.id === id)) d.appointments = rows.map(a => (a.id === id ? { ...a, ...row } : a));
+        // Een dag van vóór het geladen venster haalt de agenda zelf bij (periodExtra).
+        else if (hit && row.date >= loadedWindowFrom()) d.appointments = [row, ...rows];
+        return d;
+      });
+      if (!row) {
+        toast.show(hit
+          ? (lang === "nl" ? "Deze afspraak staat niet meer in je agenda." : lang === "es" ? "Esta cita ya no está en tu agenda." : "This appointment is no longer in your calendar.")
+          : (lang === "nl" ? "De afspraak kon niet laden. Controleer je internet." : lang === "es" ? "No se pudo cargar la cita. Revisa tu conexión." : "The appointment couldn't load. Check your connection."), "error");
+        return;
+      }
+      showDay(row.date);
+      if (agendaStaff && !apptInvolvesStaff(row, agendaStaff)) setAgendaStaff(null);
+      setApptDetail(row);
+      setSheetKey(k => k + 1);
+      // De kaart in de dag erachter in beeld, voor als het venster dichtgaat.
+      // Op de telefoon alleen het scrollgebied schuiven: scrollIntoView geeft wat
+      // het daar niet kwijt kan door aan het venster.
+      let tries = 0;
+      const seek = () => {
+        const el = document.querySelector(`[data-day-appt="${id}"]`);
+        if (!el) { if (++tries < 15) setTimeout(seek, 150); return; }
+        const sc = el.closest(".vl-app-scroll");
+        if (!sc || sc.scrollHeight <= sc.clientHeight + 1) { el.scrollIntoView({ block: "center" }); return; }
+        const e = el.getBoundingClientRect(), box = sc.getBoundingClientRect();
+        sc.scrollBy({ top: e.top + e.height / 2 - (box.top + box.height / 2) });
+      };
+      setTimeout(seek, 150);
+    })();
+    return () => { alive = false; };
+    // Alleen de link en waar de eigenaar is; de rest leest hij op het moment zelf.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apptLink, dataLoaded, showOnboarding, tourOpen, view, leaveAsk]);
   // Lokale bijwerking van één rij in dezelfde bronnen, zodat een oude dag of
   // periode na opslaan meteen klopt (en niet pas na herladen).
   const patchApptLocal = (id, patch) => {
@@ -16039,7 +16155,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       )}
 
       {tourOpen && <AppTour key={tourRun} steps={tourSteps} lang={lang} c={c} accent={accent} onFinish={endTour} />}
-      {whatsNew && !tourOpen && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
+      {/* Niet over een afspraak heen die net geopend is (tik op een melding): eerst die. */}
+      {whatsNew && !tourOpen && !apptLink && !findApptRow(apptDetail?.id) && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
 
       {/* Floating AI help assistant — knowledge-only support for the owner.
           Hidden while the guided tour is running so they don't overlap. */}
@@ -16842,7 +16959,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           </div>
         </div>
         );
-      })(), document.body)}
+      })(), document.body, `appt-${sheetKey}`)}
 
       {editingAppt && createPortal((
         <div onClick={() => !editApptSaving && setEditingAppt(null)}
@@ -17115,7 +17232,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             </div>
           </div>
         </div>
-      ), document.body)}
+      ), document.body, `edit-${editKey}`)}
       {rescheduling && (
         <RescheduleModal
           appt={rescheduling}
@@ -19133,7 +19250,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             <span data-appt-price style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 13, color, lineHeight: "14px", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Math.abs(prijs % 1) > 0.004 ? fmtAmt(cur, prijs) : fmtWhole(prijs)}</span>
                           );
                           return (
-                            <div key={a._slotKey || a.id} onClick={() => setApptDetail(a)} title={`${fmtTime(a.time)}–${fmtTime(endTime)} · ${a.client_name} · ${a.service_name}${a.staff_name ? ` · ${a.staff_name}` : ""}`}
+                            <div key={a._slotKey || a.id} data-day-appt={a.id} onClick={() => setApptDetail(a)} title={`${fmtTime(a.time)}–${fmtTime(endTime)} · ${a.client_name} · ${a.service_name}${a.staff_name ? ` · ${a.staff_name}` : ""}`}
                               style={{
                                 position: "absolute", top, height, ...lane, zIndex: 2,
                                 // Dekkende ondergrond (paginakleur) onder de kleurtint: sinds

@@ -1849,7 +1849,8 @@ serve(async (req) => {
             ? (ownerNl ? "Nieuwe reservering, wacht op betaling" : "New reservation, awaiting payment")
             : (ownerNl ? "Nieuwe boeking" : "New booking"),
           body: `${firstName} ${lastName} · ${usNumDate(date, salon.country_code)} ${usTime(time, salon.country_code)} · ${combinedNameOwner} · ${priceStr}`,
-          url: "/owner",
+          // Tik op de melding opent deze afspraak in de agenda (src/pushLink.js).
+          url: `/owner?appt=${appt.id}&date=${date}`,
           tag: `booking-${appt.id}`,
         }),
       }));

@@ -12,14 +12,16 @@
 // v4 (2026-08-27): purge caches die vergiftigd konden zijn — de SPA-rewrite
 // gaf tot vandaag 200+index.html terug voor verdwenen /assets/-chunks, en die
 // HTML werd hier onder de .js-URL gecachet (witte-scherm-incident).
-const CACHE_NAME = 'vellu-v4';
+// v5 (2026-12-29): tik op een melding opent die afspraak (zie notificationclick).
+const CACHE_NAME = 'vellu-v5';
+// Het briefje met de link van de aangetikte melding; zelfde namen in src/pushLink.js.
+const NOTE_CACHE = 'vellu-open', NOTE_KEY = '/__open';
 
 // ─── Web push (sinds 2026-08-22) ─────────────────────────────────────────
 // De edge function send-push-notification stuurt een JSON-payload
 // { title, body, url, tag }. Een push zonder zichtbare melding wordt door de
 // browser afgestraft (abonnement kan worden ingetrokken), dus er is altijd een
-// fallback-titel. Klik op de melding: bestaand Vellu-tabblad focussen en
-// daarheen navigeren, anders een nieuw venster openen.
+// fallback-titel. Klik op de melding: zie notificationclick.
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
@@ -35,18 +37,58 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const isOwnerApp = (client) => new URL(client.url).pathname.replace(/\/$/, '') === '/owner';
+
+async function leaveNote(url) {
+  const cache = await caches.open(NOTE_CACHE);
+  await cache.put(NOTE_KEY, new Response(JSON.stringify({ url, at: Date.now() })));
+}
+// De app haalt het briefje weg zodra hij de afspraak opent.
+async function noteTaken(ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await pause(100)) {
+    if (!(await caches.match(NOTE_KEY, { cacheName: NOTE_CACHE }))) return true;
+  }
+  return false;
+}
+
+// Tik op een melding. Gaat hij over een afspraak (?appt=, zie src/pushLink.js)
+// en staat de app al open, dan opent de app hem zelf: herladen zou een half
+// ingevulde afspraak of kassabon weggooien. Pakt de app het briefje niet op (oudere versie,
+// nog aan het opstarten op traag internet), dan gaat hij alsnog naar het adres.
+// Geen Vellu open: nieuw venster.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const target = new URL((event.notification.data && event.notification.data.url) || '/owner', self.location.origin).href;
+  const forAppt = new URL(target).searchParams.has('appt');
   event.waitUntil((async () => {
-    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of all) {
-      if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
-        try { await client.focus(); if ('navigate' in client) await client.navigate(target); } catch {}
-        return;
-      }
+    const [all, noted] = await Promise.all([
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }),
+      forAppt ? leaveNote(target).then(() => true, () => false) : false,
+    ]);
+    const ours = all.filter((client) => new URL(client.url).origin === self.location.origin && 'focus' in client);
+    const client = (forAppt && ours.find(isOwnerApp)) || ours[0];
+    if (!client) {
+      if (self.clients.openWindow) await self.clients.openWindow(target);
+      return;
     }
-    if (self.clients.openWindow) await self.clients.openWindow(target);
+    try { await Promise.race([client.focus(), pause(1500)]); } catch {}
+    let latest = target;
+    if (noted && isOwnerApp(client)) {
+      client.postMessage({ type: 'vellu-open' });
+      // Samen met de focus hierboven onder de 10 s die een iPhone hiervoor geeft.
+      if (await noteTaken(5000)) return;
+      // Kwam er intussen een tweede tik, dan ligt het briefje daarvan er: die telt.
+      try { latest = (await (await caches.match(NOTE_KEY, { cacheName: NOTE_CACHE })).json()).url; } catch {}
+      // Eerst zelf het briefje weghalen: pakte de app het op het laatste moment
+      // toch, dan niet alsnog herladen.
+      if (!(await (await caches.open(NOTE_CACHE)).delete(NOTE_KEY))) return;
+    }
+    try {
+      if ('navigate' in client) { await client.navigate(latest); return; }
+    } catch {}
+    // Navigeren kan hier niet: het briefje blijft klaarliggen tot de app weer in beeld komt.
+    if (noted) await leaveNote(latest).catch(() => {});
   })());
 });
 
@@ -62,7 +104,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== NOTE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -84,13 +126,15 @@ self.addEventListener('fetch', (event) => {
       const response = await fetch(req);
       // Only cache real, complete same-origin responses. `basic` excludes
       // opaque/CORS results; a 206 partial would corrupt the cache.
-      if (response && response.status === 200 && response.type === 'basic') {
+      // ?appt= (tik op een melding) is dezelfde pagina als /owner: niet voor
+      // elke afspraak een eigen kopie bewaren.
+      if (response && response.status === 200 && response.type === 'basic' && !url.searchParams.has('appt')) {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
       }
       return response;
     } catch (err) {
-      const cached = await caches.match(req);
+      const cached = await caches.match(url.searchParams.has('appt') ? url.pathname : req);
       if (cached) return cached;
       // A navigation with nothing cached still has to render something — fall
       // back to the app shell so the SPA can boot and show its own login/error

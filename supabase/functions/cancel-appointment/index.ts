@@ -288,7 +288,7 @@ async function notifyOwnerCancellation(b: {
   client_email?: string | null;
   date?: string; time?: string; reason?: string | null;
   staff_view_revenue?: boolean; staff_view_client_contact?: boolean;
-  owner_id?: string; country_code?: string | null;
+  owner_id?: string; country_code?: string | null; appointment_id?: string;
 }) {
   // Push-melding naar de eigenaar (sinds 2026-08-22, zie send-push-notification).
   // Los van de mail: geen abonnement = niets; een mislukte push raakt de
@@ -303,7 +303,8 @@ async function notifyOwnerCancellation(b: {
         user_id: b.owner_id,
         title: nl ? "Afspraak geannuleerd" : "Appointment cancelled",
         body: `${b.client_name || ""} · ${usNumDate(b.date || "", b.country_code)} ${usTime(b.time || "", b.country_code)} · ${b.service_name || ""}`.trim(),
-        url: "/owner",
+        // Tik op de melding opent deze afspraak in de agenda (src/pushLink.js).
+        url: b.appointment_id ? `/owner?appt=${b.appointment_id}&date=${b.date || ""}` : "/owner",
         tag: `cancel-${b.owner_id}-${b.date}-${b.time}`,
       }),
     }).catch((e) => console.error("owner cancellation push failed:", e));
@@ -604,6 +605,7 @@ serve(async (req) => {
     // een gedeactiveerde salon.
     salonDeactivated ? Promise.resolve() : notifyOwnerCancellation({
       owner_id: appt.owner_id,
+      appointment_id: appt.id,
       owner_email: notify.owner_email,
       staff_emails: notify.staff_emails,
       staff_view_revenue: notify.staff_view_revenue,

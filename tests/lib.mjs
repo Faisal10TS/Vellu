@@ -63,12 +63,13 @@ const maakSalon = () => {
 };
 
 const vandaag = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Kralendijk" });
-const afspraak = () => ({ id: "a1", owner_id: UID, date: vandaag(), time: "10:00", duration: 60, status: "confirmed", client_name: "Testklant", client_email: "klant@example.test", client_phone: "", service_id: null, service_name: "Manicure", price: 40, staff_id: null, created_at: dag(-3) });
+export const afspraak = (meer = {}) => ({ id: "a1", owner_id: UID, date: vandaag(), time: "10:00", duration: 60, status: "confirmed", client_name: "Testklant", client_email: "klant@example.test", client_phone: "", service_id: null, service_name: "Manicure", price: 40, staff_id: null, created_at: dag(-3), ...meer });
 
 // Wat de nagebouwde database antwoordt. `S.modus`: "geen net" of "antwoord kwijt".
 function antwoord(S, q, u) {
   const { producten: P, profiel } = S, tabel = u.pathname.split("/").pop(), een = (q.headers().accept || "").includes("vnd.pgrst.object");
   if (u.pathname.startsWith("/auth/v1/user")) return [200, S.gebruiker];
+  if (u.pathname.startsWith("/auth/v1/token")) return [200, S.sessie]; // inloggen lukt altijd
   if (u.pathname.startsWith("/rest/v1/rpc/")) {
     const a = q.postData() ? JSON.parse(q.postData()) : {};
     if (tabel === "start_stock_count") { profiel.stock_count_started_at ||= new Date().toISOString(); return [200, profiel.stock_count_started_at]; }
@@ -91,12 +92,19 @@ function antwoord(S, q, u) {
   if (u.pathname === "/functions/v1/book-appointment") { S.boeking = JSON.parse(q.postData()); return [200, { success: true, appointment_id: "a9", emails_sent: true }]; }
   if (!u.pathname.startsWith("/rest/v1/")) return [200, {}];
   if (q.method() === "PATCH" && tabel === "products") { Object.assign(P.find((r) => r.id === u.searchParams.get("id")?.slice(3)), JSON.parse(q.postData())); return [200, []]; }
+  if (q.method() === "DELETE" && tabel === "appointments") { S.afspraken = S.afspraken?.filter((r) => "eq." + r.id !== u.searchParams.get("id")); return [200, []]; }
   if (q.method() !== "GET" && q.method() !== "HEAD") return [201, []];
   let rijen = [];
   if (tabel === "profiles") rijen = [{ ...profiel, services: S.diensten, products: P }];
   if (tabel === "public_salons") rijen = [{ ...profiel, services: S.diensten }];
   if (tabel === "services") rijen = S.diensten;
-  if (tabel === "appointments") rijen = [afspraak()];
+  if (tabel === "appointments") {
+    // Zelfde antwoord als de echte database: alleen van deze salon, en op nummer en datum gefilterd.
+    if (u.searchParams.get("id") && S.modus === "geen net") return null;
+    const past = (r) => [...u.searchParams].every(([k, v]) => !["id", "owner_id", "date"].includes(k) || (v.startsWith("eq.") ? r[k] === v.slice(3) : v.startsWith("gte.") ? r[k] >= v.slice(4) : v.startsWith("lte.") ? r[k] <= v.slice(4) : true));
+    rijen = q.headers().authorization?.includes(S.sleutel) ? (S.afspraken ||= [afspraak()]).filter(past) : [];
+  }
+  if (tabel === "staff_members") rijen = S.team || [];
   if (tabel === "products") {
     const id = u.searchParams.get("id"), sinds = u.searchParams.get("stock_counted_at");
     rijen = id ? P.filter((r) => "eq." + r.id === id) : sinds ? P.filter((r) => r.stock_counted_at > sinds.slice(3)) : P;
@@ -132,13 +140,16 @@ export async function startChrome(puppeteer, camera) {
 
 // ── De app openen ─────────────────────────────────────────────────────
 // t = { goed(naam, ok, uitleg), platen, basis, chrome }
-export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "nl", donker = false, adres = "/owner", ingelogd = true } = {}) {
-  const D = APPARAAT[apparaat], S = { ...maakSalon(), modus: "" }, nu = Math.floor(Date.now() / 1000);
+export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "nl", donker = false, adres = "/owner", ingelogd = true, vooraf } = {}) {
+  const D = APPARAAT[apparaat], S = { ...maakSalon(), modus: "", uid: UID }, nu = Math.floor(Date.now() / 1000);
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   S.gebruiker = { id: UID, aud: "authenticated", role: "authenticated", email: "eigenaar@example.test", created_at: dag(-90), app_metadata: {}, user_metadata: {} };
   const sessie = { access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: UID, exp: nu + 86400, role: "authenticated", aud: "authenticated" })}.sig`, token_type: "bearer", expires_in: 86400, expires_at: nu + 86400, refresh_token: "x", user: S.gebruiker };
+  S.sessie = sessie; S.sleutel = sessie.access_token; // zonder inlog een leeg antwoord, geen fout: ook zoals de echte
   const ref = /https:\/\/(\w+)\.supabase\.co/.exec(readFileSync(join(PROJECT, "src/supabase.js"), "utf8"))[1];
   const nieuwste = /id:\s*"([^"]+)"/.exec(readFileSync(join(PROJECT, "src/releaseNotes.js"), "utf8"))[1]; // anders ligt "Wat is er nieuw" over het scherm
+
+  vooraf?.(S); // bijvoorbeeld andere afspraken: S.afspraken = [...]
 
   const ruimte = await t.chrome.createBrowserContext(), p = await ruimte.newPage(); t.pagina = p;
   await p.setUserAgent(D.ua); await p.setViewport(D.beeld);
@@ -172,7 +183,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
 
   const klik = (sel) => p.$eval(sel, (e) => e.click());
   const h = {
-    p, S, P: S.producten, klik,
+    p, S, P: S.producten, klik, ruimte,
     dicht: () => ruimte.close(),
     plaat: (naam) => { mkdirSync(t.platen, { recursive: true }); return p.screenshot({ path: join(t.platen, `${scherm}-${apparaat}-${naam}.png`) }); },
     // Klik op het eerste zichtbare element, ook als het buiten beeld staat.

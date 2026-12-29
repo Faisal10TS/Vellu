@@ -387,7 +387,8 @@ serve(async (req) => {
           user_id: a.owner_id,
           title: b.oLang === "nl" ? "Reservering vervallen" : "Reservation expired",
           body: `${a.client_name} · ${usNumDate(a.date, b.cc)} ${usTime(String(a.time || "").slice(0, 5), b.cc)} · ${a.service_name}`,
-          url: "/owner", tag: `prepay-expired-${a.id}`,
+          // Tik op de melding opent deze afspraak in de agenda (src/pushLink.js).
+          url: `/owner?appt=${a.id}&date=${a.date}`, tag: `prepay-expired-${a.id}`,
         }),
       }).catch((e) => console.error("push failed:", e));
       await notifyWaitlist(a, b);
