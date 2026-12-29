@@ -56,6 +56,8 @@ export const beheerGegevens = ({ storing = false } = {}) => ({
   ...notitieTabel(),
   // Alleen Brows by Mila (4) is stiller dan normaal: 3 in plaats van 11.
   admin_salon_activity: S.map((s) => { const normaal = Math.round((s.afspraken / s.oud) * 14); return { owner_id: s.id, new_14d: s.i === 4 ? 3 : ["trial_ended", "cancelled"].includes(s.stand) ? 0 : normaal, usual_14d: s.oud < 28 ? null : s.i === 4 ? 11 : normaal }; }),
+  // Bezoeken en wie de afspraak maakte; Bella Vista Spa (10) heeft nog niets.
+  admin_booking_sources: S.map((s) => { const stil = ["trial_ended", "cancelled"].includes(s.stand), n = stil ? 0 : Math.round((s.afspraken / s.oud) * 30), online = Math.round(n * [0.7, 0.4, 0.9, 0.2][s.i % 4]); return { owner_id: s.id, visits_30d: s.i === 9 ? 6 : online * [5, 9, 4, 12][s.i % 4], online_30d: online, salon_30d: n - online, since: datum(-12) }; }),
   admin_overview: [{ total_salons: S.length, salons_last_7d: 2, total_appointments: 5202, appointments_last_30d: 611, total_staff: 23, total_clients: 2140, avg_appointments_per_salon: 371 }],
   admin_salons_list: S.map((s) => ({ ...basis(s), email: mail(s.naam), city: s.plaats, country_code: s.land, plan: s.plan, subscription_status: STATUS[s.stand], deactivated_at: null, deactivated_reason: null,
     total_revenue: s.omzet, staff_count: s.team, appt_count: s.afspraken, completed_count: Math.round(s.afspraken * 0.86), upcoming_count: Math.round(s.afspraken * 0.05), cancelled_count: Math.round(s.afspraken * 0.05), no_show_count: Math.round(s.afspraken * 0.02),
@@ -93,6 +95,7 @@ export const rareGegevens = () => {
   G.admin_payment_events.push({ ...eerste("admin_payment_events"), id: "e90", owner_id: weg, business_name: null, slug: null, amount_eur: null });
   G.admin_subscription_cancellations.push({ ...niets(eerste("admin_subscription_cancellations")), id: "c90", owner_id: weg, created_at: dag(-9) });
   G.admin_salon_activity = [...G.admin_salon_activity.slice(2), { owner_id: leeg, new_14d: 0, usual_14d: null }, { owner_id: id(3), new_14d: 0, usual_14d: null }];
+  G.admin_booking_sources = [{ owner_id: weg, visits_30d: 9, online_30d: 1, salon_30d: 0, since: null }, { owner_id: leeg, visits_30d: 0, online_30d: 0, salon_30d: 1, since: null }, { owner_id: id(3), visits_30d: 12, online_30d: 40, salon_30d: 0, since: null }];
   G.admin_salon_logins = G.admin_salon_logins.slice(1);
   const taak = (naam, o) => Object.assign(G.admin_cron_summary.find((j) => j.job_name === naam), o);
   taak("send-reminders", { last_status: "error", last_error: "geen verbinding", errors_last_7d: 1 }); taak("prepay-watch", { last_status: "degraded" }); taak("db-backup", { last_ran_at: uur(-60) });

@@ -237,6 +237,7 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
           client_name: a.client.slice(0, 200), client_email: a.email || "", client_phone: a.phone || null,
           client_allergies: a.notes ? a.notes.slice(0, 500) : null,
           payment_method: "on-arrival", status: "confirmed", invoice_sent: false,
+          booked_via: "import", // de rest vult de database zelf in (tg_appointments_booked_via)
           lang: apptLang,
           // Zonder e-mailadres geen herinnering (zelfde regel als "+ Afspraak").
           // Koos de salon "geen herinneringen", dan ook reminders_off: anders

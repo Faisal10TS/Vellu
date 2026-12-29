@@ -17,6 +17,7 @@ const boeking = (apparaat) => async (t) => {
   await p.type("#vl-f-first", "Test"); await p.type("#vl-f-last", "Klant"); await p.type("#vl-f-email", "klant@example.test"); await knop(p, "^Volgende"); await wacht(1200);
   t.goed("overzicht vóór het bevestigen klopt", /Pedicure \$45/.test(await zie(p)) && /11:00/.test(await zie(p)) && /totaal \$45/i.test(await zie(p)), (await zie(p)).slice(0, 400)); t.goed("nog niets verstuurd", !h.S.boeking);
   await p.evaluate(() => [...document.querySelectorAll("input[type=checkbox]")].filter((x) => !x.checked).forEach((x) => x.click())); await wacht(200); await knop(p, "^(Bevestig|Boek|Afspraak bevestigen)"); await wacht(1500);
+  const keer = (h.S.vragen || []).filter((x) => x.naam === "count_page_visit"); t.goed("bezoek één keer geteld, zonder iets over de klant", keer.length === 1 && JSON.stringify(keer[0].wat) === '{"p_slug":"voorbeeldsalon"}', JSON.stringify(keer));
   const b = h.S.boeking; t.goed("boeking verstuurd met de juiste gegevens", b?.salon_slug === "voorbeeldsalon" && b?.service_ids?.join() === "s2" && b?.time === "11:00" && b?.client?.email === "klant@example.test", JSON.stringify(b || {}).slice(0, 400));
   t.goed("bevestiging in beeld", !(await p.$("#vl-f-first")) && /bevestigd|geboekt|bedankt|ontvangen|tot dan/i.test(await zie(p)), (await zie(p)).slice(0, 400)); await h.dicht();
 };
@@ -24,6 +25,10 @@ const boeking = (apparaat) => async (t) => {
 export const delen = {
   "klant boekt op de telefoon": { doe: boeking("iphone") },
   "klant boekt op de laptop": { doe: boeking("laptop") },
+  "reviewlink telt niet als bezoek": { doe: async (t) => {
+    const h = await open(t, { scherm: "boeken", apparaat: "iphone", adres: "/voorbeeldsalon?review=true", ingelogd: false }); await wacht(3000);
+    t.goed("niet geteld", (await zie(h.p)).length > 80 && !(h.S.vragen || []).some((x) => x.naam === "count_page_visit")); await h.dicht();
+  } },
   "website en losse pagina's": { doe: async (t) => {
     for (const [adres, apparaat] of [["/", "laptop"], ["/", "iphone"], ["/owner?login", "iphone"], ["/staff", "laptop"], ["/privacy", "iphone"], ["/voorwaarden", "laptop"], ["/contact", "iphone"]]) {
       const h = await open(t, { scherm: "pagina", apparaat, adres, ingelogd: false }); await wacht(2500); const s = await zie(h.p);

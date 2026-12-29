@@ -364,6 +364,8 @@ export default function AdminDashboard({ onLogout }) {
   // (29-12-2026). Een half getypte notitie blijft per salon bewaard.
   const [notes, setNotes] = useState([]);
   const [activity, setActivity] = useState([]);
+  const [sources, setSources] = useState([]); // bezoeken boekingspagina + wie de afspraak maakte
+  const [allPages, setAllPages] = useState(false);
   const [noteDraft, setNoteDraft] = useState({});
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteErr, setNoteErr] = useState(null); // { id, text }
@@ -493,10 +495,11 @@ export default function AdminDashboard({ onLogout }) {
         ["admin_newsletters"],
         ["admin_salon_notes_list"],
         ["admin_salon_activity"],
+        ["admin_booking_sources"],
       ];
       const results = await Promise.all(calls.map(([fn, args]) => supabase.rpc(fn, args).then(r => r, e => ({ data: null, error: { message: String(e?.message || e) } }))));
       if (seq !== loadSeq.current) return;
-      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl, nt, ac] = results;
+      const [ov, sl, rs, cr, tl, bo, sb, ar, ai, sv, sr, sc, ob, pi, pe, le, lg, pl, nl, nt, ac, bs] = results;
       // Een kapotte RPC gaf vroeger alleen een lege tab (augustus 2026: drie
       // tabs wekenlang leeg zonder melding). Nu staat bovenaan wat niet laadde.
       setLoadErrors(results.map((r, i) => r.error ? { fn: calls[i][0], message: r.error.message || String(r.error.code || "error") } : null).filter(Boolean));
@@ -523,6 +526,7 @@ export default function AdminDashboard({ onLogout }) {
       put(nl, setNewsletters);
       if (notesAt.current < sentAt) put(nt, setNotes);
       put(ac, setActivity);
+      put(bs, setSources);
       setLoaded(true);
       setLoadedAt(Date.now());
       setNow(Date.now());
@@ -1132,6 +1136,50 @@ export default function AdminDashboard({ onLogout }) {
       </SetSection>
     );
   };
+  // Boekingspagina's, laatste 30 dagen: hoe vaak geopend, en wie de nieuwe
+  // afspraken maakte. Het percentage pas vanaf 10 bezoeken, daaronder zegt het niets.
+  const pagesSection = () => {
+    const rows = sources.map(r => ({ ...r, salon: salonById.get(r.owner_id) })).filter(r => r.salon && !r.salon.deactivated_at);
+    const used = rows.filter(r => r.visits_30d + r.online_30d + r.salon_30d > 0).sort((a, b) => b.visits_30d - a.visits_30d || (b.online_30d + b.salon_30d) - (a.online_30d + a.salon_30d));
+    const unseen = rows.filter(r => !r.visits_30d && ["paying", "trialing"].includes(subById.get(r.owner_id)?.classification));
+    const sum = (k) => rows.reduce((t, r) => t + r[k], 0), since = sources.find(r => r.since)?.since;
+    const max = Math.max(1, ...used.map(r => r.online_30d + r.salon_30d)), shown = allPages ? used : used.slice(0, 8);
+    const cols = "minmax(0, 1.1fr) 74px minmax(0, 1.5fr) 132px", head = { ...small, padding: `0 ${px}px 9px`, display: "grid", gridTemplateColumns: cols, gap: 16 };
+    const bar = (w, col) => w > 0 && <span style={{ height: 10, width: `${(w / max) * 100}%`, minWidth: 4, borderRadius: 3, background: col }} />;
+    const total = (label, n) => <div key={label} data-pages-total={label} style={{ padding: `13px ${px}px` }}><div style={{ fontSize: 12.5, color: c.textSub }}>{isMobile ? label.replace("Added by the", "By the") : label}</div><div style={{ fontFamily: DISP, fontSize: 28, lineHeight: 1.15, marginTop: 3 }}>{num(n)}</div></div>;
+    return (
+      <SetSection data-booking-pages icon="eye" title="Booking pages" sub={`Last 30 days.${since && now - new Date(`${since}T12:00:00`).getTime() < 29 * 864e5 ? ` Counted since ${dayOf(`${since}T12:00:00`)}, so not a full month yet.` : ""}`}>
+        {!loaded || failedLoad("admin_booking_sources") ? empty(loaded ? "Could not load." : "Loading…") : !used.length ? empty("Nothing counted yet. This fills in by itself.") : <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", borderTop: `1px solid ${c.border}`, borderBottom: `1px solid ${c.border}`, marginBottom: isMobile ? 0 : 12 }}>
+            {total("Page visits", sum("visits_30d"))}{total("Booked online", sum("online_30d"))}{total("Added by the salon", sum("salon_30d"))}
+          </div>
+          {!isMobile && <div style={head}><span>Salon</span><span>Visits</span><span>New bookings</span><span style={{ textAlign: "right" }}>Visits that booked</span></div>}
+          {shown.map((r, k) => {
+            const pct = r.visits_30d >= 10 && r.online_30d <= r.visits_30d ? `${Math.round((r.online_30d / r.visits_30d) * 100)}%` : null;
+            return (
+              <div key={r.owner_id} data-page-row={r.owner_id} style={{ borderTop: isMobile && !k ? "none" : `1px solid ${c.border}`, padding: `11px ${px}px`, fontSize: 13, display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : cols, gap: isMobile ? "7px 12px" : 16, alignItems: "center" }}>
+                <span style={{ minWidth: 0 }}>{salonBtn(r.owner_id, nameOf(r.salon), { fontWeight: 600 })}</span>
+                <span>{num(r.visits_30d)}{isMobile && ` visit${r.visits_30d === 1 ? "" : "s"}`}</span>
+                <span style={{ minWidth: 0, gridColumn: isMobile ? "1 / -1" : undefined }}>
+                  <span aria-hidden="true" style={{ display: "flex", gap: 2, marginBottom: 5 }}>{bar(r.online_30d, accent)}{bar(r.salon_30d, c.inputBorder)}</span>
+                  <span style={small}>{r.online_30d} online, {r.salon_30d} by the salon{isMobile && pct ? `. ${pct} of visits booked` : ""}</span>
+                </span>
+                {!isMobile && <span style={{ textAlign: "right", color: pct ? c.text : c.textMuted }}>{pct || "—"}</span>}
+              </div>
+            );
+          })}
+          <div style={{ borderTop: `1px solid ${c.border}`, padding: `12px ${px}px 14px`, ...small }}>
+            {used.length > 8 && <SetButton data-pages-all onClick={() => setAllPages(o => !o)} style={{ marginBottom: 10 }}>{allPages ? "Show fewer" : `Show all ${used.length}`}</SetButton>}
+            <div style={{ display: "flex", gap: "6px 16px", flexWrap: "wrap" }}>
+              {[["Booked online by the client", accent], ["Added by the salon", c.inputBorder]].map(([t, col]) => <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span aria-hidden="true" style={{ width: 11, height: 10, borderRadius: 3, background: col }} />{t}</span>)}
+            </div>
+            {unseen.length > 0 && <div data-pages-unseen style={{ marginTop: 9 }}>No visits in this period: {unseen.map((r, k) => <span key={r.owner_id}>{k > 0 && ", "}{salonBtn(r.owner_id, nameOf(r.salon), { color: c.textSub })}</span>)}</div>}
+            <SetMore label="How is this counted?">One visit is one time the page was opened, so somebody who comes back counts again. Salons that are logged in and the demo are not counted, and nothing about the visitor is stored. Till sales and imported appointments are left out. Bookings that were cancelled later still count, and when a salon books for a client through its own booking page, that counts as online.</SetMore>
+          </div>
+        </>}
+      </SetSection>
+    );
+  };
   // Hoe vonden de salons Vellu (invullen in het paneel van de salon).
   const foundSection = () => {
     const rows = [...FOUND_VIA, [null, "Not filled in"]].map(([key, text]) => ({ key, text, list: salons.filter(s => foundViaOf(s) === key) })).filter(r => r.list.length);
@@ -1243,6 +1291,8 @@ export default function AdminDashboard({ onLogout }) {
                 </SetSection>
               </div>
             </div>
+
+            {pagesSection()}
 
             <SetSection icon="analytics" title="What the salons do" sub="Appointments and revenue of all salons together." style={{ marginTop: 0 }}>
               <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 4}, minmax(0, 1fr))`, borderTop: `1px solid ${c.border}` }}>
@@ -2038,7 +2088,7 @@ export default function AdminDashboard({ onLogout }) {
         const s = salonById.get(detailId);
         if (!s) return null;
         const sub = subById.get(detailId);
-        const ob = onboarding.find(o => o.id === detailId), act = activityById.get(detailId);
+        const ob = onboarding.find(o => o.id === detailId), act = activityById.get(detailId), src = sources.find(r => r.owner_id === detailId);
         const st = signupStatus(detailId);
         const everPaid = paidOwners.has(detailId);
         const invs = subInvoices.filter(i => i.salon_id === detailId);
@@ -2068,6 +2118,8 @@ export default function AdminDashboard({ onLogout }) {
           ["Last seen", s.last_seen ? relTime(s.last_seen) : "—"],
           ["Last booking", s.last_activity ? relTime(s.last_activity) : "—"],
           ["New bookings, 14 days", act ? <span data-salon-new14 style={{ color: quietOf(s) ? c.warning : undefined }}>{act.new_14d}{act.usual_14d != null ? ` (usually ${Math.round(Number(act.usual_14d))})` : ""}</span> : "—"],
+          ["Page visits, 30 days", src ? <span data-salon-visits>{num(src.visits_30d)}</span> : "—"],
+          ["Booked online, 30 days", src && src.online_30d + src.salon_30d > 0 ? <span data-salon-online>{src.online_30d} of {src.online_30d + src.salon_30d}</span> : "—"],
           ["Plan", [s.plan, sub?.billing_interval].filter(Boolean).join(" · ") || "—"],
           ["MRR", fmtEur(sub?.mrr_eur)],
           ["Appointments", <>{`${s.appt_count || 0} · ${s.completed_count || 0}\u00a0done · ${s.upcoming_count || 0}\u00a0upcoming${apptRestOf(s) ? ` · ${apptRestOf(s)}` : ""}`}{s.past_open_count > 0 && <span data-appt-rest style={{ display: "block", fontSize: 11, color: c.textMuted, marginTop: 2, lineHeight: 1.4 }}>{APPT_REST_TITLE}</span>}</>],

@@ -8,6 +8,7 @@ import {
 } from "./shared.jsx";
 import { planIsActive } from "./autopay.js";
 import { clearApptLink, startApptLinks } from "./pushLink.js";
+import { countPageVisit } from "./pageVisit.js";
 import { useSiteFonts } from "./appFonts.js";
 import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
@@ -903,6 +904,8 @@ function SalonRoute({ lang, setLang }) {
     if (loading || navType === "POP") return;
     return scrollTopAfterNav();
   }, [loading, navType]);
+
+  useEffect(() => countPageVisit(salon?.slug), [salon?.slug]);
 
   useEffect(() => {
     if (!salon?.owner_id) return;

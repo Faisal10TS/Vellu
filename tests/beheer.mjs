@@ -4,7 +4,7 @@ import { beheerGegevens, rareGegevens } from "./beheer-gegevens.mjs";
 
 // [tab, onderdeel van Revenue, wat er dan moet staan]
 const PAGINAS = [
-  ["overview", null, ["[data-needs-attention]", "[data-recent-signups]", "[data-salon-revenue]"]], ["salons", null, ["[data-salon-row]", "[data-salon-search]"]],
+  ["overview", null, ["[data-needs-attention]", "[data-recent-signups]", "[data-page-row]", "[data-salon-revenue]"]], ["salons", null, ["[data-salon-row]", "[data-salon-search]"]],
   ["billing", "subs", ["[data-sub-status]", "[data-ending-trials]", "[data-sub-row]"]], ["billing", "invoices", ["[data-rev-table]", "[data-rev-row]", "[data-rev-invoices]", "[data-rev-xlsx]"]],
   ["billing", "payments", ["[data-pay-row]", "[data-pay-link-row]"]], ["billing", "cancel", ["[data-cancellations-table]"]],
   ["onboarding", null, ["[data-trial-row]", "[data-trial-month]", "[data-onboarding-row]", "[data-found-row]", "[data-price-import-admin]"]], ["ratings", null, ["[data-admin-rating]", "[data-admin-site-toggle]", "[data-admin-invite]"]], ["system", null, ["[data-newsletter-row]", "[data-cron-row]"]],
@@ -91,6 +91,19 @@ export const delen = {
     const rijen = await h.p.$$eval("[data-trial-row]", (e) => e.map((x) => `${x.dataset.trialRow}|${x.innerText.replace(/\s+/g, " ")}`)); t.goed("snelst aflopend bovenaan, met stand", /^No services yet\|Bella Vista Spa.*2 days left/.test(rijen[0]) && /^On track\|Pure Skin/.test(rijen[1]) && /^Only 1 booking\|Nagelstudio Noor/.test(rijen[2]) && rijen.length === 4, rijen.join(" / "));
     const som = await h.p.$$eval("[data-trial-month]", (e) => e.reduce((a, x) => { const m = /(\d+) of (\d+) paid/.exec(x.innerText); return m ? [a[0] + +m[1], a[1] + +m[2]] : a; }, [0, 0])); t.goed("maanden tellen op tot het totaal", som.join() === "8,9", som.join());
     const bron = await h.p.$$eval("[data-found-row]", (e) => e.map((x) => `${x.dataset.foundRow}:${/\d+/.exec(x.innerText)[0]}`).join()); t.goed("bronnen, doorverwezen salon telt vanzelf", bron === "instagram:2,salon:1,outreach:1,none:10", bron); await h.dicht();
+  } },
+  "beheer: bezoeken en wie de afspraak maakte": { doe: async (t) => {
+    const h = await begin(t, "laptop"), B = h.S.rpc.admin_booking_sources, som = (k) => B.reduce((a, r) => a + r[k], 0), getal = async (n) => +(await tekst(h, `[data-pages-total="${n}"]`)).replace(/\D/g, "");
+    t.goed("totalen kloppen", (await getal("Page visits")) === som("visits_30d") && (await getal("Booked online")) === som("online_30d") && (await getal("Added by the salon")) === som("salon_30d"), await tekst(h, "[data-booking-pages]"));
+    const kop = await tekst(h, "[data-booking-pages]"); t.goed("zegt vanaf wanneer er geteld is, en wie nog geen bezoek had", /Counted since \d+ \w+, so not a full month yet/.test(kop) && /No visits in this period: Bella Vista Spa/.test(kop), kop);
+    t.goed("eerst acht, meeste bezoeken bovenaan", (await aantal(h, "[data-page-row]")) === 8); await h.klik("[data-pages-all]"); await wacht(150);
+    const rijen = await h.p.$$eval("[data-page-row]", (e) => e.map((x) => [x.dataset.pageRow, x.innerText.replace(/\s+/g, " ")])), van = (i) => rijen.find((r) => r[0] === B[i].owner_id)?.[1] || "", getallen = rijen.map((r) => B.find((b) => b.owner_id === r[0]).visits_30d);
+    t.goed("daarna allemaal, op volgorde", rijen.length === B.filter((b) => b.visits_30d + b.online_30d + b.salon_30d > 0).length && getallen.every((n, i) => !i || n <= getallen[i - 1]), getallen.join());
+    t.goed("percentage van de bezoeken klopt", van(0).endsWith("20%") && van(0).includes(`${B[0].online_30d} online, ${B[0].salon_30d} by the salon`), van(0)); t.goed("bij zes bezoeken nog geen percentage", /—$/.test(van(9)), van(9));
+    await h.p.evaluate((x) => document.querySelector(`[data-page-row="${x}"] [data-salon-open]`).click(), B[0].owner_id); await wacht(300);
+    t.goed("staat ook in het paneel van de salon", (await tekst(h, "[data-salon-visits]")).replace(/\D/g, "") === String(B[0].visits_30d) && (await tekst(h, "[data-salon-online]")) === `${B[0].online_30d} of ${B[0].online_30d + B[0].salon_30d}`); await h.dicht();
+    const g = beheerGegevens({ storing: false }); g.admin_booking_sources = g.admin_booking_sources.map((r) => ({ ...r, visits_30d: 0, online_30d: 0, salon_30d: 0, since: null }));
+    const l = await begin(t, "iphone", g, "[data-booking-pages]"); await wacht(400); t.goed("eerste dag: nog niets geteld", /Nothing counted yet/.test(await tekst(l, "[data-booking-pages]"))); await l.dicht();
   } },
   "beheer: notities": { doe: async (t) => {
     const h = await begin(t, "iphone"), vragen = (n) => (h.S.vragen || []).filter((v) => v.naam === n).map((v) => v.wat); await naar(h, "salons");

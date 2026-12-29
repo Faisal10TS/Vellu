@@ -183,6 +183,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     localStorage.setItem("vellu_lang", o.taal); localStorage.setItem("vellu-theme", o.donker ? "dark" : "light");
     localStorage.setItem("vellu_release_seen_" + o.uid, o.nieuwste);
     for (const k of [o.uid, o.slug]) localStorage.setItem("vellu_tour_v1_" + k, "1");
+    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }); // een gewone bezoeker, geen testprogramma
     if (o.D.ooitCamera) localStorage.setItem("vellu_scan_camera", "1");
     if (o.D.vingers != null) Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => o.D.vingers });
     if (o.D.grof) { const echt = window.matchMedia.bind(window); window.matchMedia = (q) => (/pointer: ?(fine|coarse)/.test(q) ? { matches: /coarse/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : echt(q)); }
