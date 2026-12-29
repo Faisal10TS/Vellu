@@ -7736,6 +7736,15 @@ function settingsChangedTabs(base, sd) {
   return [...SETTINGS_TAB_ORDER, "other"].filter(t => tabs.has(t));
 }
 
+// Het bewerkformulier van een teamlid, gevuld uit haar rij. Bij Bewerk bewaren
+// we hetzelfde nog een keer; wijkt het formulier daarvan af, dan is ze "niet
+// opgeslagen". Nieuw veld in het formulier? Ook hier, en in saveStaffEdit.
+const staffFormOf = (m) => ({ name: m.name || "", role: m.role || "", email: m.email || "", bio: m.bio || "", working_hours: m.working_hours || {}, service_ids: m.service_ids || [], iban: m.iban || "", iban_holder: m.iban_holder || "", payment_link: m.payment_link || "" });
+// Lege formulieren voor een uitzonderingsdag en een blokkade (Planning).
+const EMPTY_EXCEPTION = { date: "", open: "09:00", close: "17:30", staff_id: "" };
+const EMPTY_BLOCK = { from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: "" };
+const staffFormJson = (f) => settingsJson({ ...f, service_ids: [...(f.service_ids || [])].sort() });
+
 // ─── SALONCOMPUTER (06-12-2026) ──────────────────────────────
 // Eén computer of iPad in de salon waar het hele team op werkt, ingelogd als
 // eigenaar (TT Bonaire). Per apparaat in localStorage, niet per salon: de
@@ -8850,6 +8859,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [groupForm, setGroupForm] = useState({ name_nl: "", name_en: "", name_es: "", catIds: [] });
   const [groupBusy, setGroupBusy] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
+  const [editStaffBase, setEditStaffBase] = useState(null); // het formulier zoals het openging
+  const [formSaving, setFormSaving] = useState(false);
   const [editStaffForm, setEditStaffForm] = useState({ name: "", role: "", bio: "", working_hours: {}, service_ids: [], iban: "", iban_holder: "", payment_link: "" });
   // Manual appointment
   const [showAddAppt, setShowAddAppt] = useState(false);
@@ -8889,10 +8900,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // clientList geladen is (zie openAddApptForClient).
   const pendingClientPickRef = useRef(null);
   // Exception/blocked days
-  const [newException, setNewException] = useState({ date: "", open: "09:00", close: "17:30", staff_id: "" });
+  const [newException, setNewException] = useState(EMPTY_EXCEPTION);
+  const [exceptionBase, setExceptionBase] = useState(EMPTY_EXCEPTION); // het formulier zoals het openging
   // staff_id "" = hele salon; een id = blokkade voor alleen die medewerker
   // (zelfde model als newException hierboven).
-  const [newBlocked, setNewBlocked] = useState({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: "" });
+  const [newBlocked, setNewBlocked] = useState(EMPTY_BLOCK);
+  const [blockedBase, setBlockedBase] = useState(EMPTY_BLOCK);
   const [showExceptionForm, setShowExceptionForm] = useState(false);
   const [showBlockedForm, setShowBlockedForm] = useState(false);
   // Instellingen > Planning: blokkades en uitzonderingsdagen die voorbij zijn
@@ -9929,10 +9942,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // niet tijdens de onboarding (die schrijft zelf); opnieuw na elk geslaagd
   // Opslaan. Wijkt de Opslaan-payload ervan af, dan is er iets niet opgeslagen.
   const inSettingsView = view === "instellingen";
+  // Formulieren binnen Instellingen die openstaan: een teamlid (Team), een
+  // uitzonderingsdag of een blokkade (Planning).
+  const closePlanForms = () => { setShowExceptionForm(false); setEditingException(null); setShowBlockedForm(false); setEditingBlocked(null); };
+  const closeSettingsForms = () => { setEditingStaff(null); closePlanForms(); };
   // Kolom met de inhoud van Instellingen: de lijst links leest daar de secties uit.
   const settingsMainRef = useRef(null);
   useEffect(() => {
-    if (!inSettingsView) { settingsBaseRef.current = null; return; }
+    if (!inSettingsView) { settingsBaseRef.current = null; closeSettingsForms(); return; }
     if (!dataLoaded || showOnboarding) return;
     allowUnloadRef.current = false;
     settingsBaseRef.current = settingsBaseOf(salonData);
@@ -9940,13 +9957,21 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   }, [inSettingsView, dataLoaded, showOnboarding]);
   const settingsDirtyTabs = inSettingsView ? settingsChangedTabs(settingsBaseRef.current, salonData) : [];
   const settingsDirty = settingsDirtyTabs.length > 0;
+  // Een formulier dat openstaat (29-12-2026) telt mee: er is één Opslaan-knop
+  // voor alles, dus ook de vraag bij weggaan moet het kennen. Zie openForms.
+  const editStaffRow = editingStaff ? (salonData?.staff || []).find(m => m.id === editingStaff) || null : null;
+  const staffDirty = inSettingsView && !!editStaffRow && !!editStaffBase && staffFormJson(editStaffForm) !== staffFormJson(editStaffBase);
+  const exceptionDirty = inSettingsView && showExceptionForm && settingsJson(newException) !== settingsJson(exceptionBase);
+  const blockedDirty = inSettingsView && showBlockedForm && settingsJson(newBlocked) !== settingsJson(blockedBase);
+  const unsavedTabs = [...settingsDirtyTabs, ...((exceptionDirty || blockedDirty) && !settingsDirtyTabs.includes("planning") ? ["planning"] : []), ...(staffDirty ? ["team"] : [])];
+  const unsaved = unsavedTabs.length > 0;
   // Pagina sluiten of herladen met iets niet opgeslagen: de vraag van de browser.
   useEffect(() => {
-    if (!settingsDirty) return;
+    if (!unsaved) return;
     const onUnload = (e) => { if (allowUnloadRef.current) return; e.preventDefault(); e.returnValue = ""; };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
-  }, [settingsDirty]);
+  }, [unsaved]);
   // { target: een view of "__logout" } zolang "Wijzigingen opslaan?" openstaat.
   const [leaveAsk, setLeaveAsk] = useState(null);
   const [leaveSaving, setLeaveSaving] = useState(false);
@@ -9957,12 +9982,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     return () => window.removeEventListener("keydown", onKey);
   }, [leaveAsk, leaveSaving]);
   leaveGuardRef.current = (next) => {
-    if (!inSettingsView || typeof next !== "string" || next === "instellingen" || !settingsDirty) return false;
+    if (!inSettingsView || typeof next !== "string" || next === "instellingen" || !unsaved) return false;
     setLeaveAsk({ target: next });
     return true;
   };
   const logoutGuarded = () => {
-    if (settingsDirty) { setLeaveAsk({ target: "__logout" }); return; }
+    if (unsaved) { setLeaveAsk({ target: "__logout" }); return; }
     onLogout();
   };
   const finishLeave = (target) => {
@@ -10049,7 +10074,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // niet-opgeslagen instellingen blijven bewaard. Wat de eigenaar openzette
   // (pincode wijzigen, uitzetten, "Wijzigingen opslaan?") gaat dicht.
   const settingsDirtyRef = useRef(false);
-  settingsDirtyRef.current = settingsDirty;
+  settingsDirtyRef.current = unsaved;
   const confirmNoRef = useRef(null);
   confirmNoRef.current = confirmNo;
   useEffect(() => {
@@ -10132,6 +10157,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // "Niet opslaan": alle velden van Opslaan terug naar de momentopname. Een
   // factuur die intussen is verstuurd hoogde een teller op; die blijft staan.
   const revertSettings = () => {
+    closeSettingsForms();
     const base = settingsBaseRef.current;
     if (!base) return;
     const raw = JSON.parse(base.rawJson);
@@ -10148,6 +10174,376 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         });
       }
       return d;
+    });
+  };
+  // Uitnodiging per e-mail: create-staff-account maakt een eenmalige
+  // link (7 dagen geldig) en Vellu mailt die; daarmee maakt de
+  // medewerker zelf haar login. Alleen een bekend e-mailadres koppelt
+  // niet meer. Sinds 12-11-2026 Professional, net als "Login
+  // aanmaken" met wachtwoord (eigen login per medewerker = Pro, zoals
+  // de prijzen zeggen). Bestaande logins blijven werken.
+  const mailStaffInvite = async (m, email) => {
+    setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: true } }));
+    let code = null;
+    try {
+      const { data, error } = await supabase.functions.invoke("create-staff-account", { body: { action: "invite", staff_id: m.id, lang } });
+      if (error) {
+        // Een niet-2xx-antwoord komt als FunctionsHttpError; de code zit in de body.
+        try { code = (await error.context?.json?.())?.error || "failed"; } catch { code = "failed"; }
+      } else if (!data?.success) code = data?.error || "failed";
+    } catch { code = "failed"; }
+    setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: false, ...(code ? {} : { mailed: true }) } }));
+    if (!code) {
+      toast.show(lang === "nl" ? `Uitnodiging verstuurd naar ${email}` : lang === "es" ? `Invitación enviada a ${email}` : `Invitation sent to ${email}`);
+      return;
+    }
+    toast.show(code === "rate_limited"
+      ? (lang === "nl" ? "Te veel pogingen achter elkaar. Probeer het over een minuut opnieuw." : lang === "es" ? "Demasiados intentos seguidos. Inténtalo de nuevo en un minuto." : "Too many attempts in a row. Try again in a minute.")
+      : code === "plan_required"
+      ? (lang === "nl" ? "Een eigen login voor je medewerkers zit in Professional." : lang === "es" ? "Un acceso propio para tu equipo está en Professional." : "Your team's own logins are part of Professional.")
+      : code === "not_invitable"
+      ? (lang === "nl" ? "Deze medewerker heeft al een login of nog geen e-mailadres." : lang === "es" ? "Este miembro del equipo ya tiene acceso o aún no tiene correo." : "This team member already has a login or no e-mail address yet.")
+      : (lang === "nl" ? "De uitnodiging kon niet worden verstuurd. Probeer het later opnieuw." : lang === "es" ? "No se pudo enviar la invitación. Inténtalo más tarde." : "The invitation could not be sent. Please try again later."), "error");
+  };
+  // Het teamlid in de bewerkstand opslaan. Tot 29-12-2026 zat dit achter een
+  // eigen Opslaan-knop bovenaan haar formulier; veel eigenaren drukten op de
+  // zwevende Opslaan onderaan, die haar niet bewaarde en toch "opgeslagen" zei.
+  // Geeft true terug als alles is opgeslagen.
+  const saveStaffEdit = async () => {
+    const m = editStaffRow;
+    if (!m) return true;
+    const naam = (editStaffForm.name || "").trim();
+    const klaar = () => { setEditingStaff(null); toast.show(lang === "nl" ? `${naam} opgeslagen` : lang === "es" ? `${naam}: guardado` : `${naam} saved`); };
+    // Niets veranderd (of alleen de foto, die staat al vast): niets wegschrijven.
+    if (!staffDirty) { klaar(); return true; }
+    if (!naam) { toast.show(lang === "nl" ? "Vul een naam in" : lang === "es" ? "Introduce un nombre" : "Enter a name", "error"); return false; }
+    const emailTrim = (editStaffForm.email || "").trim().toLowerCase();
+    if (emailTrim && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) { toast.show(lang === "nl" ? "Ongeldig e-mailadres" : lang === "es" ? "Dirección de correo no válida" : "Invalid email address", "error"); return false; }
+    // Betaalgegevens: spaties uit de IBAN, lege velden = null (= salonrekening).
+    const payPatch = { iban: (editStaffForm.iban || "").replace(/\s+/g, "") || null, iban_holder: (editStaffForm.iban_holder || "").trim() || null, payment_link: (editStaffForm.payment_link || "").trim() || null };
+    if (payPatch.payment_link && !/^https?:\/\//i.test(payPatch.payment_link)) { toast.show(lang === "nl" ? "Betaallink moet met https:// beginnen" : lang === "es" ? "El enlace de pago debe empezar por https://" : "Payment link must start with https://", "error"); return false; }
+    // Werktijden: een sluittijd vóór (of gelijk aan) de begintijd gaf
+    // stil nul boekbare tijden op die dag (book-appointment vindt dan
+    // nooit een passend venster).
+    const DAG = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
+    const omgekeerd = Object.entries(editStaffForm.working_hours || {}).find(([, wh]) => wh && !wh.closed && wh.open && wh.close && wh.close <= wh.open);
+    if (omgekeerd) { toast.show(lang === "nl" ? `${DAG[Number(omgekeerd[0])] || ""}: de eindtijd moet na de begintijd liggen` : lang === "es" ? `${DAG[Number(omgekeerd[0])] || ""}: la hora de fin debe ser posterior a la de inicio` : `${DAG[Number(omgekeerd[0])] || ""}: the end time must be after the start time`, "error"); return false; }
+    const { error } = await supabase.from("staff_members").update({ name: naam, role: editStaffForm.role || null, email: emailTrim || null, bio: editStaffForm.bio || null, working_hours: editStaffForm.working_hours, ...payPatch }).eq("id", m.id).eq("owner_id", salonData.owner_id);
+    if (error) { toast.show(t.somethingWrong, "error"); return false; }
+    update(d => { d.staff = d.staff.map(s => s.id === m.id ? {...s, name: naam, role: editStaffForm.role, email: emailTrim || null, bio: editStaffForm.bio, working_hours: editStaffForm.working_hours, ...payPatch} : s); return d; });
+    // Diensten: alleen ids die nog bestaan (een verwijderde dienst gaf
+    // een FK-fout op de hele insert), en eerst toevoegen, dan pas
+    // weghalen. Vroeger ging alles eerst weg en faalde de insert stil:
+    // nul rijen = "doet alle diensten".
+    const bestaand = new Set(salonData.services.map(x => x.id));
+    const svcIds = [...new Set((editStaffForm.service_ids || []).filter(id => bestaand.has(id)))];
+    if (svcIds.length > 0) {
+      const { error: insErr } = await supabase.from("staff_services").upsert(svcIds.map(sid => ({ staff_id: m.id, service_id: sid })), { onConflict: "staff_id,service_id", ignoreDuplicates: true });
+      if (insErr) { toast.show(t.somethingWrong, "error"); return false; }
+    }
+    let weg = supabase.from("staff_services").delete().eq("staff_id", m.id);
+    if (svcIds.length > 0) weg = weg.not("service_id", "in", `(${svcIds.join(",")})`);
+    const { error: delErr } = await weg;
+    if (delErr) { toast.show(t.somethingWrong, "error"); return false; }
+    update(d => { d.staff = d.staff.map(s => s.id === m.id ? {...s, service_ids: svcIds} : s); return d; });
+    klaar();
+    // Nieuw of gewijzigd e-mailadres zonder login: meteen de
+    // uitnodiging mailen (best effort, eigen melding). Niet naar
+    // het eigen adres van de eigenaar (haar eigen teamrij).
+    // Vergelijken met het adres bij het openen: mislukte net het laatste stukje,
+    // dan staat het nieuwe adres al in de rij en ging er nooit een uitnodiging uit.
+    if (salonData.account_type === "team" && !isStarter && !m.user_id && m.active !== false && emailTrim
+      && emailTrim !== String(editStaffBase?.email || "").trim().toLowerCase()
+      && emailTrim !== String(user?.email || "").trim().toLowerCase()) {
+      mailStaffInvite(m, emailTrim);
+    }
+    return true;
+  };
+  // Uitzonderingsdag (Planning) toevoegen of bijwerken. Zat tot 29-12-2026, net
+  // als de blokkade hieronder, achter een knop in het formulier zelf.
+  const saveExceptionForm = async () => {
+    if (!newException.date) { toast.show(lang === "nl" ? "Kies eerst een datum" : lang === "es" ? "Elige primero una fecha" : "Pick a date first", "error"); return false; }
+    if (editingException && !exceptionDirty) { closePlanForms(); return true; }
+    if (newException.close <= newException.open) { toast.show(lang === "nl" ? "Sluittijd moet na openingstijd liggen" : lang === "es" ? "La hora de cierre debe ser posterior a la de apertura" : "Close time must be after open time", "error"); return false; }
+    const reason = (salonData.staff || []).find(sm => sm.id === newException.staff_id)?.name || null;
+    if (editingException) {
+      if (editingException.legacy) {
+        // Oude JSON-uitzondering bij de eerste bewerking naar
+        // het rij-model: rij invoegen en de JSON-sleutel
+        // weghalen (direct opgeslagen, geen Opslaan nodig).
+        const { data: row, error } = await supabase.from("staff_day_overrides").insert({
+          owner_id: salonData.owner_id, staff_id: newException.staff_id || null,
+          date: newException.date, kind: "exception",
+          block_time_start: newException.open, block_time_end: newException.close, reason,
+        }).select("*").single();
+        if (error || !row) { toast.show(t.somethingWrong, "error"); return false; }
+        const nextOverrides = { ...(salonData.day_overrides || {}) };
+        delete nextOverrides[editingException.date];
+        // Opslaan stuurt day_overrides niet meer mee (02-12-2026),
+        // dus deze schrijfactie moet zelf lukken. Mislukt hij,
+        // dan de rij laten staan en de oude sleutel lokaal
+        // houden, zodat het scherm gelijk blijft aan de database.
+        const { error: ovErr } = await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
+        if (ovErr) {
+          update(d => { d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
+          // Nogmaals Opslaan werkt dan de nieuwe rij bij.
+          setEditingException({ legacy: false, id: row.id, date: row.date });
+          toast.show(t.somethingWrong, "error");
+          return false;
+        }
+        update(d => { d.day_overrides = nextOverrides; d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
+      } else {
+        // .select: is de rij intussen weg (bv. op een ander
+        // apparaat verwijderd), dan werkt de update 0 rijen bij
+        // zonder fout. Dan zeggen dat hij weg is.
+        const { data: saved, error } = await supabase.from("staff_day_overrides").update({
+          staff_id: newException.staff_id || null, date: newException.date,
+          block_time_start: newException.open, block_time_end: newException.close, reason,
+        }).eq("id", editingException.id).eq("owner_id", salonData.owner_id).select("id");
+        if (error) { toast.show(t.somethingWrong, "error"); return false; }
+        if (!saved || saved.length === 0) {
+          update(d => { d.staff_exceptions = (d.staff_exceptions || []).filter(r => r.id !== editingException.id); return d; });
+          setNewException(EMPTY_EXCEPTION); setEditingException(null); setShowExceptionForm(false);
+          toast.show(lang === "nl" ? "Deze uitzonderingsdag bestaat niet meer. Voeg hem opnieuw toe als je hem nodig hebt." : lang === "es" ? "Este día de excepción ya no existe. Añádelo de nuevo si lo necesitas." : "This exception day no longer exists. Add it again if you need it.", "error");
+          return false;
+        }
+        update(d => { d.staff_exceptions = (d.staff_exceptions || []).map(r => r.id === editingException.id ? { ...r, staff_id: newException.staff_id || null, date: newException.date, block_time_start: newException.open, block_time_end: newException.close, reason } : r); return d; });
+      }
+      toast.show(lang === "nl" ? "Uitzonderingsdag bijgewerkt" : lang === "es" ? "Día de excepción actualizado" : "Exception day updated");
+    } else {
+      // Eén rij per uitzondering in staff_day_overrides (direct
+      // opgeslagen). Meer per datum mag: elk teamlid haar eigen.
+      const { data: row, error } = await supabase.from("staff_day_overrides").insert({
+        owner_id: salonData.owner_id, staff_id: newException.staff_id || null,
+        date: newException.date, kind: "exception",
+        block_time_start: newException.open, block_time_end: newException.close, reason,
+      }).select("*").single();
+      if (error || !row) { toast.show(t.somethingWrong, "error"); return false; }
+      update(d => { d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
+      toast.show(lang === "nl" ? "Uitzonderingsdag toegevoegd" : lang === "es" ? "Día de excepción añadido" : "Exception day added");
+    }
+    // Valt de opgeslagen dag buiten het teamlid-filter, dan weer alles tonen.
+    if (exceptionScope && newException.staff_id && newException.staff_id !== exceptionScope) setExceptionScope("");
+    setNewException(EMPTY_EXCEPTION);
+    closePlanForms();
+    return true;
+  };
+  const saveBlockedForm = async () => {
+    if (blockSaving) return false;
+    if (!newBlocked.from) { toast.show(lang === "nl" ? "Kies eerst een datum" : lang === "es" ? "Elige primero una fecha" : "Pick a date first", "error"); return false; }
+    if (editingBlocked && !blockedDirty) { closePlanForms(); return true; }
+    const isTime = newBlocked.mode === "time";
+    const timeStart = newBlocked.time_start || "09:00";
+    const timeEnd = newBlocked.time_end || "17:30";
+    if (isTime && timeEnd <= timeStart) { toast.show(lang === "nl" ? "Eindtijd moet na starttijd liggen" : lang === "es" ? "La hora de fin debe ser posterior a la hora de inicio" : "End time must be after start time", "error"); return false; }
+    const endDate = isTime ? newBlocked.from : (newBlocked.to || newBlocked.from);
+    // 'Tot' vóór 'Van' blokkeerde niets maar meldde wel
+    // "toegevoegd". Nu weigeren vóórdat er iets verandert.
+    if (endDate < newBlocked.from) { toast.show(lang === "nl" ? "De einddatum ligt vóór de begindatum" : lang === "es" ? "La fecha final es anterior a la fecha de inicio" : "The end date is before the start date", "error"); return false; }
+    // parseDate: lokale middernacht (zie de uitleg bij parseDate).
+    const dates = [];
+    for (let cur = parseDate(newBlocked.from), end = parseDate(endDate); cur <= end && dates.length <= 366; cur.setDate(cur.getDate() + 1)) dates.push(fmt(cur));
+    if (dates.length === 0) return false;
+    if (dates.length > 366) { toast.show(lang === "nl" ? "Kies een periode van hooguit een jaar" : lang === "es" ? "Elige un periodo de un año como máximo" : "Choose a period of one year at most", "error"); return false; }
+    const scopeStaff = (salonData.staff || []).find(sm => sm.id === newBlocked.staff_id);
+    const reasonTxt = newBlocked.reason || t.blocked;
+    // Eén medewerker of een tijdvak: rijen in
+    // staff_day_overrides (kind 'block'), zoals de agenda ze
+    // ook maakt. Alleen hele dagen voor de hele salon blijven
+    // in profiles.day_overrides (één entry per datum).
+    const toRows = isTime || !!scopeStaff;
+    const origKeys = editingBlocked?.source === "json" ? (editingBlocked.keys || []) : [];
+    const origIds = editingBlocked?.source === "rows" ? (editingBlocked.ids || []) : [];
+    const rows = toRows ? dates.map(ds => ({
+      owner_id: salonData.owner_id, staff_id: scopeStaff?.id || null, date: ds, kind: "block",
+      block_time_start: isTime ? timeStart : null, block_time_end: isTime ? timeEnd : null, reason: reasonTxt,
+    })) : [];
+    let nextOverrides = null;
+    if (!toRows || origKeys.length) {
+      const o = { ...(salonData.day_overrides || {}) };
+      for (const k of origKeys) delete o[k];
+      if (!toRows) {
+        // Nooit stilletjes een andere entry op die datum
+        // overschrijven. Een uitzonderingsdag weigeren we; een
+        // oude blokkade voor één medewerker of een oud tijdvak
+        // verhuist eerst naar een rij.
+        const exceptionDates = dates.filter(ds => o[ds]?.type === "exception");
+        if (exceptionDates.length) {
+          const lijst = exceptionDates.slice(0, 3).join(", ") + (exceptionDates.length > 3 ? "…" : "");
+          toast.show(lang === "nl" ? `Op ${lijst} staat een uitzonderingsdag; haal die eerst weg bij ${t.exceptionDays}` : lang === "es" ? `El ${lijst} tiene un día de excepción; elimínalo primero en ${t.exceptionDays}` : `${lijst} has an exception day; remove it under ${t.exceptionDays} first`, "error");
+          return false;
+        }
+        for (const ds of dates) {
+          const ov = o[ds];
+          // Medewerker inmiddels weg: niets te bewaren (en de
+          // rij zou op de foreign key stuklopen).
+          const staffBestaat = !ov?.staff_id || (salonData.staff || []).some(sm => sm.id === ov.staff_id);
+          if (ov && ov.type === "blocked" && (ov.staff_id || ov.block_time_start) && staffBestaat) {
+            rows.push({ owner_id: salonData.owner_id, staff_id: ov.staff_id || null, date: ds, kind: "block", block_time_start: ov.block_time_start || null, block_time_end: ov.block_time_start ? (ov.block_time_end || null) : null, reason: ov.reason || reasonTxt });
+          }
+          o[ds] = { type: "blocked", reason: reasonTxt, from: newBlocked.from, to: endDate };
+        }
+      }
+      nextOverrides = o;
+    }
+    const failed = () => toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
+    setBlockSaving(true);
+    try {
+      // Volgorde: eerst het nieuwe wegschrijven, dan het oude
+      // weghalen. Mislukt er onderweg iets, dan is hooguit de
+      // oude blokkade er nog, nooit allebei kwijt.
+      let inserted = [];
+      if (rows.length) {
+        const { data, error } = await supabase.from("staff_day_overrides").insert(rows).select("*");
+        if (error) { failed(); return false; }
+        inserted = data || [];
+      }
+      if (nextOverrides) {
+        const { error } = await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
+        if (error) {
+          if (inserted.length) await supabase.from("staff_day_overrides").delete().in("id", inserted.map(r => r.id)).eq("owner_id", salonData.owner_id);
+          failed(); return false;
+        }
+      }
+      let removedIds = [];
+      let oldLeft = false;
+      if (origIds.length) {
+        const { error } = await supabase.from("staff_day_overrides").delete().in("id", origIds).eq("owner_id", salonData.owner_id);
+        if (error) oldLeft = true; else removedIds = origIds;
+      }
+      update(d => {
+        if (nextOverrides) d.day_overrides = nextOverrides;
+        if (inserted.length || removedIds.length) d.staff_blocks = [...(d.staff_blocks || []).filter(r => !removedIds.includes(r.id)), ...inserted];
+        return d;
+      });
+      // De oude versie bleef staan (beide staan nu in de lijst).
+      if (oldLeft) toast.show(lang === "nl" ? "Opgeslagen, maar de oude versie kon niet weg. Verwijder die zelf in de lijst." : lang === "es" ? "Guardado, pero no se pudo quitar la versión anterior. Elimínala tú en la lista." : "Saved, but the old version could not be removed. Delete it from the list yourself.", "error");
+      else toast.show(editingBlocked ? (lang === "nl" ? "Blokkade bijgewerkt" : lang === "es" ? "Bloqueo actualizado" : "Block updated") : (lang === "nl" ? "Blokkade toegevoegd" : lang === "es" ? "Bloqueo añadido" : "Block added"));
+      // Valt de opgeslagen blokkade buiten het teamlid-filter, dan
+      // weer alles tonen; anders lijkt hij niet opgeslagen.
+      if (blockedScope && newBlocked.staff_id && newBlocked.staff_id !== blockedScope) setBlockedScope("");
+      closePlanForms();
+      return true;
+    } finally {
+      setBlockSaving(false);
+    }
+  };
+  // Weer in beeld brengen: een lang formulier klapt open of dicht en dan stond
+  // je opeens ergens anders op de pagina.
+  const inBeeld = (sel) => setTimeout(() => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    // Vrije ruimte: onder de vaste balken bovenaan (dezelfde marge als bij het
+    // springen naar een sectie) en boven de zwevende Opslaan-knop.
+    const r = el.getBoundingClientRect(), sc = el.closest(".vl-app-scroll");
+    const vak = sc && sc.scrollHeight > sc.clientHeight + 1 && getComputedStyle(sc).overflowY !== "visible" ? sc : null;
+    const marge = parseFloat(getComputedStyle(el.closest("section[data-set-section]") || el).scrollMarginTop) || 80;
+    const boven = (vak ? vak.getBoundingClientRect().top : 0) + marge;
+    const onder = window.innerHeight - 150;
+    if (r.top >= boven && r.bottom <= onder) return;
+    // In het midden; past het niet, dan het begin bovenaan.
+    (vak || window).scrollBy({ top: r.top - Math.max(boven, (boven + onder - r.height) / 2) });
+  }, 60);
+  // De formulieren die nu openstaan. `naam` staat naast de Opslaan-knop, `wie`
+  // in de vragen. Nieuw formulier met opslaan in Instellingen? Hier erbij, en in
+  // unsavedTabs en closeSettingsForms: dan is er ook daar maar één Opslaan-knop.
+  // `terug` = de regel die na het opslaan in beeld komt, `was` = na annuleren.
+  const L3 = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  const planRow = (kind, date) => `[data-plan-row="${kind}:${date}"]`;
+  const openForms = !inSettingsView ? [] : [
+    editStaffRow && { key: "staff", tab: "team", naam: editStaffRow.name, wie: editStaffRow.name, foto: editStaffRow.avatar_url || null, nieuw: false, dirty: staffDirty,
+      weg: L3(`Je wijzigingen bij ${editStaffRow.name} niet bewaren?`, `Discard your changes to ${editStaffRow.name}?`, `¿Descartar tus cambios en ${editStaffRow.name}?`),
+      save: saveStaffEdit, close: () => setEditingStaff(null), terug: `[data-staff-row="${editStaffRow.id}"]` },
+    showExceptionForm && { key: "exception", tab: "planning", icon: "calendar", naam: L3("Uitzonderingsdag", "Exception day", "Día de excepción"), wie: L3("Deze uitzonderingsdag", "This exception day", "Este día de excepción"), nieuw: !editingException, dirty: exceptionDirty,
+      weg: L3("Wat je bij deze uitzonderingsdag invulde niet bewaren?", "Discard what you entered for this exception day?", "¿Descartar lo que pusiste en este día de excepción?"),
+      save: saveExceptionForm, close: closePlanForms, terug: planRow("exception", newException.date), was: planRow("exception", exceptionBase.date) },
+    showBlockedForm && { key: "blocked", tab: "planning", icon: "ban", naam: L3("Blokkade", "Block", "Bloqueo"), wie: L3("Deze blokkade", "This block", "Este bloqueo"), nieuw: !editingBlocked, dirty: blockedDirty,
+      // Hele dagen voor de hele salon: die nemen de dagen in day_overrides over.
+      dagen: newBlocked.mode !== "time" && !newBlocked.staff_id ? [newBlocked.from, newBlocked.to || newBlocked.from] : null,
+      weg: L3("Wat je bij deze blokkade invulde niet bewaren?", "Discard what you entered for this block?", "¿Descartar lo que pusiste en este bloqueo?"),
+      save: saveBlockedForm, close: closePlanForms, terug: planRow("blocked", newBlocked.from), was: planRow("blocked", blockedBase.from) },
+  ].filter(Boolean);
+  // Wat er NU openstaat. Een knop kent alleen de stand van toen je erop drukte;
+  // na een vraag of een trage opslag kan dat achterhaald zijn, en dan ging
+  // dezelfde uitzonderingsdag twee keer de database in (nagekeken 29-12-2026).
+  const openFormsRef = useRef(openForms);
+  openFormsRef.current = openForms;
+  // Er wordt één ding tegelijk bewaard. `alles` = alles wat openstond, dus niet
+  // alleen het formulier uit de vraag van saveFirst.
+  const savingRef = useRef(null);
+  const saveOnce = (alles, doe) => {
+    const klaar = (async () => {
+      try { return await doe(); } finally { setFormSaving(false); savingRef.current = null; }
+    })();
+    savingRef.current = { klaar, alles };
+    return klaar;
+  };
+  const saveForm = async (f) => {
+    setFormSaving(true);
+    // Er klopt iets niet (melding staat er al): naar dat formulier toe.
+    if (!await f.save()) { setSettingsTab(f.tab); return false; }
+    openFormsRef.current = openFormsRef.current.filter(x => x.key !== f.key);
+    inBeeld(f.terug);
+    return true;
+  };
+  // Iets anders openen terwijl er op dit tabblad nog een formulier met
+  // wijzigingen openstaat: dat eerst opslaan, en alleen dat. Terug = niets kwijt;
+  // weggooien kan met Annuleer in dat formulier zelf.
+  const saveFirst = async (tab) => {
+    if (savingRef.current && !await savingRef.current.klaar) return false;
+    const zoek = () => openFormsRef.current.find(x => x.tab === tab && x.dirty);
+    const f = zoek();
+    if (!f) return true;
+    if (!await showConfirm(L3(`${f.wie} is nog niet opgeslagen. Eerst opslaan?`, `${f.wie} isn't saved yet. Save first?`, `${f.wie} aún no está guardado. ¿Guardar primero?`),
+      { tone: "primary", confirmText: L3("Opslaan", "Save", "Guardar"), cancelText: L3("Terug", "Back", "Volver") })) return false;
+    const nu = zoek();
+    return nu ? saveOnce(false, () => saveForm(nu)) : true;
+  };
+  const openStaffEdit = async (m) => {
+    if (!await saveFirst("team")) return;
+    const f = staffFormOf(m);
+    setEditStaffForm(f);
+    setEditStaffBase(f);
+    setEditingStaff(m.id);
+    inBeeld(`[data-staff-row="${m.id}"]`);
+  };
+  // kind: "exception" of "blocked"; editing = de regel die je bewerkt, null = nieuw.
+  // Er staat er altijd maar één open: ze schrijven soms allebei day_overrides.
+  const openPlanForm = async (kind, form, editing = null) => {
+    const vorige = openFormsRef.current.find(x => x.key === "blocked");
+    if (!await saveFirst("planning")) return;
+    // Net een sluiting bewaard die over deze regel heen valt (vakantie verlengd):
+    // die dagen horen nu bij de vakantie. Openen zou er een gat in maken.
+    const bewaard = vorige?.dagen && !openFormsRef.current.some(x => x.key === "blocked");
+    if (bewaard && editing?.source === "json" && editing.keys.some(k => k >= vorige.dagen[0] && k <= vorige.dagen[1])) { inBeeld(vorige.terug); return; }
+    closePlanForms();
+    if (kind === "exception") { setNewException(form); setExceptionBase(form); setEditingException(editing); setShowExceptionForm(true); }
+    else { setNewBlocked(form); setBlockedBase(form); setEditingBlocked(editing); setShowBlockedForm(true); }
+    inBeeld("[data-plan-form]");
+  };
+  const cancelForm = async (key) => {
+    // Loopt het opslaan al, dan is annuleren te laat: afwachten hoe het afloopt.
+    if (savingRef.current) await savingRef.current.klaar;
+    const f = openFormsRef.current.find(x => x.key === key);
+    if (!f) return;
+    // Op deze plek stond vroeger Opslaan ernaast: niet met één tik alles weg.
+    if (f.dirty && !await showConfirm(f.weg, { confirmText: L3("Niet bewaren", "Discard", "Descartar"), cancelText: L3("Terug", "Back", "Volver") })) return;
+    f.close();
+    inBeeld(f.was || f.terug);
+  };
+  // Alles wat nog niet is opgeslagen, met één knop: eerst de formulieren met
+  // wijzigingen, dan de instellingen. Ook "Opslaan" in de vraag bij weggaan. Is er
+  // niets veranderd, dan is de knop voor het formulier dat voor je neus openstaat.
+  // Nog bezig (dubbel tikken, traag internet)? Dan telt die ene keer; anders gaat
+  // een uitnodiging twee keer de deur uit.
+  const saveUnsaved = async () => {
+    if (savingRef.current) { const { klaar, alles } = savingRef.current; return (await klaar) && alles; }
+    return saveOnce(true, async () => {
+      const doen = openForms.filter(f => unsaved ? f.dirty : f.tab === settingsTab);
+      for (const f of doen) if (!await saveForm(f)) return false;
+      setFormSaving(false);
+      if (doen.length && !settingsDirty) return true;
+      return await saveSettings();
     });
   };
   // De grote Opslaan-knop van Instellingen, sinds 06-12-2026 een eigen functie:
@@ -20829,7 +21225,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 ["planning", "planning", lang === "nl" ? "Planning & boekingen" : lang === "es" ? "Horario y reservas" : "Schedule & bookings", lang === "nl" ? "Planning" : lang === "es" ? "Horario" : "Schedule"],
                 ["facturatie", "overig", lang === "nl" ? "Klanten & marketing" : lang === "es" ? "Clientes y marketing" : "Clients & marketing", lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Clients"],
                 ["billing", "creditcard", lang === "nl" ? "Abonnement & account" : lang === "es" ? "Suscripción y cuenta" : "Subscription & account", lang === "nl" ? "Abonnement" : lang === "es" ? "Suscripción" : "Subscription"],
-              ]} active={settingsTab} onTab={setSettingsTab} dirtyTabs={settingsDirtyTabs} />
+              ]} active={settingsTab} onTab={setSettingsTab} dirtyTabs={unsavedTabs} />
               </SettingsPhoneBar>
             </SetProvider>
           )}
@@ -20854,7 +21250,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 ["planning", "planning", lang === "nl" ? "Planning & boekingen" : lang === "es" ? "Horario y reservas" : "Schedule & bookings", lang === "nl" ? "Planning" : lang === "es" ? "Horario" : "Schedule"],
                 ["facturatie", "overig", lang === "nl" ? "Klanten & marketing" : lang === "es" ? "Clientes y marketing" : "Clients & marketing", lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Clients"],
                 ["billing", "creditcard", lang === "nl" ? "Abonnement & account" : lang === "es" ? "Suscripción y cuenta" : "Subscription & account", lang === "nl" ? "Abonnement" : lang === "es" ? "Suscripción" : "Subscription"],
-              ]} active={settingsTab} onTab={setSettingsTab} mainRef={settingsMainRef} dirtyTabs={settingsDirtyTabs} />
+              ]} active={settingsTab} onTab={setSettingsTab} mainRef={settingsMainRef} dirtyTabs={unsavedTabs} />
               )}
               <div ref={settingsMainRef} data-settings-main style={{ minWidth: 0, maxWidth: 820 }}>
               {isMobile && <PTitle sub={t.manageSalon}>{t.settings}</PTitle>}
@@ -24408,35 +24804,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <div style={{ fontSize: 12, color: c.textMuted, padding: `0 ${padX}px 4px` }}>{t.noStaff}</div>
                 )}
                 {(() => {
-                // Uitnodiging per e-mail: create-staff-account maakt een eenmalige
-                // link (7 dagen geldig) en Vellu mailt die; daarmee maakt de
-                // medewerker zelf haar login. Alleen een bekend e-mailadres koppelt
-                // niet meer. Sinds 12-11-2026 Professional, net als "Login
-                // aanmaken" met wachtwoord (eigen login per medewerker = Pro, zoals
-                // de prijzen zeggen). Bestaande logins blijven werken.
-                const mailStaffInvite = async (m, email) => {
-                  setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: true } }));
-                  let code = null;
-                  try {
-                    const { data, error } = await supabase.functions.invoke("create-staff-account", { body: { action: "invite", staff_id: m.id, lang } });
-                    if (error) {
-                      // Een niet-2xx-antwoord komt als FunctionsHttpError; de code zit in de body.
-                      try { code = (await error.context?.json?.())?.error || "failed"; } catch { code = "failed"; }
-                    } else if (!data?.success) code = data?.error || "failed";
-                  } catch { code = "failed"; }
-                  setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: false, ...(code ? {} : { mailed: true }) } }));
-                  if (!code) {
-                    toast.show(lang === "nl" ? `Uitnodiging verstuurd naar ${email}` : lang === "es" ? `Invitación enviada a ${email}` : `Invitation sent to ${email}`);
-                    return;
-                  }
-                  toast.show(code === "rate_limited"
-                    ? (lang === "nl" ? "Te veel pogingen achter elkaar. Probeer het over een minuut opnieuw." : lang === "es" ? "Demasiados intentos seguidos. Inténtalo de nuevo en un minuto." : "Too many attempts in a row. Try again in a minute.")
-                    : code === "plan_required"
-                    ? (lang === "nl" ? "Een eigen login voor je medewerkers zit in Professional." : lang === "es" ? "Un acceso propio para tu equipo está en Professional." : "Your team's own logins are part of Professional.")
-                    : code === "not_invitable"
-                    ? (lang === "nl" ? "Deze medewerker heeft al een login of nog geen e-mailadres." : lang === "es" ? "Este miembro del equipo ya tiene acceso o aún no tiene correo." : "This team member already has a login or no e-mail address yet.")
-                    : (lang === "nl" ? "De uitnodiging kon niet worden verstuurd. Probeer het later opnieuw." : lang === "es" ? "No se pudo enviar la invitación. Inténtalo más tarde." : "The invitation could not be sent. Please try again later."), "error");
-                };
                 const inviteKnop = (m) => {
                   const st = staffInvite[m.id] || {};
                   // Al een geldige uitnodiging onderweg (ook die StaffAdder meteen
@@ -24580,7 +24947,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 // Knoppen in de kijkstand: Bewerk, Activeren (inactief) en het kruisje.
                 const kijkKnoppen = (m) => (
                   <>
-                    <SetButton tone="primary" icon="edit" onClick={() => { setEditingStaff(m.id); setEditStaffForm({ name: m.name, role: m.role || "", email: m.email || "", bio: m.bio || "", working_hours: m.working_hours || {}, service_ids: m.service_ids || [], iban: m.iban || "", iban_holder: m.iban_holder || "", payment_link: m.payment_link || "" }); }}>{lang === "nl" ? "Bewerk" : lang === "es" ? "Editar" : "Edit"}</SetButton>
+                    <SetButton tone="primary" icon="edit" onClick={() => openStaffEdit(m)}>{lang === "nl" ? "Bewerk" : lang === "es" ? "Editar" : "Edit"}</SetButton>
                     {/* De eigen rij van de eigenaar kan niet weg: die is het anker
                         van de salon (agenda-eigendom, badge Eigenaar). Actief
                         teamlid: het kruisje deactiveert (alles blijft bewaard).
@@ -24609,7 +24976,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <div key={m.id} style={{ borderTop: `1px solid ${c.border}`, padding: `${padY}px ${padX}px` }}>
                     {/* Kopregel: foto, naam en knoppen. In de bewerkstand staat het
                         formulier op volle breedte eronder (ook op de telefoon). */}
-                    <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+                    <div data-staff-row={m.id} style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
                       {/* Foto */}
                       <div style={{ flexShrink: 0 }}>
                         {m.avatar_url ? (
@@ -24713,49 +25080,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       {!knoppenOnder && (
                       <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                         {editingStaff === m.id ? (
-                          <>
-                            <button className="btn-primary" style={{ width: "auto", fontSize: 10.5, padding: "8px 14px", borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }} onClick={async () => {
-                              const emailTrim = (editStaffForm.email || "").trim().toLowerCase();
-                              if (emailTrim && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) { toast.show(lang === "nl" ? "Ongeldig e-mailadres" : lang === "es" ? "Dirección de correo no válida" : "Invalid email address", "error"); return; }
-                              // Betaalgegevens: spaties uit de IBAN, lege velden = null (= salonrekening).
-                              const payPatch = { iban: (editStaffForm.iban || "").replace(/\s+/g, "") || null, iban_holder: (editStaffForm.iban_holder || "").trim() || null, payment_link: (editStaffForm.payment_link || "").trim() || null };
-                              if (payPatch.payment_link && !/^https?:\/\//i.test(payPatch.payment_link)) { toast.show(lang === "nl" ? "Betaallink moet met https:// beginnen" : lang === "es" ? "El enlace de pago debe empezar por https://" : "Payment link must start with https://", "error"); return; }
-                              // Werktijden: een sluittijd vóór (of gelijk aan) de begintijd gaf
-                              // stil nul boekbare tijden op die dag (book-appointment vindt dan
-                              // nooit een passend venster).
-                              const DAG = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
-                              const omgekeerd = Object.entries(editStaffForm.working_hours || {}).find(([, wh]) => wh && !wh.closed && wh.open && wh.close && wh.close <= wh.open);
-                              if (omgekeerd) { toast.show(lang === "nl" ? `${DAG[Number(omgekeerd[0])] || ""}: de eindtijd moet na de begintijd liggen` : lang === "es" ? `${DAG[Number(omgekeerd[0])] || ""}: la hora de fin debe ser posterior a la de inicio` : `${DAG[Number(omgekeerd[0])] || ""}: the end time must be after the start time`, "error"); return; }
-                              const { error } = await supabase.from("staff_members").update({ name: editStaffForm.name, role: editStaffForm.role || null, email: emailTrim || null, bio: editStaffForm.bio || null, working_hours: editStaffForm.working_hours, ...payPatch }).eq("id", m.id).eq("owner_id", salonData.owner_id);
-                              if (error) { toast.show(t.somethingWrong, "error"); return; }
-                              update(d => { d.staff = d.staff.map(s => s.id === m.id ? {...s, name: editStaffForm.name, role: editStaffForm.role, email: emailTrim || null, bio: editStaffForm.bio, working_hours: editStaffForm.working_hours, ...payPatch} : s); return d; });
-                              // Diensten: alleen ids die nog bestaan (een verwijderde dienst gaf
-                              // een FK-fout op de hele insert), en eerst toevoegen, dan pas
-                              // weghalen. Vroeger ging alles eerst weg en faalde de insert stil:
-                              // nul rijen = "doet alle diensten".
-                              const bestaand = new Set(salonData.services.map(x => x.id));
-                              const svcIds = [...new Set((editStaffForm.service_ids || []).filter(id => bestaand.has(id)))];
-                              if (svcIds.length > 0) {
-                                const { error: insErr } = await supabase.from("staff_services").upsert(svcIds.map(sid => ({ staff_id: m.id, service_id: sid })), { onConflict: "staff_id,service_id", ignoreDuplicates: true });
-                                if (insErr) { toast.show(t.somethingWrong, "error"); return; }
-                              }
-                              let weg = supabase.from("staff_services").delete().eq("staff_id", m.id);
-                              if (svcIds.length > 0) weg = weg.not("service_id", "in", `(${svcIds.join(",")})`);
-                              const { error: delErr } = await weg;
-                              if (delErr) { toast.show(t.somethingWrong, "error"); return; }
-                              update(d => { d.staff = d.staff.map(s => s.id === m.id ? {...s, service_ids: svcIds} : s); return d; });
-                              setEditingStaff(null);
-                              // Nieuw of gewijzigd e-mailadres zonder login: meteen de
-                              // uitnodiging mailen (best effort, eigen melding). Niet naar
-                              // het eigen adres van de eigenaar (haar eigen teamrij).
-                              if (salonData.account_type === "team" && !isStarter && !m.user_id && m.active !== false && emailTrim
-                                && emailTrim !== String(m.email || "").trim().toLowerCase()
-                                && emailTrim !== String(user?.email || "").trim().toLowerCase()) {
-                                mailStaffInvite(m, emailTrim);
-                              }
-                            }}><NavIcon name="check" size={12} color="currentColor" />{lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save"}</button>
-                            <SetButton icon="xmark" aria-label={T3("Annuleer", "Cancel", "Cancelar")} title={T3("Annuleer", "Cancel", "Cancelar")} style={{ padding: "8px 10px" }} onClick={() => setEditingStaff(null)} />
-                          </>
+                          // Opslaan is de zwevende knop onderaan, met haar naam erbij.
+                          <SetButton icon="xmark" data-staff-cancel onClick={() => cancelForm("staff")}>{T3("Annuleer", "Cancel", "Cancelar")}</SetButton>
                         ) : kijkKnoppen(m)}
                       </div>
                       )}
@@ -25000,6 +25326,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   // daarna het oude (lege) e-mailadres terug en kreeg ze geen
                                   // boekingsmails meer.
                                   setEditStaffForm(f => ({ ...f, email: staffEmail }));
+                                  setEditStaffBase(f => f && { ...f, email: staffEmail });
                                   setStaffInvite(prev => { const next = {...prev}; delete next[m.id]; return next; });
                                   toast.show(t.inviteSent);
                                 }}>{t.inviteStaff}</SetButton>
@@ -25257,10 +25584,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 // Gevulde knop voor het opslaan van een formulier (Toevoegen/Opslaan):
                 // de rand-knop las als uitgeschakeld naast Annuleren.
                 const solidBtn = { background: accent, color: c.btnOnDark, borderColor: accent, boxShadow: selRing(accent, c.bg) };
-                const formActions = isMobile
-                  ? { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8, marginTop: 12 }
-                  : { display: "flex", gap: 8, marginTop: 12, justifyContent: "flex-end", flexWrap: "wrap" };
-                const formBtn = isMobile ? { width: "100%", justifyContent: "center" } : undefined;
+                const formActions = { display: "flex", marginTop: 12, justifyContent: "flex-end" };
                 // Vierkant icoonknopje (bewerken / verwijderen in de lijsten).
                 const iconBtn = (col) => ({ width: 32, height: 32, padding: 0, borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", color: col, borderColor: `${col}33`, flexShrink: 0 });
                 // Velden in de formulieren (uitzonderingsdag, blokkade).
@@ -25937,8 +26261,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const past = all.filter(x => inScope(x) && x.date < todayDs).reverse();
                   const shownUpcoming = exceptionShowAll ? upcoming : upcoming.slice(0, PLANNING_LIST_PREVIEW);
                   if (!all.length) return null;
+                  const isOpen = x => !!editingException && editingException.date === x.date && (editingException.id || null) === (x.id || null);
                   const row = (x, isPast) => (
-                    <div key={x.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 10px 9px 12px", background: `${accent}0a`, border: `1px solid ${accent}26`, borderRadius: 10, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
+                    <div key={x.key} data-plan-row={`exception:${x.date}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 10px 9px 12px", background: `${accent}0a`, border: `1px solid ${accent}26`, borderRadius: 10, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: c.text, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <span>{parseDate(x.date).toLocaleDateString(dateLoc, { weekday: "short", day: "numeric", month: "short" })}</span>
@@ -25956,9 +26281,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <button className="btn-ghost" style={iconBtn(accent)}
                           title={lang === "nl" ? "Bewerken" : lang === "es" ? "Editar" : "Edit"} aria-label={lang === "nl" ? "Bewerken" : lang === "es" ? "Editar" : "Edit"}
                           onClick={() => {
-                            setEditingException({ legacy: x.legacy, id: x.id, date: x.date });
-                            setNewException({ date: x.date, open: x.open || "09:00", close: x.close || "17:30", staff_id: x.staff_id || "" });
-                            setShowExceptionForm(true);
+                            // Staat deze al open, dan alleen het formulier in beeld.
+                            if (isOpen(x)) { inBeeld("[data-plan-form]"); return; }
+                            openPlanForm("exception", { date: x.date, open: x.open || "09:00", close: x.close || "17:30", staff_id: x.staff_id || "" }, { legacy: x.legacy, id: x.id, date: x.date });
                           }}>
                           <NavIcon name="edit" size={13} color="currentColor" />
                         </button>
@@ -25966,6 +26291,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           title={lang === "nl" ? "Verwijderen" : lang === "es" ? "Eliminar" : "Delete"} aria-label={lang === "nl" ? "Verwijderen" : lang === "es" ? "Eliminar" : "Delete"}
                           onClick={async () => {
                             if (!(await showConfirm(lang === "nl" ? "Deze uitzonderingsdag verwijderen?" : lang === "es" ? "¿Eliminar este día excepcional?" : "Delete this exception day?"))) return;
+                            const wasOpen = isOpen(x); // stond hij in het formulier, dan gaat dat dicht
                             if (x.legacy) {
                               // Oude JSON-entry: direct naar de database (anders
                               // stond de dag er na een refresh weer).
@@ -25974,11 +26300,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               const { error } = await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
                               if (error) { toast.show(t.somethingWrong, "error"); return; }
                               update(d => { d.day_overrides = nextOverrides; return d; });
+                              if (wasOpen) closePlanForms();
                               return;
                             }
                             const { error } = await supabase.from("staff_day_overrides").delete().eq("id", x.id).eq("owner_id", salonData.owner_id);
                             if (error) { toast.show(t.somethingWrong, "error"); return; }
                             update(d => { d.staff_exceptions = (d.staff_exceptions || []).filter(r => r.id !== x.id); return d; });
+                            if (wasOpen) closePlanForms();
                           }}>
                           <NavIcon name="xmark" size={13} color="currentColor" />
                         </button>
@@ -26032,14 +26360,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <SetRow first label={t.exceptionDays}
                   hint={T3("Een extra open dag, of andere tijden op één datum.", "An extra open day, or different hours on one date.", "Un día extra abierto, u otro horario en una fecha.")}
                   control={!showExceptionForm && (
-                    <SetButton icon="plus" onClick={() => { setEditingException(null); setNewException({ date: "", open: "09:00", close: "17:30", staff_id: (salonData.staff || []).some(m => m.id === exceptionScope) ? exceptionScope : "" }); setShowExceptionForm(true); }}>
+                    <SetButton icon="plus" onClick={() => openPlanForm("exception", { ...EMPTY_EXCEPTION, staff_id: (salonData.staff || []).some(m => m.id === exceptionScope) ? exceptionScope : "" })}>
                       {T3("Toevoegen", "Add", "Añadir")}
                     </SetButton>
                   )}>
                 {excList || showExceptionForm ? <>
                 {excList}
                 {showExceptionForm ? (
-                  <div style={formBox}>
+                  <div data-plan-form="exception" style={formBox}>
                     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
                       <SetField label={T3("Datum", "Date", "Fecha")} style={isMobile ? { gridColumn: "1 / -1" } : undefined}>
                         <input type="date" className="input-field" value={newException.date} onChange={e => setNewException(f => ({...f, date: e.target.value}))} style={fieldCss} />
@@ -26073,76 +26401,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       </SetField>
                     )}
                     <div style={formActions}>
-                      <SetButton style={formBtn} onClick={() => { setNewException({ date: "", open: "09:00", close: "17:30", staff_id: "" }); setShowExceptionForm(false); setEditingException(null); }}>
-                        {T3("Annuleren", "Cancel", "Cancelar")}
-                      </SetButton>
-                      <SetButton tone="primary" style={{ ...solidBtn, ...formBtn }}
-                        onClick={async () => {
-                          if (!newException.date) return;
-                          if (newException.close <= newException.open) { toast.show(lang === "nl" ? "Sluittijd moet na openingstijd liggen" : lang === "es" ? "La hora de cierre debe ser posterior a la de apertura" : "Close time must be after open time", "error"); return; }
-                          const reason = (salonData.staff || []).find(sm => sm.id === newException.staff_id)?.name || null;
-                          if (editingException) {
-                            if (editingException.legacy) {
-                              // Oude JSON-uitzondering bij de eerste bewerking naar
-                              // het rij-model: rij invoegen en de JSON-sleutel
-                              // weghalen (direct opgeslagen, geen Opslaan nodig).
-                              const { data: row, error } = await supabase.from("staff_day_overrides").insert({
-                                owner_id: salonData.owner_id, staff_id: newException.staff_id || null,
-                                date: newException.date, kind: "exception",
-                                block_time_start: newException.open, block_time_end: newException.close, reason,
-                              }).select("*").single();
-                              if (error || !row) { toast.show(t.somethingWrong, "error"); return; }
-                              const nextOverrides = { ...(salonData.day_overrides || {}) };
-                              delete nextOverrides[editingException.date];
-                              // Opslaan stuurt day_overrides niet meer mee (02-12-2026),
-                              // dus deze schrijfactie moet zelf lukken. Mislukt hij,
-                              // dan de rij laten staan en de oude sleutel lokaal
-                              // houden, zodat het scherm gelijk blijft aan de database.
-                              const { error: ovErr } = await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
-                              if (ovErr) {
-                                update(d => { d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
-                                // Nogmaals Opslaan werkt dan de nieuwe rij bij.
-                                setEditingException({ legacy: false, id: row.id, date: row.date });
-                                toast.show(t.somethingWrong, "error");
-                                return;
-                              }
-                              update(d => { d.day_overrides = nextOverrides; d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
-                            } else {
-                              // .select: is de rij intussen weg (bv. op een ander
-                              // apparaat verwijderd), dan werkt de update 0 rijen bij
-                              // zonder fout. Dan zeggen dat hij weg is.
-                              const { data: saved, error } = await supabase.from("staff_day_overrides").update({
-                                staff_id: newException.staff_id || null, date: newException.date,
-                                block_time_start: newException.open, block_time_end: newException.close, reason,
-                              }).eq("id", editingException.id).eq("owner_id", salonData.owner_id).select("id");
-                              if (error) { toast.show(t.somethingWrong, "error"); return; }
-                              if (!saved || saved.length === 0) {
-                                update(d => { d.staff_exceptions = (d.staff_exceptions || []).filter(r => r.id !== editingException.id); return d; });
-                                setNewException({ date: "", open: "09:00", close: "17:30", staff_id: "" }); setEditingException(null); setShowExceptionForm(false);
-                                toast.show(lang === "nl" ? "Deze uitzonderingsdag bestaat niet meer. Voeg hem opnieuw toe als je hem nodig hebt." : lang === "es" ? "Este día de excepción ya no existe. Añádelo de nuevo si lo necesitas." : "This exception day no longer exists. Add it again if you need it.", "error");
-                                return;
-                              }
-                              update(d => { d.staff_exceptions = (d.staff_exceptions || []).map(r => r.id === editingException.id ? { ...r, staff_id: newException.staff_id || null, date: newException.date, block_time_start: newException.open, block_time_end: newException.close, reason } : r); return d; });
-                            }
-                            toast.show(lang === "nl" ? "Uitzonderingsdag bijgewerkt" : lang === "es" ? "Día de excepción actualizado" : "Exception day updated");
-                          } else {
-                            // Eén rij per uitzondering in staff_day_overrides (direct
-                            // opgeslagen). Meer per datum mag: elk teamlid haar eigen.
-                            const { data: row, error } = await supabase.from("staff_day_overrides").insert({
-                              owner_id: salonData.owner_id, staff_id: newException.staff_id || null,
-                              date: newException.date, kind: "exception",
-                              block_time_start: newException.open, block_time_end: newException.close, reason,
-                            }).select("*").single();
-                            if (error || !row) { toast.show(t.somethingWrong, "error"); return; }
-                            update(d => { d.staff_exceptions = [...(d.staff_exceptions || []), row]; return d; });
-                            toast.show(lang === "nl" ? "Uitzonderingsdag toegevoegd" : lang === "es" ? "Día de excepción añadido" : "Exception day added");
-                          }
-                          // Valt de opgeslagen dag buiten het teamlid-filter, dan weer alles tonen.
-                          if (exceptionScope && newException.staff_id && newException.staff_id !== exceptionScope) setExceptionScope("");
-                          setNewException({ date: "", open: "09:00", close: "17:30", staff_id: "" });
-                          setShowExceptionForm(false);
-                          setEditingException(null);
-                        }}>{editingException ? T3("Opslaan", "Save", "Guardar") : T3("Toevoegen", "Add", "Añadir")}</SetButton>
+                      {/* Opslaan is de zwevende knop onderaan, met de naam erbij. */}
+                      <SetButton icon="xmark" data-plan-cancel onClick={() => cancelForm("exception")}>{T3("Annuleer", "Cancel", "Cancelar")}</SetButton>
                     </div>
                   </div>
                 ) : null}
@@ -26221,8 +26481,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const v = g.v;
                   const date = g.dates[0];
                   const last = g.dates[g.dates.length - 1];
+                  const deze = { source: g.source, keys: g.source === "json" ? g.dates : [], ids: g.ids };
+                  const isOpen = !!editingBlocked && settingsJson(editingBlocked) === settingsJson(deze);
                   return (
-                  <div key={g.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 10px 9px 12px", background: `${c.danger}0d`, border: `1px solid ${c.danger}26`, borderRadius: 10, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
+                  <div key={g.key} data-plan-row={`blocked:${date}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 10px 9px 12px", background: `${c.danger}0d`, border: `1px solid ${c.danger}26`, borderRadius: 10, marginBottom: 6, opacity: isPast ? 0.6 : 1 }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 600, color: c.text, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <span>{dayLbl(date)}{last !== date ? ` – ${dayLbl(last)}` : ""}</span>
@@ -26249,8 +26511,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           const isTime = !!v.block_time_start;
                           // Precies de dagen/rijen van deze regel; bij opslaan
                           // gaan die weg en komt de nieuwe versie ervoor in de plaats.
-                          setEditingBlocked({ source: g.source, keys: g.source === "json" ? g.dates : [], ids: g.ids });
-                          setNewBlocked({
+                          if (isOpen) { inBeeld("[data-plan-form]"); return; }
+                          openPlanForm("blocked", {
                             from: date,
                             to: !isTime && last !== date ? last : "",
                             reason: v.reason || "",
@@ -26258,8 +26520,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             time_start: v.block_time_start || "09:00",
                             time_end: v.block_time_end || "17:30",
                             staff_id: v.staff_id || "",
-                          });
-                          setShowBlockedForm(true);
+                          }, deze);
                         }}>
                         <NavIcon name="edit" size={13} color="currentColor" />
                       </button>
@@ -26282,6 +26543,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             if (error) { toast.show(t.somethingWrong, "error"); return; }
                             update(d => { d.staff_blocks = (d.staff_blocks || []).filter(r => !g.ids.includes(r.id)); return d; });
                           }
+                          if (isOpen) closePlanForms();
                           toast.show(lang === "nl" ? "Blokkade verwijderd" : lang === "es" ? "Bloqueo eliminado" : "Block deleted");
                         }}>
                         <NavIcon name="xmark" size={13} color="currentColor" />
@@ -26337,7 +26599,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   hint={fmtTimesIn(T3("Dicht voor een hele dag (vakantie) of een tijdvak (bv. 15:00–16:00).", "Closed for a whole day (holiday) or a time slot (e.g. 15:00–16:00).", "Cerrado un día entero (vacaciones) o una franja (p. ej. 15:00–16:00)."))}
                   control={!showBlockedForm && (
                     <SetButton icon="plus"
-                      onClick={() => { setEditingBlocked(null); setNewBlocked({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: (salonData.staff || []).some(m => m.id === blockedScope) ? blockedScope : "" }); setShowBlockedForm(true); }}>
+                      onClick={() => openPlanForm("blocked", { ...EMPTY_BLOCK, staff_id: (salonData.staff || []).some(m => m.id === blockedScope) ? blockedScope : "" })}>
                       {T3("Blokkeren", "Block", "Bloquear")}
                     </SetButton>
                   )}>
@@ -26345,7 +26607,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 {blockList || showBlockedForm ? <div style={{ marginTop: 12 }}>
                 {blockList}
                 {showBlockedForm ? (
-                  <div style={formBox}>
+                  <div data-plan-form="blocked" style={formBox}>
                     {/* Hele dag of tijdvak */}
                     <SetChips size="sm" ariaLabel={T3("Soort blokkade", "Block type", "Tipo de bloqueo")}
                       value={newBlocked.mode || "day"}
@@ -26403,110 +26665,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       </SetField>
                     )}
                     <div style={formActions}>
-                      <SetButton style={formBtn} onClick={() => { setNewBlocked({ from: "", to: "", reason: "", mode: "day", time_start: "09:00", time_end: "17:30", staff_id: "" }); setShowBlockedForm(false); setEditingBlocked(null); }}>
-                        {T3("Annuleren", "Cancel", "Cancelar")}
-                      </SetButton>
-                      <SetButton tone="primary" style={{ ...solidBtn, ...formBtn, opacity: blockSaving ? 0.6 : 1 }}
-                        disabled={blockSaving}
-                        onClick={async () => {
-                          if (blockSaving || !newBlocked.from) return;
-                          const isTime = newBlocked.mode === "time";
-                          const timeStart = newBlocked.time_start || "09:00";
-                          const timeEnd = newBlocked.time_end || "17:30";
-                          if (isTime && timeEnd <= timeStart) { toast.show(lang === "nl" ? "Eindtijd moet na starttijd liggen" : lang === "es" ? "La hora de fin debe ser posterior a la hora de inicio" : "End time must be after start time", "error"); return; }
-                          const endDate = isTime ? newBlocked.from : (newBlocked.to || newBlocked.from);
-                          // 'Tot' vóór 'Van' blokkeerde niets maar meldde wel
-                          // "toegevoegd". Nu weigeren vóórdat er iets verandert.
-                          if (endDate < newBlocked.from) { toast.show(lang === "nl" ? "De einddatum ligt vóór de begindatum" : lang === "es" ? "La fecha final es anterior a la fecha de inicio" : "The end date is before the start date", "error"); return; }
-                          // parseDate: lokale middernacht (zie de uitleg bij parseDate).
-                          const dates = [];
-                          for (let cur = parseDate(newBlocked.from), end = parseDate(endDate); cur <= end && dates.length <= 366; cur.setDate(cur.getDate() + 1)) dates.push(fmt(cur));
-                          if (dates.length === 0) return;
-                          if (dates.length > 366) { toast.show(lang === "nl" ? "Kies een periode van hooguit een jaar" : lang === "es" ? "Elige un periodo de un año como máximo" : "Choose a period of one year at most", "error"); return; }
-                          const scopeStaff = (salonData.staff || []).find(sm => sm.id === newBlocked.staff_id);
-                          const reasonTxt = newBlocked.reason || t.blocked;
-                          // Eén medewerker of een tijdvak: rijen in
-                          // staff_day_overrides (kind 'block'), zoals de agenda ze
-                          // ook maakt. Alleen hele dagen voor de hele salon blijven
-                          // in profiles.day_overrides (één entry per datum).
-                          const toRows = isTime || !!scopeStaff;
-                          const origKeys = editingBlocked?.source === "json" ? (editingBlocked.keys || []) : [];
-                          const origIds = editingBlocked?.source === "rows" ? (editingBlocked.ids || []) : [];
-                          const rows = toRows ? dates.map(ds => ({
-                            owner_id: salonData.owner_id, staff_id: scopeStaff?.id || null, date: ds, kind: "block",
-                            block_time_start: isTime ? timeStart : null, block_time_end: isTime ? timeEnd : null, reason: reasonTxt,
-                          })) : [];
-                          let nextOverrides = null;
-                          if (!toRows || origKeys.length) {
-                            const o = { ...(salonData.day_overrides || {}) };
-                            for (const k of origKeys) delete o[k];
-                            if (!toRows) {
-                              // Nooit stilletjes een andere entry op die datum
-                              // overschrijven. Een uitzonderingsdag weigeren we; een
-                              // oude blokkade voor één medewerker of een oud tijdvak
-                              // verhuist eerst naar een rij.
-                              const exceptionDates = dates.filter(ds => o[ds]?.type === "exception");
-                              if (exceptionDates.length) {
-                                const lijst = exceptionDates.slice(0, 3).join(", ") + (exceptionDates.length > 3 ? "…" : "");
-                                toast.show(lang === "nl" ? `Op ${lijst} staat een uitzonderingsdag; haal die eerst weg bij ${t.exceptionDays}` : lang === "es" ? `El ${lijst} tiene un día de excepción; elimínalo primero en ${t.exceptionDays}` : `${lijst} has an exception day; remove it under ${t.exceptionDays} first`, "error");
-                                return;
-                              }
-                              for (const ds of dates) {
-                                const ov = o[ds];
-                                // Medewerker inmiddels weg: niets te bewaren (en de
-                                // rij zou op de foreign key stuklopen).
-                                const staffBestaat = !ov?.staff_id || (salonData.staff || []).some(sm => sm.id === ov.staff_id);
-                                if (ov && ov.type === "blocked" && (ov.staff_id || ov.block_time_start) && staffBestaat) {
-                                  rows.push({ owner_id: salonData.owner_id, staff_id: ov.staff_id || null, date: ds, kind: "block", block_time_start: ov.block_time_start || null, block_time_end: ov.block_time_start ? (ov.block_time_end || null) : null, reason: ov.reason || reasonTxt });
-                                }
-                                o[ds] = { type: "blocked", reason: reasonTxt, from: newBlocked.from, to: endDate };
-                              }
-                            }
-                            nextOverrides = o;
-                          }
-                          const failed = () => toast.show(lang === "nl" ? "Opslaan mislukt" : lang === "es" ? "Error al guardar" : "Save failed", "error");
-                          setBlockSaving(true);
-                          try {
-                            // Volgorde: eerst het nieuwe wegschrijven, dan het oude
-                            // weghalen. Mislukt er onderweg iets, dan is hooguit de
-                            // oude blokkade er nog, nooit allebei kwijt.
-                            let inserted = [];
-                            if (rows.length) {
-                              const { data, error } = await supabase.from("staff_day_overrides").insert(rows).select("*");
-                              if (error) { failed(); return; }
-                              inserted = data || [];
-                            }
-                            if (nextOverrides) {
-                              const { error } = await supabase.from("profiles").update({ day_overrides: nextOverrides }).eq("id", salonData.owner_id);
-                              if (error) {
-                                if (inserted.length) await supabase.from("staff_day_overrides").delete().in("id", inserted.map(r => r.id)).eq("owner_id", salonData.owner_id);
-                                failed(); return;
-                              }
-                            }
-                            let removedIds = [];
-                            let oldLeft = false;
-                            if (origIds.length) {
-                              const { error } = await supabase.from("staff_day_overrides").delete().in("id", origIds).eq("owner_id", salonData.owner_id);
-                              if (error) oldLeft = true; else removedIds = origIds;
-                            }
-                            update(d => {
-                              if (nextOverrides) d.day_overrides = nextOverrides;
-                              if (inserted.length || removedIds.length) d.staff_blocks = [...(d.staff_blocks || []).filter(r => !removedIds.includes(r.id)), ...inserted];
-                              return d;
-                            });
-                            // De oude versie bleef staan (beide staan nu in de lijst).
-                            if (oldLeft) toast.show(lang === "nl" ? "Opgeslagen, maar de oude versie kon niet weg. Verwijder die zelf in de lijst." : lang === "es" ? "Guardado, pero no se pudo quitar la versión anterior. Elimínala tú en la lista." : "Saved, but the old version could not be removed. Delete it from the list yourself.", "error");
-                            else toast.show(editingBlocked ? (lang === "nl" ? "Blokkade bijgewerkt" : lang === "es" ? "Bloqueo actualizado" : "Block updated") : (lang === "nl" ? "Blokkade toegevoegd" : lang === "es" ? "Bloqueo añadido" : "Block added"));
-                            // Valt de opgeslagen blokkade buiten het teamlid-filter, dan
-                            // weer alles tonen; anders lijkt hij niet opgeslagen.
-                            if (blockedScope && newBlocked.staff_id && newBlocked.staff_id !== blockedScope) setBlockedScope("");
-                            setNewBlocked({ from: "", to: "", reason: "", mode: newBlocked.mode || "day", time_start: "09:00", time_end: "17:30", staff_id: "" });
-                            setShowBlockedForm(false);
-                            setEditingBlocked(null);
-                          } finally {
-                            setBlockSaving(false);
-                          }
-                        }}>{blockSaving ? "…" : editingBlocked ? T3("Opslaan", "Save", "Guardar") : T3("Toevoegen", "Add", "Añadir")}</SetButton>
+                      <SetButton icon="xmark" data-plan-cancel onClick={() => cancelForm("blocked")}>{T3("Annuleer", "Cancel", "Cancelar")}</SetButton>
                     </div>
                   </div>
                 ) : null}
@@ -28583,14 +28742,37 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             meldde wél "Instellingen opgeslagen" — invoer kwijt, vals vertrouwen.
             Ook niet op de billing-tab: die heeft geen opslaanbare velden (plan
             wisselen loopt via eigen edge-function-knoppen). */}
-        {view === "instellingen" && settingsTab !== "diensten" && settingsTab !== "billing" && (
+        {view === "instellingen" && settingsTab !== "diensten" && settingsTab !== "billing" && (settingsTab !== "team" || unsaved || editStaffRow) && (() => {
+          // Staat er een formulier open (teamlid, blokkade, uitzonderingsdag), dan
+          // is dit dáár de Opslaan-knop van, met de naam ervoor. Op het Team-tabblad
+          // slaat verder alles direct op; daar is de knop er dus alleen als er echt
+          // iets op te slaan valt (29-12-2026).
+          const vuil = openForms.filter(f => f.dirty);
+          const bij = settingsDirty || vuil.length > 1 ? null : vuil[0] || openForms.find(f => f.tab === settingsTab) || null;
+          const open = unsaved || !!bij;
+          return (
           /* Concept 11-12-2026: de knop blijft altijd in de salonkleur, met een
              lijntje eromheen (outline met wat ruimte). Iets gewijzigd = balk met
              "Niet opgeslagen" ernaast. De knop zelf (data-settings-save) doet
              hetzelfde als altijd. */
-          <div style={{ position: "fixed", bottom: isMobile ? "calc(80px + env(safe-area-inset-bottom, 0px))" : 24, left: isMobile ? 12 : 260, right: isMobile ? (settingsDirty ? 76 : 12) : 0, display: "flex", justifyContent: isMobile && settingsDirty ? "stretch" : "center", zIndex: 99, pointerEvents: "none" }}>
-            <div data-settings-savebar={settingsDirty ? "dirty" : "clean"} style={{ pointerEvents: "auto", display: "flex", alignItems: "center", gap: 12, background: settingsDirty ? c.bg : "transparent", border: settingsDirty ? `1px solid ${accent}66` : "1px solid transparent", borderRadius: 12, padding: settingsDirty ? (isMobile ? "8px 8px 8px 14px" : "8px 8px 8px 18px") : 4, boxShadow: settingsDirty ? "0 10px 30px rgba(0,0,0,0.16), 0 2px 6px rgba(0,0,0,0.08)" : "none", width: isMobile && settingsDirty ? "100%" : "auto", maxWidth: 560, transition: "padding .2s, border-color .2s" }}>
-              {settingsDirty && !saved && (
+          <div style={{ position: "fixed", bottom: isMobile ? "calc(80px + env(safe-area-inset-bottom, 0px))" : 24, left: isMobile ? 12 : 260, right: isMobile ? (open ? 84 : 12) : 0, display: "flex", justifyContent: isMobile && open ? "stretch" : "center", zIndex: 99, pointerEvents: "none" }}>
+            <div data-settings-savebar={unsaved ? "dirty" : "clean"} style={{ pointerEvents: "auto", display: "flex", alignItems: "center", gap: 12, background: open ? c.bg : "transparent", border: open ? `1px solid ${accent}66` : "1px solid transparent", borderRadius: 12, padding: open ? (isMobile ? "8px 8px 8px 14px" : "8px 8px 8px 18px") : 4, boxShadow: open ? "0 10px 30px rgba(0,0,0,0.16), 0 2px 6px rgba(0,0,0,0.08)" : "none", width: isMobile && open ? "100%" : "auto", maxWidth: 560, transition: "padding .2s, border-color .2s" }}>
+              {bij && (
+                <span data-savebar-form={bij.key} style={{ flex: isMobile ? 1 : "0 1 auto", minWidth: 0, display: "flex", alignItems: "center", gap: isMobile ? 8 : 10, marginRight: isMobile ? 0 : 14 }}>
+                  {bij.foto
+                    ? <img src={bij.foto} alt="" style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
+                    : bij.icon && isMobile ? null // anders past "Uitzonderingsdag" niet op een telefoon
+                    : <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: bij.icon ? 8 : "50%", background: `${accent}18`, color: accent, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{bij.icon ? <NavIcon name={bij.icon} size={15} color="currentColor" /> : (bij.naam?.[0] || "?")}</span>}
+                  <span style={{ minWidth: 0, lineHeight: 1.3 }}>
+                    <span data-savebar-name style={{ display: "block", fontSize: 13, fontWeight: 600, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: isMobile ? undefined : 260 }}>{bij.naam}</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: bij.dirty ? c.text : c.textMuted, whiteSpace: "nowrap" }}>
+                      {bij.dirty && <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "50%", background: accent, flexShrink: 0 }} />}
+                      {bij.dirty ? L3("Niet opgeslagen", "Unsaved", "Sin guardar") : bij.nieuw ? L3("Nieuw", "New", "Nuevo") : L3("Bewerken", "Editing", "Editando")}
+                    </span>
+                  </span>
+                </span>
+              )}
+              {!bij && unsaved && !saved && (
                 <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: c.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: accent, flexShrink: 0 }} />
                   {/* Op de telefoon kort: rechts staat de chatknop. */}
@@ -28599,10 +28781,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     : (lang === "nl" ? "Niet opgeslagen wijzigingen" : lang === "es" ? "Cambios sin guardar" : "Unsaved changes")}
                 </span>
               )}
-              <button type="button" style={{ background: accent, color: c.btnOnDark, border: "none", boxShadow: `0 0 0 3px ${c.bg}, 0 0 0 4.5px ${accent}${settingsDirty ? "" : ", 0 10px 24px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.10)"}`, borderRadius: 8, padding: isMobile ? "11px 24px" : "11px 30px", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", flexShrink: 0 }} data-settings-save data-settings-dirty={settingsDirty ? "1" : "0"} onClick={() => { saveSettings(); }}>{saved ? t.saved : t.save}</button>
+              <button type="button" style={{ background: accent, color: c.btnOnDark, border: "none", boxShadow: `0 0 0 3px ${c.bg}, 0 0 0 4.5px ${accent}${open ? "" : ", 0 10px 24px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.10)"}`, borderRadius: 8, padding: isMobile ? "11px 24px" : "11px 30px", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", flexShrink: 0 }} data-settings-save data-settings-dirty={unsaved ? "1" : "0"} onClick={() => { saveUnsaved(); }}>{formSaving ? L3("Bezig…", "Saving…", "Guardando…") : saved && !bij ? t.saved : t.save}</button>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Saloncomputer: de pincode-vraag (ontgrendelen of een pincode kiezen). */}
         {pcDialog && (
@@ -28620,8 +28803,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             niet opslaan (terug naar hoe het was) of verder aanpassen. De
             tabbladnamen springen naar de plek van de wijziging. */}
         {leaveAsk && (() => {
-          const tabName = (k) => k === "salon" ? (lang === "nl" ? "Salon" : lang === "es" ? "Salón" : "Salon") : k === "planning" ? (lang === "nl" ? "Planning & boekingen" : lang === "es" ? "Horario y reservas" : "Schedule & bookings") : (lang === "nl" ? "Klanten & marketing" : lang === "es" ? "Clientes y marketing" : "Clients & marketing");
-          const tabs = settingsDirtyTabs.filter(k => k !== "other");
+          const tabName = (k) => k === "team" ? `${lang === "es" ? "Equipo" : "Team"}: ${editStaffRow?.name || ""}` : k === "salon" ? (lang === "nl" ? "Salon" : lang === "es" ? "Salón" : "Salon") : k === "planning" ? (lang === "nl" ? "Planning & boekingen" : lang === "es" ? "Horario y reservas" : "Schedule & bookings") : (lang === "nl" ? "Klanten & marketing" : lang === "es" ? "Clientes y marketing" : "Clients & marketing");
+          const tabs = unsavedTabs.filter(k => k !== "other");
           const target = leaveAsk.target;
           return (
             <div role="dialog" aria-modal="true" aria-labelledby="unsaved-settings-title" data-unsaved-settings
@@ -28653,7 +28836,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <button type="button" className="btn-primary" data-unsaved-save autoFocus disabled={leaveSaving}
                     onClick={async () => {
                       setLeaveSaving(true);
-                      const ok = await saveSettings();
+                      const ok = await saveUnsaved();
                       setLeaveSaving(false);
                       // Mislukt (bijv. geen salonnaam): blijven, de melding zegt wat er mis is.
                       if (ok) finishLeave(target); else setLeaveAsk(null);

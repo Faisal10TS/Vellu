@@ -1,5 +1,5 @@
 // Alle tests:            node tests/run.mjs
-// Eén onderwerp:         node tests/run.mjs tellen
+// Eén onderwerp:         node tests/run.mjs tellen          (meer: tellen,scanner)
 // Welke zijn er:         node tests/run.mjs --lijst
 // Zelf rondkijken:       node tests/run.mjs --openhouden   (zie proefje() in lib.mjs)
 // Slagen ze allemaal, dan mag precies deze versie live (zie slot.mjs).
@@ -14,7 +14,7 @@ import { HIER, PROJECT, cameraHtml, chromePad, hoofdmap, laadPuppeteer, puppetee
 import { bewijsPad, vanMap } from "./kenmerk.mjs";
 
 const delen = {};
-for (const f of ["reken", "schermen", "boeken", "scanner", "tellen", "melding"]) Object.assign(delen, (await import(`./${f}.mjs`)).delen);
+for (const f of ["reken", "schermen", "boeken", "scanner", "tellen", "melding", "team", "planning"]) Object.assign(delen, (await import(`./${f}.mjs`)).delen);
 const arg = process.argv.slice(2);
 
 // ── Eén onderdeel, in een eigen proces met een eigen Chrome ───────────
@@ -36,7 +36,7 @@ if (arg[0] === "--deel") {
 if (arg[0] === "--lijst") { console.log(Object.keys(delen).join("\n")); process.exit(0); }
 
 // ── Alles klaarzetten ─────────────────────────────────────────────────
-const openhouden = arg[0] === "--openhouden", zoek = openhouden ? "" : arg.join(" ").toLowerCase(), namen = Object.keys(delen).filter((n) => n.toLowerCase().includes(zoek)), alles = !zoek;
+const openhouden = arg[0] === "--openhouden", zoek = openhouden ? "" : arg.join(" ").toLowerCase(), namen = Object.keys(delen).filter((n) => zoek.split(",").some((z) => n.toLowerCase().includes(z.trim()))), alles = !zoek;
 if (!namen.length) { console.error(`Geen test met "${zoek}" in de naam. Zie: node tests/run.mjs --lijst`); process.exit(2); }
 if (!puppeteerPad()) { console.error(`Nog niet geïnstalleerd. Eén keer doen:\n  npm ci --prefix "${join(existsSync(join(hoofdmap(), "tests/package.json")) ? hoofdmap() : PROJECT, "tests")}"`); process.exit(2); }
 if (!chromePad()) { console.error("Chrome niet gevonden. Zet het pad in de omgevingsvariabele CHROME."); process.exit(2); }

@@ -90,7 +90,19 @@ function antwoord(S, q, u) {
     return [200, tabel === "my_referral_count" ? 0 : tabel === "is_admin" ? false : null];
   }
   if (u.pathname === "/functions/v1/book-appointment") { S.boeking = JSON.parse(q.postData()); return [200, { success: true, appointment_id: "a9", emails_sent: true }]; }
+  if (u.pathname === "/functions/v1/create-staff-account") { (S.uitnodigingen ||= []).push(JSON.parse(q.postData())); return [200, { success: true }]; }
   if (!u.pathname.startsWith("/rest/v1/")) return [200, {}];
+  // Alles wat de app wegschrijft, om na te kijken wat er echt is opgeslagen.
+  if (q.method() !== "GET" && q.method() !== "HEAD") {
+    (S.geschreven ||= []).push({ tabel, hoe: q.method(), wie: u.searchParams.get("id")?.slice(3), wat: q.postData() ? JSON.parse(q.postData()) : null });
+    if (S.weiger === tabel) return [500, { message: "met opzet mislukt" }];
+    if (S.rijen?.[tabel]) { // tabel die de test zelf vulde: wegschrijven werkt dan echt
+      const T = S.rijen[tabel], wat = q.postData() ? JSON.parse(q.postData()) : null, f = u.searchParams.get("id") || "", past = (r) => (f.startsWith("in.") ? f.slice(4, -1).split(",").includes(r.id) : f === "eq." + r.id);
+      if (q.method() === "POST") { const erbij = [].concat(wat).map((r) => ({ id: "n" + (S.teller = (S.teller || 0) + 1), created_at: new Date().toISOString(), ...r })); T.push(...erbij); return [201, een ? erbij[0] : erbij]; }
+      const geraakt = T.filter(past); if (q.method() === "PATCH") for (const r of geraakt) Object.assign(r, wat); else S.rijen[tabel] = T.filter((r) => !past(r)); return [200, geraakt];
+    }
+    if (q.method() === "PATCH" && tabel === "profiles") { Object.assign(profiel, JSON.parse(q.postData())); return [200, een ? profiel : [profiel]]; }
+  }
   if (q.method() === "PATCH" && tabel === "products") { Object.assign(P.find((r) => r.id === u.searchParams.get("id")?.slice(3)), JSON.parse(q.postData())); return [200, []]; }
   if (q.method() === "DELETE" && tabel === "appointments") { S.afspraken = S.afspraken?.filter((r) => "eq." + r.id !== u.searchParams.get("id")); return [200, []]; }
   if (q.method() !== "GET" && q.method() !== "HEAD") return [201, []];
@@ -105,6 +117,7 @@ function antwoord(S, q, u) {
     rijen = q.headers().authorization?.includes(S.sleutel) ? (S.afspraken ||= [afspraak()]).filter(past) : [];
   }
   if (tabel === "staff_members") rijen = S.team || [];
+  if (S.rijen?.[tabel]) rijen = S.rijen[tabel];
   if (tabel === "products") {
     const id = u.searchParams.get("id"), sinds = u.searchParams.get("stock_counted_at");
     rijen = id ? P.filter((r) => "eq." + r.id === id) : sinds ? P.filter((r) => r.stock_counted_at > sinds.slice(3)) : P;
@@ -178,6 +191,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*" };
     if (q.method() === "OPTIONS") return q.respond({ status: 204, headers: cors });
     const a = antwoord(S, q, u);
+    if (S.traag && q.method() !== "GET") return wacht(S.traag).then(() => q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) })).catch(() => {}); // traag internet
     return a ? q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) }) : q.abort();
   });
 

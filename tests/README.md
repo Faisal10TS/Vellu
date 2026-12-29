@@ -17,6 +17,8 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `boeken.mjs` | een klant boekt een afspraak; de website en losse pagina's |
 | `scanner.mjs` | barcodescanner en camera, op alle plekken en in alle bekende standen |
 | `tellen.mjs` | voorraad tellen |
+| `team.mjs` | medewerker bewerken: één Opslaan-knop, en niets gaat stil verloren |
+| `planning.mjs` | hetzelfde voor blokkades en uitzonderingsdagen |
 | `melding.mjs` | tik op een melding op de telefoon opent die afspraak in de agenda |
 | `reken.mjs` | barcodes vergelijken, belasting per land, automatisch betalen |
 | `lib.mjs` | de verzonnen salon en de hulpjes om erdoorheen te klikken |

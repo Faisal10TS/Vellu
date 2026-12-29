@@ -14,6 +14,24 @@
 
 export const RELEASES = [
   {
+    // 29-12-2026: eigenaren drukten bij een teamlid op de zwevende Opslaan, die
+    // haar niet bewaarde. Nu is dat de enige knop, ook voor een blokkade en een
+    // uitzonderingsdag; zie openForms en saveUnsaved in OwnerApp.
+    id: "2026-12-29b",
+    date: "2026-12-29",
+    title: { nl: "Eén Opslaan-knop", en: "One Save button", es: "Un solo botón Guardar" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Bewerk je in Instellingen een teamlid, een blokkade of een uitzonderingsdag, dan is er nog maar één Opslaan-knop: onderaan, met de naam erbij. Ga je weg zonder op te slaan, dan vraagt Vellu het eerst.",
+          en: "When you edit a team member, a block or an exception day in Settings, there is now just one Save button: at the bottom, with the name next to it. If you leave without saving, Vellu asks first.",
+          es: "Al editar en Ajustes a un miembro del equipo, un bloqueo o un día de excepción, ahora hay un solo botón Guardar: abajo, con el nombre al lado. Si sales sin guardar, Vellu te pregunta antes.",
+        },
+      },
+    ],
+  },
+  {
     // 29-12-2026: idee van een salon. Alleen meldingen vanaf vandaag dragen de
     // link mee (book-appointment, cancel-appointment, prepay-watch); zie pushLink.js.
     id: "2026-12-29",
