@@ -1,5 +1,5 @@
 // Barcodescanner: vaste scanner (die typt als een toetsenbord) en camera.
-import { open, altScan, azertyScan, azertyTyp, totdat, wacht, OLIE, ZEEP, SERUM, MONDWATER, KORT, GEDEELD, VREEMD, VREEMD2 } from "./lib.mjs";
+import { open, alsScanner, altScan, azertyScan, azertyTyp, enter, tik, totdat, typ, wacht, OLIE, ZEEP, SERUM, MONDWATER, KORT, GEDEELD, VREEMD, VREEMD2 } from "./lib.mjs";
 
 const veldBarcode = (p) => p.evaluate(() => [...document.querySelectorAll("input[placeholder='typ de code']")].filter((x) => x.offsetParent).map((x) => x.value)[0]);
 const lijst = (p) => p.$eval("[data-products-list]", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
@@ -52,7 +52,6 @@ const telefoon = (apparaat) => async (t) => {
   }
 };
 
-const typ = (p, s, tempo = 9) => p.keyboard.type(s, { delay: tempo }), enter = (p) => p.keyboard.press("Enter");
 const ctrl = async (p, k) => { await p.keyboard.down("Control"); await p.keyboard.press(k); await p.keyboard.up("Control"); };
 // Op AZERTY geeft de toets van de M een komma; ook met Ctrl erbij.
 const ctrlAzerty = async (p, k) => { const c = await p.createCDPSession(), o = { key: k === "m" ? "," : k, code: "Key" + k.toUpperCase(), modifiers: 2 }; await c.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...o }); await c.send("Input.dispatchKeyEvent", { type: "keyUp", ...o }); await c.detach(); };
@@ -78,7 +77,7 @@ const MANIER = {
   "nul ervoor": async (p, { typ }) => { await typ(p, "0" + ZEEP); await enter(p); },
   "laatste cijfer weggelaten": async (p, { typ }) => { await typ(p, ZEEP.slice(0, -1)); await enter(p); },
   "traag": async (p, { typ }) => { await typ(p, ZEEP, 70); await enter(p); },
-  "haperend": async (p, { typ }) => { await typ(p, ZEEP.slice(0, 5)); await wacht(110); await typ(p, ZEEP.slice(5)); await enter(p); },
+  "haperend": async (p, { typ }) => { await typ(p, ZEEP.slice(0, 5)); await tik(110); await typ(p, ZEEP.slice(5)); await enter(p); },
   "Alt-stand": (p) => altScan(p, ZEEP),
 };
 // Eén keer openen en na elke manier de bon weer leegmaken kan niet zonder extra
@@ -88,7 +87,7 @@ const manieren = (waar, toetsenbord) => async (t) => {
   let was = 0;
   for (const [naam, doe] of Object.entries(MANIER)) {
     if (waar === "venster") await cursorWeg(h.p); else await h.p.focus("[data-kassa-search]");
-    await doe(h.p, TOETSENBORD[toetsenbord]); await totdat(async () => (await h.inBon("Handzeep")) > was, 4000); await wacht(700); // en kijken of er niet nog een bij komt
+    await alsScanner(() => doe(h.p, TOETSENBORD[toetsenbord])); await totdat(async () => (await h.inBon("Handzeep")) > was, 4000); await wacht(700); // en kijken of er niet nog een bij komt
     const nu = await h.inBon("Handzeep"); t.goed(`${naam}: precies één erbij`, nu === was + 1, `${was} -> ${nu} ${await h.melding()}`); was = nu;
     if (waar === "zoekveld") { const over = await h.p.$eval("[data-kassa-search]", (e) => e.value); t.goed(`${naam}: zoekveld weer leeg`, over === "", over); }
     await wacht(500); // los van de volgende scan
@@ -121,7 +120,7 @@ export const delen = {
     await PLEK.nieuw.vooraf(h); await wacht(600); await h.scan(ZEEP); t.goed("Nieuw product openen en meteen scannen", (await veldBarcode(p)) === ZEEP, await veldBarcode(p)); await h.los(); await azertyScan(p, OLIE); t.goed("nog een keer, Belgisch", (await veldBarcode(p)) === OLIE, await veldBarcode(p));
     await veld(); await h.scan(ZEEP); t.goed("nieuw product: scan in het veld", (await veldBarcode(p)) === ZEEP, await veldBarcode(p)); await veld(); await azertyScan(p, SERUM); t.goed("nieuw product: Belgische scan vervangt", (await veldBarcode(p)) === SERUM, await veldBarcode(p));
     await veld(); await p.evaluate(() => document.activeElement.select()); await p.keyboard.type("RX" + ZEEP, { delay: 100 }); await wacht(600); t.goed("met de hand RX + code: RX blijft staan", (await veldBarcode(p)) === "RX" + ZEEP, await veldBarcode(p)); t.goed("Tab gaat gewoon naar het volgende veld", (await actief()) === "new"); await p.keyboard.type("5", { delay: 100 }); await p.keyboard.press("Tab"); await wacht(150); t.goed("Tab werkt", (await actief()) === "");
-    for (const [een, twee] of [["V", "B-7310"], ["VB", "-7310"], ["RX8748", "18012315"], ["F", ZEEP]]) { await veld(); await p.evaluate(() => document.activeElement.select()); await typ(p, een); await wacht(80); await typ(p, twee); await enter(p); await wacht(500); t.goed(`scan hapert na ${een}: niets kwijt`, (await veldBarcode(p)) === een + twee, await veldBarcode(p)); }
+    for (const [een, twee] of [["V", "B-7310"], ["VB", "-7310"], ["RX8748", "18012315"], ["F", ZEEP]]) { await veld(); await p.evaluate(() => document.activeElement.select()); await alsScanner(async () => { await typ(p, een); await tik(80); await typ(p, twee); await enter(p); }); await wacht(500); t.goed(`scan hapert na ${een}: niets kwijt`, (await veldBarcode(p)) === een + twee, await veldBarcode(p)); }
     for (const [naam, scan] of [["gewoon", (c) => h.scan(c)], ["Belgisch", (c) => azertyScan(p, c)]]) { await p.click("[data-products-search]", { clickCount: 3 }); await scan(ZEEP); t.goed(`zoeken met het formulier open, ${naam}`, /Handzeep/.test(await lijst(p)) && !/Vitamine B/.test(await lijst(p)), (await lijst(p)).slice(0, 200)); await p.click("[data-products-clear]"); await wacht(200); }
     await h.los(); await h.scan(ZEEP); t.goed("cursor nergens: naar het nieuwe product, de lijst blijft staan", (await veldBarcode(p)) === ZEEP && /Vitamine B/.test(await lijst(p)));
     // Bij een bestaand product niet: een losse scan mag die barcode niet ongemerkt veranderen.
@@ -193,7 +192,7 @@ export const delen = {
   } },
 
   "trage en haperende scanner": { doe: async (t) => {
-    const hapert = async (h, na, pauze) => { await typ(h.p, ZEEP.slice(0, na)); await wacht(pauze); await typ(h.p, ZEEP.slice(na)); await enter(h.p); await wacht(600); };
+    const hapert = async (h, na, pauze) => { await alsScanner(async () => { await typ(h.p, ZEEP.slice(0, na)); await tik(pauze); await typ(h.p, ZEEP.slice(na)); await enter(h.p); }); await wacht(600); };
     const h = await open(t, { scherm: "kassa" }), p = h.p, n = () => h.inBon("Handzeep");
     await h.los(); await h.scan(ZEEP, { tempo: 80, na: 600 }); t.goed("traag, cursor nergens", (await n()) === 1); await hapert(h, 7, 140); t.goed("hapering, cursor nergens", (await n()) === 2);
     await p.click("[data-kassa-search]"); await hapert(h, 5, 120); t.goed("hapering in het zoekveld", (await n()) === 3 && (await p.$eval("[data-kassa-search]", (e) => e.value)) === ""); await h.scan(ZEEP, { tempo: 60, na: 600 }); t.goed("traag in het zoekveld: één erbij", (await n()) === 4);

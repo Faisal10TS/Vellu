@@ -16,4 +16,14 @@ const rondje = (apparaat, taal, donker) => async (t) => {
 export const delen = {
   "alle schermen op de laptop": { doe: rondje("laptop", "nl", false) },
   "alle schermen op de telefoon": { doe: rondje("iphone", "en", true) },
+  // Wie de voorbeeldpagina bekijkt, houdt vellu.cc open: elke link ernaartoe is een nieuw tabblad.
+  // We vangen de klik op het laatst op, anders laadt dat tabblad de echte gegevens.
+  "homepage: voorbeeldpagina in een nieuw tabblad": { doe: async (t) => {
+    await Promise.all(["laptop", "iphone"].map(async (apparaat) => {
+      const h = await open(t, { scherm: "pagina", apparaat, adres: "/", ingelogd: false }), p = h.p; await p.waitForSelector("[data-finale-example]", { timeout: 20000 });
+      const links = await p.evaluate(() => [...document.querySelectorAll("a[href='/bloomstudio']")].map((a) => { let zelf; addEventListener("click", (e) => { zelf = !e.defaultPrevented; e.preventDefault(); }, { once: true }); a.click(); return [a.target, zelf]; }));
+      t.goed(apparaat + ": drie links (telefoon bovenaan, onderaan, voettekst)", links.length === 3, links.length); t.goed(apparaat + ": elk in een nieuw tabblad", links.every(([doel, zelf]) => doel === "_blank" && zelf), JSON.stringify(links));
+      t.goed(apparaat + ": geen knop meer die vellu.cc verlaat", new URL(p.url()).pathname === "/"); await h.dicht();
+    }));
+  } },
 };

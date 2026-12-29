@@ -531,7 +531,7 @@ function AtFooter({ lang, maxW, pad, onScrollTo, onFinder, onFinderPrefetch, onN
   const clicks = {
     pricing: { onClick: go(() => onScrollTo("pricing")) },
     howItWorks: { onClick: go(() => onScrollTo("how-it-works")) },
-    example: { onClick: go(() => onNavigate("/bloomstudio")) },
+    example: { target: "_blank", rel: "noopener" }, // voorbeeldpagina: nieuw tabblad (29-12)
     switching: { onClick: go(onOpenFaq) },
     signIn: { onClick: go(() => onNavigate("/owner")) },
     finder: { onClick: go(onFinder), onPointerEnter: onFinderPrefetch, onFocus: onFinderPrefetch },
@@ -1601,10 +1601,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                     11-11-2026 met de boekingspagina erin i.p.v. het dashboard. */}
                 <AtHeroPhone lang={lang} ready={heroReady} />
                 <div style={{ textAlign: "center", marginTop: 2 }}>
-                  <button onClick={() => navigate("/bloomstudio")}
-                    style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, padding: "6px 2px" }}>
+                  <a href="/bloomstudio" target="_blank" rel="noopener" data-hero-example
+                    style={{ display: "inline-block", textDecoration: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: INK, borderBottom: `1px solid ${EARTH}`, padding: "6px 2px" }}>
                     {hero.exampleLink} <ArrowIcon size={11} />
-                  </button>
+                  </a>
                 </div>
               </ParallaxLayer>
             </HeroEnter>
@@ -1908,10 +1908,10 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                   style={{ padding: "18px 46px", borderRadius: R, border: "none", background: BONE, color: INK, fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", cursor: "pointer", boxShadow: `${selRing(BONE, INK, false)}, 0 18px 44px -18px rgba(0,0,0,0.55)` }}>
                   {nums(startLabel)}
                 </button>
-                <button onClick={() => navigate("/bloomstudio")} data-finale-example
-                  style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
+                <a href="/bloomstudio" target="_blank" rel="noopener" data-finale-example
+                  style={{ display: "inline-block", textDecoration: "none", cursor: "pointer", fontFamily: "var(--body-font, 'Jost', sans-serif)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: PUTTY, borderBottom: `1px solid ${MUSHROOM}88`, padding: "6px 2px" }}>
                   {hero.exampleLink} <ArrowIcon size={11} />
-                </button>
+                </a>
               </div>
             </Reveal>
             <Reveal delay={280}>

@@ -160,8 +160,25 @@ const streepjes = (ean) => {
 export const cameraHtml = () => `<body style="margin:0;background:#cfc7bb"><div style="margin:130px 90px;background:#fff;padding:30px 40px;display:flex;height:160px">${[...streepjes(OLIE)].map((x) => `<i style="width:4px;height:160px;background:${x === "1" ? "#000" : "#fff"}"></i>`).join("")}</div>`;
 
 export async function startChrome(puppeteer, camera) {
-  return puppeteer.launch({ executablePath: chromePad(), headless: true, args: camera ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${camera}`] : [] });
+  const b = await puppeteer.launch({ executablePath: chromePad(), headless: true, args: camera ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${camera}`] : [] });
+  // Elke toets binnen alsScanner() krijgt de tijd van de scannerklok mee.
+  const c = await b.target().createCDPSession(), soort = Object.getPrototypeOf(c), stuur = soort.send; await c.detach();
+  soort.send = function (wat, o, ...rest) { return stuur.call(this, wat, klok && wat === "Input.dispatchKeyEvent" ? { ...o, timestamp: klok / 1000 } : o, ...rest); };
+  return b;
 }
+
+// ── Scannerklok ───────────────────────────────────────────────────────
+// Een echte scanner houdt zijn tempo, hoe druk de computer ook is. Hier wacht
+// elke toets op Chrome: op een volle computer werd 10 ms er 60, en dan zag de app
+// terecht iemand die typt (29-12-2026: elke ronde zakten er andere scannertests).
+// Daarom krijgt elke toets de tijd mee waarop de scanner hem indrukt; daar kijkt
+// de app naar (e.timeStamp). Met de hand typen blijft in gewone tijd.
+let klok = 0;
+export const alsScanner = async (doe) => { if (klok) return doe(); klok = Date.now(); try { return await doe(); } finally { klok = 0; } };
+// Binnen alsScanner: de klok precies zoveel verder. Daarbuiten: gewoon wachten.
+export const tik = async (ms) => { if (klok) { klok += ms; ms = klok - Date.now(); } if (ms > 0) await wacht(ms); };
+export const typ = (p, tekst, tempo = 9) => alsScanner(async () => { for (const teken of tekst) { await p.keyboard.type(teken); await tik(tempo); } });
+export const enter = (p) => p.keyboard.press("Enter");
 
 // ── De app openen ─────────────────────────────────────────────────────
 // t = { goed(naam, ok, uitleg), platen, basis, chrome }
@@ -218,7 +235,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     nav: async (naam) => { if (!(await p.$(`[data-tour=nav-${naam}]`))) { await klik("[data-tour=nav-more]"); await wacht(400); } await klik(`[data-tour=nav-${naam}]`); await wacht(600); },
     los: () => p.evaluate(() => document.activeElement?.blur()), // cursor nergens
     // Een scanner: tekens vlak na elkaar, en meestal een Enter.
-    scan: async (code, { tempo = 10, enter = true, na = 450 } = {}) => { await p.keyboard.type(code, { delay: tempo }); if (enter) { if (tempo > 40) await wacht(tempo); await p.keyboard.press("Enter"); } await wacht(na); },
+    scan: async (code, { tempo = 10, enter = true, na = 450 } = {}) => { await alsScanner(async () => { await typ(p, code, tempo); if (enter) await p.keyboard.press("Enter"); }); await wacht(na); },
     bon: () => p.$eval("[data-kassa-cart]", (e) => e.innerText.replace(/\s+/g, " ")),
     inBon: async (naam) => +(new RegExp(naam + "\\s*[−-]\\s*(\\d+)").exec(await h.bon())?.[1] || 0),
     melding: () => p.evaluate(() => [...document.querySelectorAll("[role=status]")].map((e) => e.innerText).join(" | ")),
@@ -253,15 +270,15 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
 }
 
 // Alt-stand: de scanner typt elk teken als Alt + een getal op het numerieke blok.
-export async function altScan(p, code) {
+export const altScan = (p, code) => alsScanner(async () => {
   const c = await p.createCDPSession(), stuur = (o) => c.send("Input.dispatchKeyEvent", o), alt = { key: "Alt", code: "AltLeft", windowsVirtualKeyCode: 18 };
   for (const teken of code) {
     await stuur({ type: "rawKeyDown", ...alt, modifiers: 1 });
     for (const n of ("00" + teken.charCodeAt(0)).slice(-4)) for (const type of ["rawKeyDown", "keyUp"]) await stuur({ type, key: n, code: "Numpad" + n, windowsVirtualKeyCode: 96 + +n, modifiers: 1 });
-    await stuur({ type: "keyUp", ...alt }); await c.send("Input.insertText", { text: teken });
+    await stuur({ type: "keyUp", ...alt }); await c.send("Input.insertText", { text: teken }); await tik(10);
   }
-  await p.keyboard.press("Enter"); await wacht(700);
-}
+  await p.keyboard.press("Enter");
+}).then(() => wacht(700));
 
 // ── Belgisch of Frans toetsenbord (AZERTY) ────────────────────────────
 // Echte toetsaanslagen met de plek van de toets erbij, zoals Windows ze geeft.
@@ -294,11 +311,11 @@ export async function azertyTyp(p, tekst, { land = "be", scanner = "us", tempo =
     if (shift) await stuur({ type: "rawKeyDown", ...SHIFT, modifiers: 8 });
     await stuur({ type: "keyDown", ...k, text: key, unmodifiedText: key }); await stuur({ type: "keyUp", ...k });
     if (shift) await stuur({ type: "keyUp", ...SHIFT });
-    if (tempo > 20) await wacht(tempo);
+    if (tempo > 20 || klok) await tik(tempo);
   }
   await Promise.all(rij); await c.detach();
 }
-export const azertyScan = async (p, code, o = {}) => { await azertyTyp(p, code, o); if (o.enter !== false) await p.keyboard.press("Enter"); await wacht(o.na ?? 700); };
+export const azertyScan = async (p, code, o = {}) => { await alsScanner(async () => { await azertyTyp(p, code, o); if (o.enter !== false) await p.keyboard.press("Enter"); }); await wacht(o.na ?? 700); };
 
 // Los proefje, naast de vaste tests. Eerst in een ander venster:
 // node tests/run.mjs --openhouden, en dan met het adres dat die geeft:
