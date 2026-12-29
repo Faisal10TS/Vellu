@@ -27,6 +27,7 @@ const salon = (apparaat, taal, kop) => async (t) => {
   t.goed("daarna allemaal", (await h.p.$$("[data-newsletter-undelivered-row]")).length === 12);
   const wa = await h.p.$$eval("[data-newsletter-undelivered-row]", (r) => r.map((x) => decodeURIComponent(x.querySelector("[data-newsletter-undelivered-wa]")?.href || "")));
   t.goed("WhatsApp met naam en adres", /wa\.me\/5997000010\?/.test(wa[0]) && /Anna!/.test(wa[0]) && wa[0].includes("anna@example.test") && wa[0].includes("Voorbeeldsalon"), wa[0]);
+  t.goed("WhatsApp is groen met het icoon", await h.p.$eval("[data-newsletter-undelivered-wa]", (e) => getComputedStyle(e).color === "rgb(37, 211, 102)" && !!e.querySelector("svg")));
   t.goed("bedrijf: de contactpersoon in de aanhef", /Rosa!/.test(wa[1]), wa[1]); t.goed("geen nummer, geen WhatsApp-knop", wa[2] === "");
   const past = await h.p.$eval("[data-newsletter-undelivered]", (e) => e.scrollWidth <= e.clientWidth + 1); t.goed("past op het scherm", past);
   await h.p.$$eval("[data-newsletter-undelivered-card]", (b) => b[3].click());
@@ -50,12 +51,13 @@ export const delen = {
   } },
   "nieuwsbrief: terug van de klantkaart, telefoon": { doe: async (t) => {
     const veel = Array.from({ length: 90 }, (_, i) => ({ email: "k" + i + "@example.test", name: "Klant " + String(i).padStart(3, "0"), greet: "Klant", phone: "" }));
-    const h = await open(t, { scherm: "dashboard", apparaat: "iphone", vooraf: (S) => { S.nietGekregen = veel; S.klanten = klanten; } }), p = h.p, rijen = () => p.$$("[data-newsletter-undelivered-row]");
+    const h = await open(t, { scherm: "dashboard", apparaat: "iphone", vooraf: (S) => { S.nietGekregen = veel; S.klanten = [{ ...klanten[0], name: "Klant 042", email: "k42@example.test" }]; S.nieuwsbrief = loopt; } }), p = h.p, rijen = () => p.$$("[data-newsletter-undelivered-row]");
     await naarNieuwsbrief(h); await p.waitForSelector("[data-newsletter-undelivered-toggle]", { timeout: 8000 }); await h.klik("[data-newsletter-undelivered-toggle]"); await wacht(200); await h.klik("[data-newsletter-undelivered-more]"); await wacht(200);
-    await p.$$eval("[data-newsletter-undelivered-card]", (b) => b[42].click()); await wacht(800); await h.nav("instellingen");
+    await p.$$eval("[data-newsletter-undelivered-card]", (b) => b[42].click());
+    t.goed("knop terug op de klantkaart", await totdat(() => p.evaluate(() => !!document.querySelector("[data-client-profile]") && /Terug naar de nieuwsbrieflijst/.test(document.querySelector("[data-back-to-newsletter]")?.textContent || "")))); await h.klik("[data-back-to-newsletter]");
     t.goed("de lijst staat weer open", await totdat(async () => (await rijen()).length === 60), (await rijen()).length); await wacht(500);
     const plek = await p.evaluate(() => { const r = document.querySelectorAll("[data-newsletter-undelivered-row]")[42].getBoundingClientRect(); return [Math.round(r.top), innerHeight]; }); t.goed("op dezelfde klant", plek[0] > 0 && plek[0] < plek[1], plek);
-    await h.nav("agenda"); await h.nav("instellingen"); await wacht(800); t.goed("daarna gewoon weer dicht", (await rijen()).length === 0); await h.dicht();
+    await h.nav("agenda"); await h.nav("instellingen"); await wacht(800); t.goed("daarna gewoon weer dicht", (await rijen()).length === 0); await h.nav("klanten"); await wacht(500); t.goed("gewoon Klanten openen: geen terugknop", !(await p.$("[data-back-to-newsletter]"))); await h.dicht();
   } },
   "nieuwsbrief: weg tijdens het versturen": { doe: async (t) => {
     const h = await open(t, { scherm: "dashboard", vooraf: (S) => { S.klanten = klanten; } }), p = h.p; await naarNieuwsbrief(h);

@@ -7,12 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase.js";
 import { dateLocale, getWhatsAppUrl } from "./shared.jsx";
 import { SetButton, useSetUI } from "./settingsUI.jsx";
+import { newsletterBack as back, NEWSLETTER_BACK_MS } from "./newsletterBack.js";
+import WaIcon from "./WaIcon.jsx";
 
 const STEP = 10, MORE = 50;
-// Terug van een klantkaart: de lijst staat weer open op dezelfde plek, zodat de
-// salon ze een voor een kan afwerken. Eén keer, en alleen kort na het weggaan.
-const back = { at: 0, index: 0, shown: STEP };
-const BACK_MS = 10 * 60e3;
 const WA_TEXT = {
   nl: (hi, mail, salon) => `Hoi${hi}! Onze nieuwsbrief kwam niet aan op ${mail}. Heb je een ander e-mailadres voor ons? Groetjes, ${salon}`,
   en: (hi, mail, salon) => `Hi${hi}! Our newsletter didn't reach you at ${mail}. Do you have another email address for us? Kind regards, ${salon}`,
@@ -24,6 +22,7 @@ const WA_TEXT = {
 export default function NewsletterUndelivered({ salonName, countryCode, msgLang, stamp, onOpenClient }) {
   const { c, lang } = useSetUI();
   const [rows, setRows] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(STEP);
   const boxRef = useRef(null);
@@ -34,7 +33,8 @@ export default function NewsletterUndelivered({ salonName, countryCode, msgLang,
     let off = false;
     const load = async () => {
       const { data, error } = await supabase.rpc("newsletter_undelivered");
-      if (!off && !error && Array.isArray(data)) setRows(data);
+      if (off || error || !Array.isArray(data)) return;
+      setRows(data); setLoaded(true);
     };
     load();
     const again = () => { if (document.visibilityState === "visible") load(); };
@@ -42,17 +42,19 @@ export default function NewsletterUndelivered({ salonName, countryCode, msgLang,
     return () => { off = true; document.removeEventListener("visibilitychange", again); };
   }, [stamp]);
 
-  const has = rows.length > 0;
+  // Terug van een klantkaart: de lijst staat weer open op dezelfde plek, zodat de
+  // salon ze een voor een kan afwerken. Eén keer, en alleen kort na het weggaan.
   useEffect(() => {
-    if (!has || !back.at) return;
-    const fresh = Date.now() - back.at < BACK_MS, { index } = back;
+    if (!loaded || !back.at) return;
+    const fresh = Date.now() - back.at < NEWSLETTER_BACK_MS, { index } = back;
     back.at = 0;
     if (!fresh) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOpen(true); setShown(back.shown);
+    setOpen(true); setShown(Math.max(STEP, back.shown));
     const t = setTimeout(() => {
       const list = boxRef.current?.querySelectorAll("[data-newsletter-undelivered-row]") || [];
-      const el = list[Math.min(index, list.length - 1)];
+      // Was dit de laatste, dan is de lijst weg: naar het blok zelf.
+      const el = list[Math.min(index, list.length - 1)] || document.getElementById("set-nieuwsbrief");
       if (!el) return;
       // Telefoon: alleen het scrollgebied schuiven, niet de pagina eromheen.
       const sc = el.closest(".vl-app-scroll");
@@ -61,9 +63,9 @@ export default function NewsletterUndelivered({ salonName, countryCode, msgLang,
       sc.scrollTo(0, sc.scrollTop + a.top - b.top - (b.height - a.height) / 2);
     }, 80);
     return () => clearTimeout(t);
-  }, [has]);
+  }, [loaded]);
 
-  if (!has) return null;
+  if (!rows.length) return null;
   const n = rows.length;
   return (
     <div ref={boxRef} data-newsletter-undelivered style={{ border: `1px solid ${c.border}`, borderRadius: 12, padding: 14, marginBottom: 16 }}>
@@ -96,7 +98,7 @@ export default function NewsletterUndelivered({ salonName, countryCode, msgLang,
                 <div style={{ display: "flex", gap: 8 }}>
                   {r.phone && (
                     <a className="btn-ghost" data-newsletter-undelivered-wa href={getWhatsAppUrl(r.phone, text, countryCode)} target="_blank" rel="noopener noreferrer"
-                      style={{ width: "auto", fontSize: 10.5, padding: "8px 13px", borderRadius: 8, display: "inline-flex", alignItems: "center", whiteSpace: "nowrap", textDecoration: "none", color: c.text }}>WhatsApp</a>
+                      style={{ width: "auto", fontSize: 10.5, padding: "8px 13px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", textDecoration: "none", color: "#25D366", borderColor: "#25D36655" }}><WaIcon size={13} />WhatsApp</a>
                   )}
                   <SetButton data-newsletter-undelivered-card onClick={() => { Object.assign(back, { at: Date.now(), index, shown }); onOpenClient(r.email); }}>{L("Klantkaart", "Client card", "Ficha")}</SetButton>
                 </div>
