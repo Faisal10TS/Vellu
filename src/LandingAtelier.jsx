@@ -199,11 +199,11 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           {slots.map((s) => {
             const on = s === "10:00", off = taken.has(s);
             return (
-              <div key={s} style={{ textAlign: "center", fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 17.5, padding: "8px 0", borderRadius: 8, fontWeight: on ? 500 : 400, background: on ? INK : off ? "transparent" : BONE, color: on ? BONE : off ? "#BFB29E" : INK, border: `1px ${off ? "dashed" : "solid"} ${on ? INK : PUTTY}`, boxShadow: on ? ringOn(INK) : "none" }}>{s}</div>
+              <div key={s} style={{ textAlign: "center", fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 19, lineHeight: "26px", letterSpacing: "0.03em", padding: "8px 0", borderRadius: 8, fontWeight: 400, background: on ? INK : off ? "transparent" : BONE, color: on ? BONE : off ? "#BFB29E" : INK, border: `1px ${off ? "dashed" : "solid"} ${on ? INK : PUTTY}`, boxShadow: on ? ringOn(INK) : "none" }}>{s}</div>
             );
           })}
         </div>
-        <div style={{ position: "absolute", left: 22, right: 22, bottom: 20, height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>
+        <div style={{ position: "absolute", left: 22, right: 22, bottom: 20, height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600, letterSpacing: "0.1em", textTransform: "uppercase" }}>
           {nums(L("Boek di 17 nov · 10:00", "Book Tue 17 Nov · 10:00", "Reservar mar 17 nov · 10:00"))}
         </div>
       </div>
@@ -244,7 +244,7 @@ const AtThemeVisual = memo(function AtThemeVisual({ id, lang }) {
           ))}
         </div>
         <div style={{ position: "absolute", left: 24, right: 24, bottom: 20 }}>
-          <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}>{nums(L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00"))}</div>
+          <div style={{ height: 46, borderRadius: 8, background: EARTH, color: BONE, boxShadow: ringOn(EARTH, false), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600, letterSpacing: "0.1em", textTransform: "uppercase" }}>{nums(L("Afrekenen · €70,00", "Check out · €70,00", "Cobrar · €70,00"))}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 11, color: sub, marginTop: 9 }}><NavIcon name="mail" size={12} color={sub} />{L("Factuur klaar om naar Naomi te mailen", "Invoice ready to email to Naomi", "Factura lista para enviar a Naomi")}</div>
         </div>
       </div>

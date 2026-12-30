@@ -16,6 +16,16 @@ const rondje = (apparaat, taal, donker) => async (t) => {
 export const delen = {
   "alle schermen op de laptop": { doe: rondje("laptop", "nl", false) },
   "alle schermen op de telefoon": { doe: rondje("iphone", "en", true) },
+  // De cijferletter gaat tot 500. Maakt de browser zelf vet (600, 700), dan lopen kleine cijfers dicht.
+  "homepage: cijfers nooit nepvet": { doe: async (t) => {
+    const h = await open(t, { scherm: "pagina", adres: "/", ingelogd: false }), p = h.p; await p.waitForSelector("[id^=at-th-tab-]", { timeout: 20000 });
+    for (const tab of ["book", "paid", "keep", "run"]) {
+      await p.$eval("#at-th-tab-" + tab, (e) => e.click()); await wacht(900);
+      const u = await p.evaluate(() => { const el = [...document.querySelectorAll("body *")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && /\d/.test(n.data))).map((e) => [e.textContent, getComputedStyle(e)]).filter(([, s]) => /^["']?Vellu Display/.test(s.fontFamily)); return { n: el.length, fout: el.filter(([, s]) => +s.fontWeight > 500 && /weight/.test(s.fontSynthesis)).map(([x]) => x) }; });
+      t.goed(tab + ": cijfers gevonden", u.n > 10, u.n); t.goed(tab + ": geen nepvet", !u.fout.length, u.fout.join(" | "));
+    }
+    await h.dicht();
+  } },
   // Wie de voorbeeldpagina bekijkt, houdt vellu.cc open: elke link ernaartoe is een nieuw tabblad.
   // We vangen de klik op het laatst op, anders laadt dat tabblad de echte gegevens.
   "homepage: voorbeeldpagina in een nieuw tabblad": { doe: async (t) => {
