@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useSEO, T, Layout, NavIcon, LangToggle, AT, AT_COLORS, AtelierSkin } from "./shared.jsx";
 import { useSiteFonts } from "./appFonts.js";
+import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
 
 // Pijltje als inline SVG (currentColor): letterlijke pijlen in de tekst
 // breken de huisregel "geen glyphs in de site".
@@ -39,10 +40,11 @@ function LegalShell({ lang, setLang, maxWidth = 600, children }) {
   return (
     <Layout accent={AT.EARTH}>
       <AtelierSkin />
+      <style>{SITE_ZOOM_CSS}</style>
       <div className="atelier" data-legal-shell style={{ background: AT_COLORS.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: AT_COLORS.text, padding: "0 24px 64px" }}>
         {/* break-word: een URL of lang woord (googleapis.com/..., autoriteit-
             persoonsgegevens.nl) breekt af in plaats van buiten beeld te lopen. */}
-        <div style={{ maxWidth, margin: "0 auto", overflowWrap: "break-word" }}>
+        <div className={SITE_ZOOM_90_CLASS} style={{ maxWidth, margin: "0 auto", overflowWrap: "break-word" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "22px 0 36px", flexWrap: "wrap" }}>
             <a href="/" aria-label="vellu" style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: AT.ESPRESSO, textDecoration: "none" }}>vellu</a>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>

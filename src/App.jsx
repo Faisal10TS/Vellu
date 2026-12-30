@@ -10,6 +10,7 @@ import { planIsActive } from "./autopay.js";
 import { clearApptLink, startApptLinks } from "./pushLink.js";
 import { countPageVisit } from "./pageVisit.js";
 import { useSiteFonts } from "./appFonts.js";
+import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
 import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
 // ─── LAZY ROUTE CHUNKS ────────────────────────────────────────
@@ -85,8 +86,9 @@ function AccountDeactivated({ lang, onLogout }) {
   return (
     <Layout accent={AT.EARTH}>
       <AtelierSkin />
+      <style>{SITE_ZOOM_CSS}</style>
       <div className="atelier" style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <div style={{ width: "100%", maxWidth: 400 }} className="fade-up">
+        <div style={{ width: "100%", maxWidth: 400 }} className={`fade-up ${SITE_ZOOM_90_CLASS}`}>
           <div style={{ textAlign: "center", marginBottom: 28 }}>
             <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 30, fontWeight: 300 }}>
               {T3("Je account is gedeactiveerd", "Tu cuenta ha sido desactivada", "Your account has been deactivated")}
@@ -570,10 +572,12 @@ function SetPasswordScreen({ lang, c, expired, email, onDone }) {
   return (
     <Layout accent={AT.EARTH}>
       <AtelierSkin />
+      <style>{SITE_ZOOM_CSS}</style>
       <div className="atelier" style={{ minHeight: "100dvh", background: c.bg, color: c.text, fontFamily: "var(--body-font, 'Jost', sans-serif)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <div style={{ width: "100%", maxWidth: 400 }} className="fade-up">
+        <div style={{ width: "100%", maxWidth: 400 }} className={`fade-up ${SITE_ZOOM_90_CLASS}`}>
           <div style={{ textAlign: "center", marginBottom: 28 }}>
-            <div style={{ marginBottom: 12 }}><NavIcon name="crown" size={36} color={AT.EARTH} /></div>
+            {/* -8: de lege rand boven in het icoon telt niet mee voor het midden. */}
+            <div style={{ margin: "-8px 0 12px" }}><NavIcon name="crown" size={36} color={AT.EARTH} /></div>
             <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 30, fontWeight: 300 }}>
               {toonExpired
                 ? T3("Link verlopen", "Enlace caducado", "Link expired")

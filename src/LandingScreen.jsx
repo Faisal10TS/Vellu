@@ -11,6 +11,7 @@ import {
 } from "./shared.jsx";
 import { nums } from "./siteNums.jsx";
 import { loadFinderSalons, cachedFinderSalons } from "./salonFinderData.js";
+import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
   setFormatRegion(null); // VS fase 2: geen salon, dus de gewone Vellu-schrijfwijze
@@ -1872,12 +1873,18 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
   return (
     <Layout>
       <AtelierSkin />
-      <div className="atelier" style={{
+      {/* Precies in het midden: boven en onder evenveel ruimte. Op een telefoon
+          houdt de bovenkant minstens 80px vrij (40 + de 40 van de pagina), anders
+          schuift de kroon op korte schermen onder Terug en de taalkeuze. Meer niet:
+          een iPhone in Safari toont maar 664px. Op een laptop staan ze ernaast. */}
+      <style>{`
+        .at-auth { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; grid-template-rows: minmax(calc(40px + env(safe-area-inset-top, 0px)), 1fr) auto 1fr; }
+        @media (min-width: 760px) { .at-auth { grid-template-rows: 1fr auto 1fr; } }
+        ${SITE_ZOOM_CSS}
+      `}</style>
+      <div className="atelier at-auth" style={{
         background: c.bg,
         minHeight: "100dvh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
         padding: "40px 24px",
         fontFamily: "var(--body-font, 'Jost', sans-serif)",
         color: c.text,
@@ -1897,13 +1904,13 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
         }} />
 
         {/* Back button — top offset accounts for iOS Dynamic Island / notch. */}
-        <div style={{ position: "absolute", top: "calc(32px + env(safe-area-inset-top, 0px))", left: 32 }}>
+        <div className={SITE_ZOOM_90_CLASS} style={{ position: "absolute", top: "calc(32px + env(safe-area-inset-top, 0px))", left: 32 }}>
           <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6 }} onClick={onBack}><ArrowIcon dir="left" size={12} /> {t.back}</button>
         </div>
 
         {/* Taalkeuze — same safe-area offset. Geen thema-toggle: deze pagina
             draagt de vaste Atelier-huid. */}
-        <div style={{ position: "absolute", top: "calc(32px + env(safe-area-inset-top, 0px))", right: 32, display: "flex", gap: 2, border: `1px solid ${AT.PUTTY}`, borderRadius: AT_RADIUS, padding: 3, background: c.bgCard }}>
+        <div className={SITE_ZOOM_90_CLASS} style={{ position: "absolute", top: "calc(32px + env(safe-area-inset-top, 0px))", right: 32, display: "flex", gap: 2, border: `1px solid ${AT.PUTTY}`, borderRadius: AT_RADIUS, padding: 3, background: c.bgCard }}>
           {["nl", "en", "es"].map(l => (
             <button key={l} onClick={() => setLang(l)} style={{ border: "none", cursor: "pointer", borderRadius: AT_RADIUS - 2, padding: "5px 10px", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "var(--body-font, 'Jost', sans-serif)", background: lang === l ? AT.ESPRESSO : "transparent", color: lang === l ? AT.BONE : AT.EARTH, boxShadow: lang === l ? selRing(AT.ESPRESSO, AT_COLORS.bg, false) : "none" }}>
               {l}
@@ -1911,11 +1918,10 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
           ))}
         </div>
 
-        {/* Ruimte boven de kroon: op korte telefoonschermen schoof het logo
-            anders onder de absoluut geplaatste thema/taal-knoppen. */}
-        <div style={{ width: "100%", maxWidth: 400, position: "relative", zIndex: 10, paddingTop: "calc(72px + env(safe-area-inset-top, 0px))", paddingBottom: 24 }} className="fade-up">
+        <div data-auth-block style={{ gridRow: 2, width: "100%", maxWidth: 400, position: "relative", zIndex: 10 }} className={`fade-up ${SITE_ZOOM_90_CLASS}`}>
           <div style={{ textAlign: "center", marginBottom: 36 }}>
-            <div style={{ marginBottom: 12 }}><NavIcon name="crown" size={36} color={AT.EARTH} /></div>
+            {/* -8: de lege rand boven in het icoon telt niet mee voor het midden. */}
+            <div style={{ margin: "-8px 0 12px" }}><NavIcon name="crown" size={36} color={AT.EARTH} /></div>
             {/* Op het tabblad Registreren (ook via "Probeer 14 dagen gratis")
                 stond hier "Eigenaar Login – Inloggen als ondernemer": wie net op
                 de proefknop tikte dacht dat ze verkeerd zat (kopersblik 12-11).

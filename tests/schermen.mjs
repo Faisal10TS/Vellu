@@ -54,6 +54,25 @@ export const delen = {
       })(),
     ]);
   } },
+  // Faisal 30-12: "do login page and the other one on 90 but make sure they are dead center". We meten wat je ziet: van de kroon tot de onderkant van de kaart.
+  "inloggen en informatiepagina's: op een laptop op 90% en precies in het midden": { doe: async (t) => {
+    const kijk = async (adres, apparaat, width, height, oud) => {
+      const h = await open(t, { scherm: "pagina", apparaat, adres, ingelogd: false }), p = h.p; if (width) await p.setViewport({ width, height, deviceScaleFactor: 1, isMobile: apparaat === "iphone", hasTouch: apparaat === "iphone" });
+      if (oud) { await p.evaluateOnNewDocument(() => { delete Element.prototype.currentCSSZoom; }); await p.reload({ waitUntil: "domcontentloaded" }); }
+      const blok = adres.includes("#") ? ".atelier > .fade-up" : adres.startsWith("/owner") ? "[data-auth-block]" : "[data-legal-shell] > div"; await p.waitForSelector(blok, { timeout: 20000 }); await wacht(1200);
+      const m = await p.evaluate((blok) => { const D = document.documentElement, b = document.querySelector(blok).getBoundingClientRect(), kroon = document.querySelector(blok + " svg")?.firstElementChild.getBoundingClientRect(), terug = document.querySelector(".atelier .btn-ghost")?.getBoundingClientRect(); return { breed: Math.round(b.width), naast: b.left - (D.clientWidth - b.right), boven: Math.round(kroon?.top ?? 0), onder: Math.round(innerHeight - b.bottom), terug: Math.round(terug?.bottom ?? 0), scrollt: D.scrollHeight > innerHeight, buiten: Math.round(Math.max(...[...document.querySelectorAll(blok + " *")].map((e) => e.getBoundingClientRect().right)) - b.right) }; }, blok);
+      await h.dicht(); return m;
+    };
+    await Promise.all([
+      ...[["laptop", 1536, 695, 360], ["laptop", 1366, 650, 360], ["laptop", 1920, 950, 400], ["iphone", 390, 780, 342], ["iphone", 390, 664, 342]].map(async ([apparaat, w, hoog, breed]) => { const m = await kijk("/owner?login", apparaat, w, hoog); t.goed("inloggen " + w + "x" + hoog + ": maat", m.breed === breed && m.buiten <= 0, JSON.stringify(m)); t.goed("inloggen " + w + "x" + hoog + ": precies in het midden", Math.abs(m.naast) <= 1 && Math.abs(m.boven - m.onder) <= 2 && !m.scrollt, JSON.stringify(m)); }),
+      (async () => { const m = await kijk("/owner?login", "iphone", 375, 560); t.goed("korte telefoon: kroon onder de knoppen", m.boven >= m.terug + 10, JSON.stringify(m)); })(),
+      (async () => { const m = await kijk("/owner?signup=1", "laptop", 1536, 695); t.goed("registreren: maat, midden en te scrollen", m.breed === 360 && Math.abs(m.naast) <= 1 && m.boven > 20 && m.scrollt, JSON.stringify(m)); })(),
+      (async () => { const m = await kijk("/owner?login", "laptop", 1536, 695, true); t.goed("oude browser: gewone maat, ook in het midden", m.breed === 400 && Math.abs(m.boven - m.onder) <= 2, JSON.stringify(m)); })(),
+      (async () => { const m = await kijk("/owner#error_code=otp_expired&error=access_denied", "laptop", 1536, 695); t.goed("nieuw wachtwoord: 90% en precies in het midden", m.breed === 360 && Math.abs(m.naast) <= 1 && Math.abs(m.boven - m.onder) <= 2, JSON.stringify(m)); })(),
+      ...["/contact", "/privacy", "/voorwaarden", "/dpa"].map(async (adres) => { const m = await kijk(adres, "laptop", 1536, 695); t.goed(adres + ": 90% en in het midden", m.breed === 540 && Math.abs(m.naast) <= 1 && m.buiten <= 0, JSON.stringify(m)); }),
+      (async () => { const m = await kijk("/contact", "iphone"); t.goed("contact op de telefoon: gewone maat", m.breed === 342 && m.buiten <= 0, JSON.stringify(m)); })(),
+    ]);
+  } },
   // Op een te kleine foto (of een halve maat) zijn de kleine letters in de telefoons niet te lezen.
   "homepage: foto's in de salontelefoons scherp": { doe: async (t) => { await Promise.all([["laptop", 1920, 1], ["laptop", 1536, 1.25], ["laptop", 1440, 2], ["iphone", 390, 3]].map(async ([apparaat, breed, dichtheid]) => {
     const h = await open(t, { scherm: "pagina", apparaat, adres: "/", ingelogd: false }), p = h.p, naam = breed + " op " + dichtheid; await p.setViewport({ width: breed, height: 844, deviceScaleFactor: dichtheid, isMobile: apparaat === "iphone", hasTouch: apparaat === "iphone" });
