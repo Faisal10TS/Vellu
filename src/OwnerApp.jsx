@@ -68,6 +68,8 @@ import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, Se
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
 import NewsletterUndelivered from "./NewsletterUndelivered.jsx";
+import OtherSalonComputers from "./OtherSalonComputers.jsx";
+import { salonPcKey, salonPcRead, useOtherSalonComputers } from "./salonComputers.js";
 import { newsletterBack } from "./newsletterBack.js";
 import WaIcon from "./WaIcon.jsx";
 import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
@@ -7857,6 +7859,8 @@ const staffFormJson = (f) => settingsJson({ ...f, service_ids: [...(f.service_id
 // ingelezen. (06-12-2026, TT Bonaire: eerst bleef het open na het aanzetten, en
 // elke tik van het team telde als gebruik, dus een druk gebruikte iPad ging
 // nooit meer op slot.)
+// De database weet alleen DAT hij op een apparaat aanstaat, niet de pincode: zo
+// ziet de eigenaar dat op haar andere apparaten (salonComputers.js, 30-12-2026).
 // Dit is een slot in de app, geen beveiliging: de sessie is die van de
 // eigenaar, dus wie de ontwikkeltools van de browser kent komt erlangs.
 // PIN vergeten: "PIN vergeten?" zet een vlag en logt uit. De eerstvolgende
@@ -7884,7 +7888,6 @@ function readOwnerViewMemory() {
     return m && typeof m === "object" ? m : {};
   } catch { return {}; }
 }
-const salonPcKey = (ownerId) => `vellu_salon_pc_${ownerId}`;
 const salonPcResetKey = (ownerId) => `vellu_salon_pc_reset_${ownerId}`;
 // Foute pogingen buiten de vraag zelf bewaard: sluiten en opnieuw openen (of
 // herladen) mag de wachttijd niet omzeilen.
@@ -7896,13 +7899,6 @@ function salonPcFails() {
   } catch { return { n: 0, until: 0 }; }
 }
 function salonPcSetFails(v) { try { localStorage.setItem(SALON_PC_FAILS, JSON.stringify(v)); } catch { /* privémodus */ } }
-function salonPcRead(ownerId) {
-  if (!ownerId) return null;
-  try {
-    const v = JSON.parse(localStorage.getItem(salonPcKey(ownerId)) || "null");
-    return v && typeof v.salt === "string" && typeof v.hash === "string" ? v : null;
-  } catch { return null; }
-}
 const salonPcHex = (bytes) => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 async function salonPcHash(salt, pin) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${pin}`));
@@ -9046,6 +9042,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const was = readOwnerViewMemory().settingsTab;
     return OWNER_SETTINGS_TABS.has(was) ? was : "salon";
   });
+  // Andere apparaten waar de saloncomputer aanstaat (null = nog niet bekend,
+  // false = ophalen lukte niet). Meldt ook dit apparaat als hij hier aanstaat.
+  const [otherPcs, takeOffPc] = useOtherSalonComputers({ ownerId: user?.id, on: !!salonPc, watching: view === "instellingen", live: view === "instellingen" && settingsTab === "team" });
   // Onthoud scherm + tabbladen voor na herladen (zie OWNER_VIEW_MEMORY).
   useEffect(() => {
     try { sessionStorage.setItem(OWNER_VIEW_MEMORY, JSON.stringify({ view, settingsTab, analyticsTab })); } catch { /* privémodus */ }
@@ -10133,7 +10132,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // dan zit er misschien iemand anders achter de computer.
     if (salonPc && pcLockedRef.current) { setPcDialog(null); return; }
     try {
-      const cfg = await salonPcMake(pin);
+      // Andere pincode: hij staat nog steeds sinds dezelfde dag aan.
+      const cfg = { ...(await salonPcMake(pin)), ...(salonPc?.since ? { since: salonPc.since } : {}) };
       localStorage.setItem(salonPcKey(user.id), JSON.stringify(cfg));
       const wasOn = !!salonPc;
       setSalonPc(cfg);
@@ -25600,8 +25600,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               )}
 
               {/* ── Saloncomputer (06-12-2026) ── per apparaat, dus niet via
-                  Opslaan en niet in de database. Zie SALON_PC_LOCKED_VIEWS. */}
-              {((salonData.staff || []).length > 0 || salonPc) && (
+                  Opslaan. Zie SALON_PC_LOCKED_VIEWS. */}
+              {((salonData.staff || []).length > 0 || salonPc || otherPcs?.length > 0) && (
                 <SetSection id="salonpc" icon="key" title={lang === "nl" ? "Saloncomputer" : lang === "es" ? "Ordenador del salón" : "Salon computer"}
                   data-salon-pc-card={salonPc ? "on" : "off"}
                   style={salonPc ? { border: `1px solid ${accent}55` } : undefined}
@@ -25615,6 +25615,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         : (lang === "nl" ? "Aan op deze computer" : lang === "es" ? "Activo en este ordenador" : "On for this computer")}
                     </span>
                   ) : null}>
+                  {otherPcs?.length > 0 && <OtherSalonComputers others={otherPcs} here={!!salonPc} salon={salonData} onTakeOff={takeOffPc}
+                    onDone={(ok) => (ok
+                      ? toast.show(T3("Uit de lijst. Staat hij daar nog aan, dan komt dat apparaat vanzelf terug.", "Off the list. If it's still on there, that device comes back by itself.", "Fuera de la lista. Si sigue activo allí, ese dispositivo volverá a aparecer."))
+                      : toast.show(t.somethingWrong, "error"))} />}
                   {/* Staat het uit, dan in de toekomende tijd: anders leest het
                       alsof de schermen al op slot zitten. */}
                   <SetRow label={salonPc
@@ -25642,9 +25646,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       </SetMore>
                     )}
                   </SetRow>
-                  <SetRow label={T3("Alleen op dit apparaat", "Only on this device", "Solo en este dispositivo")}
-                    hint={T3("Je eigen telefoon en andere apparaten zien gewoon alles.", "Your own phone and other devices still show everything.", "Tu teléfono y otros dispositivos lo siguen mostrando todo.")}
+                  <SetRow label={otherPcs?.length > 0 ? T3("Per apparaat", "Per device", "Por dispositivo") : T3("Alleen op dit apparaat", "Only on this device", "Solo en este dispositivo")}
+                    hint={otherPcs?.length > 0
+                      ? T3("Je zet het op elk apparaat apart aan, met een eigen pincode. De rest ziet gewoon alles.", "You turn it on separately on each device, with its own PIN. All other devices still show everything.", "Se activa por separado en cada dispositivo, con su propio PIN. Los demás lo siguen mostrando todo.")
+                      : T3("Je eigen telefoon en andere apparaten zien gewoon alles.", "Your own phone and other devices still show everything.", "Tu teléfono y otros dispositivos lo siguen mostrando todo.")}
                     more={T3("Zet het aan in de browser of app die je team echt gebruikt; het Vellu-icoon op het beginscherm telt apart. Niet in een privévenster: dat vergeet het zodra je het sluit.", "Turn it on in the browser or app your team actually uses; the Vellu icon on the home screen counts separately. Not in a private window: that forgets it as soon as you close it.", "Actívalo en el navegador o la app que usa tu equipo; el icono de Vellu en la pantalla de inicio cuenta aparte. No en una ventana privada: esa lo olvida al cerrarla.")} />
+                  {/* Niets gevonden is geen bewijs dat hij nergens aanstaat: een
+                      apparaat meldt zich pas als Vellu daar (opnieuw) opengaat. */}
+                  {!(otherPcs?.length > 0) && (
+                    <SetRow data-salon-pc-others="0" label={T3("Op andere apparaten", "On other devices", "En otros dispositivos")}
+                      hint={otherPcs === null ? T3("Even kijken...", "Checking...", "Comprobando...")
+                        : otherPcs === false ? T3("Dat kon nu niet worden nagekeken.", "This couldn't be checked right now.", "No se pudo comprobar ahora.")
+                        : T3("Niet gevonden. Staat het toch ergens aan? Ververs Vellu daar één keer, dan zie je dat apparaat hier.", "None found. Is it on somewhere after all? Refresh Vellu there once and you'll see that device here.", "Ninguno encontrado. ¿Está activo en alguno? Actualiza Vellu allí una vez y lo verás aquí.")} />
+                  )}
                   <SetRow>
                     {salonPc ? (
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -25658,7 +25672,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     ) : (
                       <button type="button" className="btn-primary" data-salon-pc-on onClick={() => setPcDialog({ mode: "setup" })} style={{ width: "auto", fontSize: 10.5, padding: "10px 16px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 8 }}>
                         <LockIcon size={13} />
-                        {lang === "nl" ? "Aanzetten op deze computer" : lang === "es" ? "Activar en este ordenador" : "Turn on for this computer"}
+                        {otherPcs?.length > 0
+                          ? T3("Ook op deze computer aanzetten", "Turn on for this computer too", "Activar también en este ordenador")
+                          : T3("Aanzetten op deze computer", "Turn on for this computer", "Activar en este ordenador")}
                       </button>
                     )}
                   </SetRow>

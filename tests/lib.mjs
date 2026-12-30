@@ -22,7 +22,15 @@ export const puppeteerPad = () => {
   }
   return null;
 };
-export const laadPuppeteer = async () => (await import(pathToFileURL(createRequire(puppeteerPad()).resolve("puppeteer-core")).href)).default;
+// Elke pagina telt zijn berichten vanaf 1. Stuurt een pagina die al dicht is nog iets, dan antwoordt Chrome "deze sessie is
+// weg" (-32001) zonder te zeggen welke pagina, en kwam dat op een druk moment uit bij een vraag aan de browser zelf met
+// hetzelfde nummer (openen of sluiten van een andere pagina). Zo'n antwoord hoort nooit bij de browser: weglaten.
+let gerepareerd = false;
+export const laadPuppeteer = async () => {
+  const puppeteer = (await import(pathToFileURL(createRequire(puppeteerPad()).resolve("puppeteer-core")).href)).default, soort = puppeteer.Connection.prototype;
+  if (!gerepareerd) { gerepareerd = true; const lees = soort.onMessage; soort.onMessage = function (tekst) { if (tekst.includes("-32001")) { const b = JSON.parse(tekst); if (b.error?.code === -32001 && !b.sessionId) return; } return lees.call(this, tekst); }; }
+  return puppeteer;
+};
 export const chromePad = () => [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find((f) => f && existsSync(f));
 
@@ -193,7 +201,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
 
   vooraf?.(S); // bijvoorbeeld andere afspraken: S.afspraken = [...]
 
-  const ruimte = await t.chrome.createBrowserContext(), p = await ruimte.newPage(); t.pagina = p;
+  const ruimte = await t.chrome.createBrowserContext(), wie = `${scherm}/${apparaat}`, kleedAan = async (p) => {
   await p.setUserAgent(D.ua); await p.setViewport(D.beeld);
   await p.evaluateOnNewDocument((o) => {
     if (o.sessie) localStorage.setItem(`sb-${o.ref}-auth-token`, JSON.stringify(o.sessie));
@@ -211,7 +219,6 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     const vraag = M.getUserMedia.bind(M); M.getUserMedia = async (c) => { window.__cam++; const s = await vraag(c); window.__sporen.push(...s.getTracks()); return s; };
   }, { sessie: ingelogd ? sessie : null, ref, taal, donker, uid: UID, slug: SLUG, nieuwste, D });
 
-  const wie = `${scherm}/${apparaat}`;
   p.on("pageerror", (e) => t.goed(`${wie}: geen fout in de pagina`, false, String(e?.stack || e).slice(0, 300)));
   await p.setRequestInterception(true);
   p.on("request", (q) => {
@@ -224,11 +231,19 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     if (S.traag && q.method() !== "GET" && (!S.traagBij || u.pathname.endsWith(S.traagBij))) return wacht(S.traag).then(() => q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) })).catch(() => {}); // traag internet
     return a ? q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) }) : q.abort();
   });
+  };
+  const p = await ruimte.newPage(); t.pagina = p; await kleedAan(p);
 
   const klik = (sel) => p.$eval(sel, (e) => e.click());
   const h = {
     p, S, P: S.producten, klik, ruimte,
     dicht: () => ruimte.close(),
+    // Een tweede venster van dezelfde browser ernaast: zelfde inlog en opslag, allebei in beeld.
+    venster: async () => {
+      const c = await t.chrome.target().createCDPSession(), nieuw = t.chrome.waitForTarget((x) => x.type() === "page" && x.url() === "about:blank" && x.browserContext() === ruimte && x !== p.target(), { timeout: 8000 });
+      await c.send("Target.createTarget", { url: "about:blank", newWindow: true, browserContextId: ruimte.id, width: 1300, height: 900 }); const p2 = await (await nieuw).page(); await c.detach(); await kleedAan(p2);
+      await p2.goto(t.basis + adres, { waitUntil: "domcontentloaded", timeout: 60000 }); await p2.waitForSelector("[data-tour=nav-more], [data-tour=nav-instellingen]", { timeout: 40000 }); await wacht(800); return p2;
+    },
     plaat: (naam) => { mkdirSync(t.platen, { recursive: true }); return p.screenshot({ path: join(t.platen, `${scherm}-${apparaat}-${naam}.png`) }); },
     // Klik op het eerste zichtbare element, ook als het buiten beeld staat.
     zie: (sel) => p.evaluate((sel) => { const b = [...document.querySelectorAll(sel)].find((x) => x.offsetParent); b?.scrollIntoView({ block: "center" }); b?.click(); return !!b; }, sel),

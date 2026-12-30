@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 30-12-2026: verzoek Faisal. Elk apparaat meldt zich zelf (tabel
+    // salon_computers); zie salonComputers.js.
+    id: "2026-12-30a",
+    date: "2026-12-30",
+    title: { nl: "Zie waar de saloncomputer aanstaat", en: "See where salon computer is on", es: "Mira dónde está activo el ordenador del salón" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Bij Instellingen, Team zie je nu op welke andere apparaten de saloncomputer aanstaat, en wanneer Vellu daar het laatst open was. Mis je een apparaat? Ververs Vellu daar één keer.",
+          en: "Under Settings, Team you now see which other devices have salon computer turned on, and when Vellu was last open there. Is a device missing? Refresh Vellu there once.",
+          es: "En Ajustes, Equipo ahora ves en qué otros dispositivos está activo el ordenador del salón y cuándo se abrió Vellu allí por última vez. ¿Falta alguno? Actualiza Vellu allí una vez.",
+        },
+      },
+    ],
+  },
+  {
     // 29-12-2026: bevestigingen en herinneringen die niet aankomen. Adressen uit
     // de RPC my_mail_problems; zie mailProblems.js en check-mail-delivery.
     id: "2026-12-29d",

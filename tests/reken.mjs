@@ -20,6 +20,15 @@ export const delen = {
     for (const s of ["éé", "çà", "éàç", "----", "Crème brûlée", "là-bas", "l'été", "KB-7Q2X9A"]) t.goed(s + " blijft zoals het is", cleanCode(s) === s, cleanCode(s));
     t.goed("opschonen: teken ervoor eraf", cleanCode("F" + ZEEP) === ZEEP); t.goed("opschonen: letters erachter blijven", cleanCode("874913620758RX") === "874913620758RX"); t.goed("opschonen: eigen code blijft", cleanCode("X004NQ11BF") === "X004NQ11BF");
   } },
+  "soort apparaat en browser": { chrome: false, doe: async (t) => {
+    const { deviceOf } = await import("../src/deviceKind.js"), K = "AppleWebKit/537.36 (KHTML, like Gecko)", W = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " + K, M = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", I = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)", A = "Mozilla/5.0 (Linux; Android 15; SM-X200) " + K;
+    const is = (ua, wat, touch = 0) => { const d = deviceOf({ ua, touch }), k = d.os + " " + d.browser; t.goed(wat, k === wat, "kreeg " + k); };
+    is(W + " Chrome/143.0.0.0 Safari/537.36", "windows chrome"); is(W + " Chrome/143.0.0.0 Safari/537.36", "windows chrome", 10); is(W + " Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0", "windows edge"); is(W + " Chrome/143.0.0.0 Safari/537.36 OPR/120.0.0.0", "windows opera"); is("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0", "windows firefox");
+    is(M + " Version/18.0 Safari/605.1.15", "mac safari"); is(M + " Version/18.0 Safari/605.1.15", "ipad safari", 5); is(M, "ipad other", 5); is("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0.0.0 Mobile/15E148 Safari/604.1", "ipad chrome", 5);
+    is(I + " Version/18.0 Mobile/15E148 Safari/604.1", "iphone safari", 5); is(I + " EdgiOS/143.0.0.0 Version/18.0 Mobile/15E148 Safari/604.1", "iphone edge", 5); is(I + " FxiOS/140.0 Mobile/15E148 Safari/605.1.15", "iphone firefox", 5);
+    is(A + " Chrome/143.0.0.0 Mobile Safari/537.36", "android chrome", 5); is(A + " Chrome/143.0.0.0 Safari/537.36", "android_tablet chrome", 5); is(A + " SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36", "android samsung", 5); is("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) " + K + " Chrome/143.0.0.0 Safari/537.36", "chromebook chrome"); is("Mozilla/5.0 (X11; Linux x86_64) " + K + " Chrome/143.0.0.0 Safari/537.36", "linux chrome"); is("Mozilla/5.0 (X11; Linux x86_64) " + K + " SamsungBrowser/28.0 Chrome/130.0.0.0 Safari/537.36", "android_tablet samsung", 5); is("", "other other");
+    t.goed("geopend als app", deviceOf({ ua: M, standalone: true }).app === true && deviceOf({ ua: M }).app === false);
+  } },
   "belasting per land": { chrome: false, doe: script("scripts/tax-engine-check.mjs") },
   "automatisch betalen": { chrome: false, doe: script("src/autopay.test.mjs") },
 };
