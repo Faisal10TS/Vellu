@@ -26,12 +26,40 @@ export const delen = {
     }
     await h.dicht();
   } },
+  // Een laptop toont de homepage zoals een groot scherm (src/siteZoom.js). Alles
+  // wat met plekken op het scherm rekent moet daar goed blijven werken.
+  "homepage: op een laptop in dezelfde verhouding als op een groot scherm": { doe: async (t) => {
+    const maat = async (apparaat, width, height) => { const h = await open(t, { scherm: "pagina", apparaat, adres: "/", ingelogd: false }), p = h.p; if (width) await p.setViewport({ width, height, deviceScaleFactor: 1 }); await p.waitForSelector(".at-show-phone", { timeout: 20000 }); await wacht(500); return [h, p, await p.evaluate(() => ({ telefoon: Math.round(document.querySelector(".at-show-phone").getBoundingClientRect().width), breed: document.documentElement.scrollWidth - innerWidth, balk: Math.round(document.querySelector(".atelier nav").getBoundingClientRect().width) === document.documentElement.clientWidth }))]; };
+    await Promise.all([
+      (async () => { for (const [w, hoog, telefoon] of [[1920, 950, 300], [1740, 900, 270]]) { const [h, , m] = await maat("laptop", w, hoog); t.goed(w + ": maat", Math.abs(m.telefoon - telefoon) <= 1 && m.balk && m.breed <= 0, JSON.stringify(m)); await h.dicht(); } })(),
+      (async () => { // Oudere Safari's rekenen anders met zoom: daar de volle maat, dan komt doorscrollen altijd goed uit.
+        const h = await open(t, { scherm: "pagina", apparaat: "laptop", adres: "/", ingelogd: false }), p = h.p; await p.setViewport({ width: 1536, height: 695, deviceScaleFactor: 1 }); await p.evaluateOnNewDocument(() => { delete Element.prototype.currentCSSZoom; }); await p.reload({ waitUntil: "domcontentloaded" }); await p.waitForSelector(".at-show-phone", { timeout: 20000 }); await wacht(500);
+        const m = await p.evaluate(() => [Math.round(document.querySelector(".at-show-phone").getBoundingClientRect().width), document.querySelectorAll(".vl-schaal").length]); t.goed("oude browser: gewone maat", m.join() === "300,0", m.join()); await h.dicht(); })(),
+      (async () => { const [h, p] = await maat("iphone"); t.goed("telefoon: niet verkleind", await p.$eval(".atelier", (e) => getComputedStyle(e).zoom === "1")); await h.dicht(); })(),
+      (async () => {
+        const [h, p, m] = await maat("laptop", 1536, 695); t.goed("laptop: maat", Math.abs(m.telefoon - 240) <= 1 && m.balk && m.breed <= 0, JSON.stringify(m));
+        const rust = async () => { let y = -1; for (let i = 0; i < 40; i++) { const n = await p.evaluate(() => scrollY); if (n === y && i > 3) return n; y = n; await wacht(120); } return y; };
+        await p.click("[data-hero-how]"); await rust();
+        const naast = await p.evaluate(() => document.getElementById("how-it-works").getBoundingClientRect().top - document.querySelector(".atelier nav").getBoundingClientRect().bottom); t.goed("laptop: doorscrollen komt precies onder de balk uit", Math.abs(naast) <= 3, naast);
+        const kaart = await p.$("[data-faq-card]"); await kaart.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" })); await wacht(900);
+        const k = await kaart.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top }; }); await p.mouse.move(k.x + 80, k.y + 16); await wacht(100);
+        const gloed = await kaart.evaluate((e) => [e.style.getPropertyValue("--mx"), e.style.getPropertyValue("--my")].map(parseFloat)); t.goed("laptop: gloed onder de muis", Math.abs(gloed[0] - 100) <= 2 && Math.abs(gloed[1] - 20) <= 2, gloed.join(" "));
+        const chat = await p.$$eval("body > div.vl-schaal > button", (l) => l.map((e) => Math.round(e.getBoundingClientRect().width))); t.goed("laptop: chatknop even klein als de rest", chat.join() === "42", chat.join());
+        await p.$eval("[data-plan-compare-toggle]", (e) => { e.scrollIntoView({ block: "center", behavior: "instant" }); e.click(); }); await wacht(600);
+        const v = await p.evaluate(() => { const a = document.querySelector("[data-plan-compare-overlay]").getBoundingClientRect(), d = document.querySelector("[data-plan-compare-dialog]").getBoundingClientRect(); return { dekt: a.left <= 0 && a.top <= 0 && a.right >= document.documentElement.clientWidth && a.bottom >= innerHeight, past: d.top >= 0 && d.bottom <= innerHeight, breed: Math.round(d.width) }; }); t.goed("laptop: vergelijkvenster dekt het scherm en past erin", v.dekt && v.past && v.breed === 656, JSON.stringify(v));
+        await p.click("[data-plan-compare-close]"); await wacht(500);
+        await p.$eval("[data-all-salons-toggle]", (e) => { e.scrollIntoView({ block: "end", behavior: "instant" }); e.click(); }); await wacht(1200); await rust();
+        const z = await p.evaluate(() => { const r = document.querySelector("[data-all-salons-toggle]").getBoundingClientRect(), n = document.querySelector(".atelier nav").getBoundingClientRect(); return { onderBalk: Math.round(r.top - n.bottom), hoogte: innerHeight }; }); t.goed("laptop: salonzoeker opent in beeld, onder de balk", z.onderBalk >= 0 && z.onderBalk < z.hoogte / 2, JSON.stringify(z));
+        await h.dicht();
+      })(),
+    ]);
+  } },
   // Op een te kleine foto (of een halve maat) zijn de kleine letters in de telefoons niet te lezen.
-  "homepage: foto's in de salontelefoons scherp": { doe: async (t) => { await Promise.all([["laptop", 1440, 1], ["laptop", 1360, 1.125], ["laptop", 1440, 2], ["iphone", 390, 3]].map(async ([apparaat, breed, dichtheid]) => {
+  "homepage: foto's in de salontelefoons scherp": { doe: async (t) => { await Promise.all([["laptop", 1920, 1], ["laptop", 1536, 1.25], ["laptop", 1440, 2], ["iphone", 390, 3]].map(async ([apparaat, breed, dichtheid]) => {
     const h = await open(t, { scherm: "pagina", apparaat, adres: "/", ingelogd: false }), p = h.p, naam = breed + " op " + dichtheid; await p.setViewport({ width: breed, height: 844, deviceScaleFactor: dichtheid, isMobile: apparaat === "iphone", hasTouch: apparaat === "iphone" });
     await p.waitForSelector(".at-show-row img", { timeout: 20000 }); await p.$eval(".at-show-row", (e) => e.scrollIntoView({ block: "center" }));
-    const u = await p.evaluate(async () => { const l = [...document.querySelectorAll(".at-show-row img")]; for (const i of l) { i.loading = "eager"; await i.decode().catch(() => {}); } const maat = (s) => new Promise((k) => { const i = new Image(); i.onload = () => k(i.naturalWidth); i.onerror = () => k(0); i.src = s; }); return Promise.all(l.map(async (i) => ({ foto: i.currentSrc.split("/").pop(), echt: await maat(i.currentSrc), nodig: i.clientWidth * devicePixelRatio, smal: i.clientWidth }))); });
-    t.goed(naam + ": drie salons", u.length === 3, u.length); for (const f of u) { t.goed(naam + ": " + f.foto + " groot genoeg", f.echt >= f.nodig * 0.97, JSON.stringify(f)); t.goed(naam + ": telefoon groot genoeg om te lezen", f.smal >= 250, f.smal); }
+    const u = await p.evaluate(async () => { const l = [...document.querySelectorAll(".at-show-row img")]; for (const i of l) { i.loading = "eager"; await i.decode().catch(() => {}); } const maat = (s) => new Promise((k) => { const i = new Image(); i.onload = () => k(i.naturalWidth); i.onerror = () => k(0); i.src = s; }); return Promise.all(l.map(async (i) => ({ foto: i.currentSrc.split("/").pop(), echt: await maat(i.currentSrc), nodig: i.getBoundingClientRect().width * devicePixelRatio, smal: i.clientWidth }))); });
+    t.goed(naam + ": drie salons", u.length === 3, u.length); for (const f of u) { t.goed(naam + ": " + f.foto + " past bij het scherm", f.echt >= f.nodig * 0.97 && f.echt <= f.nodig * 1.13, JSON.stringify(f)); t.goed(naam + ": telefoon groot genoeg om te lezen", f.smal >= 250, f.smal); }
     await h.dicht();
   })); } },
   // Wie de voorbeeldpagina bekijkt, houdt vellu.cc open: elke link ernaartoe is een nieuw tabblad.

@@ -1255,9 +1255,9 @@ function CursorRing() {
 // (zie de stylesheet in LandingScreen) tekent daar een zachte goudgloed.
 function glowMove(e) {
   const el = e.currentTarget;
-  const r = el.getBoundingClientRect();
-  el.style.setProperty("--mx", (e.clientX - r.left) + "px");
-  el.style.setProperty("--my", (e.clientY - r.top) + "px");
+  const r = el.getBoundingClientRect(), z = el.currentCSSZoom || 1; // de homepage kan verkleind staan (siteZoom.js)
+  el.style.setProperty("--mx", (e.clientX - r.left) / z + "px");
+  el.style.setProperty("--my", (e.clientY - r.top) / z + "px");
 }
 
 // Real product screenshots shown inside the hero phone frame, cross-faded on a

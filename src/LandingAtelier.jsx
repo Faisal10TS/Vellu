@@ -37,6 +37,7 @@ import {
   ParallaxLayer, ScrollProgress, glowMove,
 } from "./LandingScreen.jsx";
 import { loadFinderSalons } from "./salonFinderData.js";
+import { SITE_ZOOM_CLASS, SITE_ZOOM_CSS, SITE_ZOOM_MEDIA } from "./siteZoom.js";
 // Alle tekst die ook in de HTML voor crawlers staat (api/og.js?home=1,
 // 20-12-2026) komt uit landingCopy.js en homeSchema.js: één bron, dus een
 // crawler leest precies wat een bezoeker hier ziet.
@@ -753,7 +754,7 @@ function AtPlanCompare({ lang, yearly, onStart, startLabel }) {
         </button>
       </div>
       {open && createPortal(
-        <div data-plan-compare-overlay onClick={closeModal}
+        <div data-plan-compare-overlay className={SITE_ZOOM_CLASS} onClick={closeModal}
           style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(40,32,24,0.5)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "clamp(10px, 3vw, 28px)", opacity: shown ? 1 : 0, transition: "opacity 0.28s ease" }}>
           <div role="dialog" aria-modal="true" aria-labelledby="at-cmp-title" data-plan-compare-dialog onClick={(e) => e.stopPropagation()}
             style={{ width: "100%", maxWidth: 820, maxHeight: "100%", display: "flex", flexDirection: "column", background: P.bgCard, border: `1px solid ${PUTTY}`, borderRadius: 20, overflow: "hidden", boxShadow: "0 40px 80px -30px rgba(40,30,20,0.6)", transform: shown ? "none" : "translateY(18px) scale(0.98)", transition: "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)", fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
@@ -1061,11 +1062,11 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   const glideToFinder = () => {
     const row = finderToggleRef.current?.parentElement, inner = finderInnerRef.current;
     if (!row || !inner) return;
-    const navH = row.closest(".atelier")?.querySelector("nav")?.offsetHeight || 0;
+    const navH = row.closest(".atelier")?.querySelector("nav")?.getBoundingClientRect().height || 0; // schermmaat, zie siteZoom.js
     const top = row.getBoundingClientRect().top + window.scrollY;
     // Bovenkant van het vak zelf: de inhoud staat dicht nog 24px verschoven.
     const wrap = inner.closest("[data-finder-wrap]") || inner;
-    const bottom = wrap.getBoundingClientRect().top + window.scrollY + inner.offsetHeight;
+    const bottom = wrap.getBoundingClientRect().top + window.scrollY + inner.getBoundingClientRect().height;
     const vh = window.innerHeight, avail = vh - navH, h = bottom - top;
     const fully = top - navH >= window.scrollY + 8 && bottom <= window.scrollY + vh - 8;
     if (fully) return;
@@ -1144,7 +1145,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
   const scrollToSection = (id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    const navH = el.closest(".atelier")?.querySelector("nav")?.offsetHeight || 0;
+    const navH = el.closest(".atelier")?.querySelector("nav")?.getBoundingClientRect().height || 0; // schermmaat, zie siteZoom.js
     const top = el.getBoundingClientRect().top + window.scrollY - navH;
     window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   };
@@ -1193,7 +1194,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
 
   return (
     <Layout>
-      <div className="atelier" style={{ background: P.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, position: "relative", overflow: "clip" }}>
+      <div className={`atelier ${SITE_ZOOM_CLASS}`} style={{ background: P.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: INK, position: "relative", overflow: "clip" }}>
         {/* Papier-ademing: twee zachte mushroom-vlekken in de marge. */}
         {/* overflowAnchor none (13-12-2026): deze gloed staat op een % van de
             paginahoogte. Groeit de pagina (zoekvak klapt open), dan schuift hij
@@ -1207,6 +1208,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
         {/* Scoped stijlen: knoppen/inputs los van het app-thema + de
             bewegingsklassen die anders in LandingScreen's stylesheet wonen. */}
         <style>{`
+          ${SITE_ZOOM_CSS}
           /* Vaste lichte huid: ook native onderdelen licht, en geen
              verdonkering door de "donkere modus voor websites" van Android. */
           .atelier { color-scheme: only light; font-synthesis: weight; }
@@ -1655,7 +1657,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                               <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 1.5 }}>{[3, 5, 7, 9].map((h) => <span key={h} style={{ width: 2.2, height: h, borderRadius: 1, background: ink }} />)}<span style={{ width: 15, height: 8, borderRadius: 2.5, border: `1px solid ${ink}`, marginLeft: 4, padding: 1, boxSizing: "border-box", display: "inline-block" }}><span style={{ display: "block", width: "70%", height: "100%", borderRadius: 1, background: ink }} /></span></span>
                             </div>
                           ); })()}
-                          <img src={`/showcase/${s.slug}.jpg`} srcSet={[282, 353, 423, 564, 846].map((w) => `/showcase/${s.slug}-${w}.webp ${w}w`).join(", ")} sizes="(max-width: 760px) min(254px, calc(72vw - 18px)), clamp(196px, calc(26.5vw - 18px), 282px)" alt={s.alt} loading="lazy" decoding="async" width="564" height="1077" />
+                          <img src={`/showcase/${s.slug}.jpg`} srcSet={[226, 282, 353, 423, 452, 564, 846].map((w) => `/showcase/${s.slug}-${w}.webp ${w}w`).join(", ")} sizes={`(max-width: 760px) min(254px, calc(72vw - 18px)), (min-width: 1632px) 282px, ${SITE_ZOOM_CLASS ? `${SITE_ZOOM_MEDIA} 225.6px, ` : ""}clamp(196px, calc(26.5vw - 18px), 282px)`} alt={s.alt} loading="lazy" decoding="async" width="564" height="1077" />
                         </div>
                       </div>
                     </a>
@@ -1963,6 +1965,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           isMobile={isMobile}
           side="left"
           launcherBottom={20}
+          className={SITE_ZOOM_CLASS}
           hideLauncher={isMobile}
           greeting={lang === "nl"
             ? "Hoi! Vragen over Vellu? Ik help je graag — wat het kost, hoe het werkt, of het bij jouw salon past. Vraag maar raak. Kom je er met mij niet uit? Mail Mirah Ventures via mirahventures@vellu.cc."

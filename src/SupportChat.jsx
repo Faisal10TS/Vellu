@@ -30,7 +30,7 @@ function plainText(s) {
     .replace(/\n{3,}/g, "\n\n");
 }
 
-export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting: greetingOverride, subtitle: subtitleOverride, side = "right", launcherBottom, hideLauncher = false }) {
+export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting: greetingOverride, subtitle: subtitleOverride, side = "right", launcherBottom, hideLauncher = false, className }) {
   const [open, setOpen] = useState(false);
   // Openen van buitenaf: de onderbalk van de homepage op de telefoon heeft
   // een eigen chatknop (hideLauncher verbergt dan de ronde knop). Het venster
@@ -126,7 +126,7 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
     : (side === "left" ? { left: 20, right: "auto" } : { right: 20, left: "auto" });
 
   return createPortal((
-    <>
+    <div className={className}>
       {/* Floating launcher */}
       {!open && !hideLauncher && (
         <button
@@ -235,7 +235,7 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
         </div>
       )}
       <style>{`@keyframes sc-bounce { 0%,60%,100%{transform:translateY(0);opacity:.4} 30%{transform:translateY(-4px);opacity:.9} }`}</style>
-    </>
+    </div>
   ), document.body);
 }
 
