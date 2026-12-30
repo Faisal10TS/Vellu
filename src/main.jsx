@@ -9,15 +9,15 @@ import { initSentry, ErrorBoundary } from './sentry.js'
 initSentry()
 
 // Opruimen na het shell-zelfherstel uit index.html: de cache-buster uit de
-// adresbalk halen en de eenmalige-herlaad-beveiliging weer op scherp zetten
-// (dit script draait = de shell en zijn chunks zijn weer consistent).
+// adresbalk halen. De teller van het zelfherstel blijft staan: dat dit script
+// draait zegt niets over de onderdelen die daarna nog komen (eindeloos herladen
+// op 30-12-2026). Zonder teller (geen opslag) is de parameter zelf de rem.
 try {
   const u = new URL(window.location.href)
-  if (u.searchParams.has('shellheal')) {
+  if (u.searchParams.has('shellheal') && sessionStorage.getItem('vellu_shell_healed')) {
     u.searchParams.delete('shellheal')
     window.history.replaceState(window.history.state, '', u)
   }
-  sessionStorage.removeItem('vellu_shell_healed')
 } catch { /* private mode */ }
 
 // Fallback UI when a crash bubbles all the way up. Keep it minimal + branded

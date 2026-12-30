@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, Component, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, Component, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate, useLocation, useNavigationType } from "react-router-dom";
 import { supabase, rememberStaffInviteFromUrl, readStaffInvite, claimStaffInvite, requestPasswordReset } from "./supabase.js";
 import {
@@ -12,35 +12,36 @@ import { countPageVisit } from "./pageVisit.js";
 import { useSiteFonts } from "./appFonts.js";
 import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
 import { passwordOk, passwordRefused, passwordRule } from "./passwordRule.js";
+import { lazyPart } from "./lazyPart.js";
 import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
 // ─── LAZY ROUTE CHUNKS ────────────────────────────────────────
 // Op deze branch (landing-atelier) draait de "Atelier"-richting: ivoor
 // redactioneel, ter vergelijking naast de Signature-branch. OwnerAuth blijft
 // gewoon uit LandingScreen.jsx komen.
-const LandingScreen = lazy(() => import("./LandingAtelier.jsx").then(m => ({ default: m.LandingScreen })));
-const OwnerAuth = lazy(() => import("./LandingScreen.jsx").then(m => ({ default: m.OwnerAuth })));
-const ClientApp = lazy(() => import("./ClientApp.jsx"));
-const OwnerApp = lazy(() => import("./OwnerApp.jsx"));
-const PlanSelection = lazy(() => import("./OwnerApp.jsx").then(m => ({ default: m.PlanSelection })));
-const StaffApp = lazy(() => import("./StaffApp.jsx"));
+const LandingScreen = lazyPart(() => import("./LandingAtelier.jsx"), "LandingScreen");
+const OwnerAuth = lazyPart(() => import("./LandingScreen.jsx"), "OwnerAuth");
+const ClientApp = lazyPart(() => import("./ClientApp.jsx"));
+const OwnerApp = lazyPart(() => import("./OwnerApp.jsx"));
+const PlanSelection = lazyPart(() => import("./OwnerApp.jsx"), "PlanSelection");
+const StaffApp = lazyPart(() => import("./StaffApp.jsx"));
 // Admin-only dashboard (app_admins table gating). Lazy so non-admin users
 // never download the code.
-const AdminDashboard = lazy(() => import("./AdminDashboard.jsx"));
-const PrivacyPage = lazy(() => import("./LegalPages.jsx").then(m => ({ default: m.PrivacyPage })));
-const TermsPage = lazy(() => import("./LegalPages.jsx").then(m => ({ default: m.TermsPage })));
-const ContactPage = lazy(() => import("./LegalPages.jsx").then(m => ({ default: m.ContactPage })));
-const DpaPage = lazy(() => import("./LegalPages.jsx").then(m => ({ default: m.DpaPage })));
-const GoogleIntegrationPage = lazy(() => import("./LegalPages.jsx").then(m => ({ default: m.GoogleIntegrationPage })));
+const AdminDashboard = lazyPart(() => import("./AdminDashboard.jsx"));
+const PrivacyPage = lazyPart(() => import("./LegalPages.jsx"), "PrivacyPage");
+const TermsPage = lazyPart(() => import("./LegalPages.jsx"), "TermsPage");
+const ContactPage = lazyPart(() => import("./LegalPages.jsx"), "ContactPage");
+const DpaPage = lazyPart(() => import("./LegalPages.jsx"), "DpaPage");
+const GoogleIntegrationPage = lazyPart(() => import("./LegalPages.jsx"), "GoogleIntegrationPage");
 // Beoordeel Vellu: de pagina achter de link in de beoordelingsmail aan salons
 // (token in de URL is de toegang, geen inlog). Zie src/RateVellu.jsx.
-const RateVelluPage = lazy(() => import("./RateVellu.jsx"));
+const RateVelluPage = lazyPart(() => import("./RateVellu.jsx"));
 // Betaallink zonder inloggen (08-12-2026): vellu.cc/pay/<token> uit de
 // betaalmails. Token = toegang, geen login. Zie src/PayLink.jsx.
-const PayLinkPage = lazy(() => import("./PayLink.jsx"));
+const PayLinkPage = lazyPart(() => import("./PayLink.jsx"));
 // Stempelkaart voor de klant (12-12-2026): vellu.cc/card/<token> uit de
 // klantmails en de deelknop in de salon-app. Zie src/LoyaltyCard.jsx.
-const LoyaltyCardPage = lazy(() => import("./LoyaltyCard.jsx"));
+const LoyaltyCardPage = lazyPart(() => import("./LoyaltyCard.jsx"));
 
 // ─── PLAN-TOEGANG ─────────────────────────────────────────────
 // planIsActive (incl. verlengingscoulance en de speling voor automatisch

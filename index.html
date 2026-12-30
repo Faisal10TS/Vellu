@@ -193,6 +193,8 @@
       }
       .vl-boot-bar { width: 56px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
       .vl-boot-bar > span { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--bar); animation: vl-boot-slide 1.4s ease-in-out infinite; }
+      .vl-boot-msg, .vl-boot-btn { font: 500 15px/1.4 'DM Sans', system-ui, sans-serif; text-align: center; padding: 0 24px; }
+      .vl-boot-btn { padding: 12px 24px; border: 0; border-radius: 8px; background: var(--t); color: var(--b); cursor: pointer; }
       @keyframes vl-boot-in { from { opacity: 0; } to { opacity: 1; } }
       @keyframes vl-boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
       @keyframes vl-boot-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
@@ -240,32 +242,95 @@
       // service worker) vraagt dan om bestanden die niet meer bestaan en het
       // scherm blijft wit — nog vóór React (en Sentry) start. Vang zowel het
       // falen van het hoofdscript als van lazy chunks (vite:preloadError) op
-      // en herlaad precies één keer met een cache-buster zodat de verse shell
+      // en herlaad met een cache-buster zodat de verse shell
       // wordt opgehaald. main.jsx ruimt de query-parameter daarna weer op.
+      //
+      // 30-12-2026: een iPhone opende Vellu in de seconde dat een versie live
+      // ging. Eén bestand was er nog niet, en de pagina herlaadde zichzelf
+      // eindeloos. Daarom: hooguit vier keer, met steeds meer tijd ertussen; na
+      // vijf minuten rust begint het tellen opnieuw. En eerst het bestand vers
+      // ophalen: Vercel stuurt ook een 404 onder /assets/ met "een jaar bewaren",
+      // dus alleen herladen haalt hem niet uit het geheugen van de browser.
+      //
+      // Ontbreekt een heel scherm (lazyPart.js), dan staat er toch niets en mag
+      // het wachten. Ontbreekt iets kleins in een draaiende app (scanner, Excel),
+      // dan is iemand aan het werk: meteen herladen of helemaal niet, nooit een
+      // paar tellen later midden in het afrekenen. Test: tests/nieuweversie.mjs.
       (function () {
-        var KEY = "vellu_shell_healed";
-        function healOnce() {
-          var guarded = false;
+        var KEY = "vellu_shell_healed", WAITS = [0, 2000, 5000, 10000], busy = false;
+        function refresh(url) {
+          return fetch(url, { cache: "force-cache" }).then(function (r) {
+            return r.ok ? r : fetch(url, { cache: "reload" });
+          }).catch(function () {});
+        }
+        function refreshAssets(extra) {
+          var urls = [String(extra || "")];
+          document.querySelectorAll("script[src],link[href]").forEach(function (el) { urls.push(el.src || el.href); });
+          try { performance.getEntriesByType("resource").forEach(function (r) { urls.push(r.name); }); } catch (e) {}
+          return Promise.all(urls.map(function (s) { return (s.match(/https?:\S+\/assets\/[\w.-]+\.(js|css)/) || [])[0]; })
+            .filter(function (s, i, all) { return s && s.indexOf(location.origin + "/") === 0 && all.indexOf(s) === i; })
+            .map(refresh));
+        }
+        // Lukt het niet en is de app nog niet gestart: tekst en een knop in
+        // plaats van een opstartscherm dat blijft staan.
+        function showStuck() {
+          var el = document.getElementById("vl-boot-static"), lang = "";
+          if (!el || el.querySelector("button")) return;
+          try { lang = localStorage.getItem("vellu_lang") || ""; } catch (e) {}
+          lang = (lang || navigator.language || "").slice(0, 2);
+          var words = lang === "nl" ? ["Deze pagina kon niet laden.", "Opnieuw proberen"]
+            : lang === "es" ? ["No se pudo cargar esta página.", "Reintentar"]
+            : ["This page couldn't load.", "Try again"];
+          var p = document.createElement("div"), b = document.createElement("button");
+          p.className = "vl-boot-msg"; p.setAttribute("role", "alert"); p.textContent = words[0];
+          b.className = "vl-boot-btn"; b.type = "button"; b.textContent = words[1];
+          b.onclick = function () { location.reload(); };
+          el.removeAttribute("aria-busy");
+          el.replaceChild(p, el.lastChild); el.appendChild(b);
+        }
+        // true = de pagina herlaadt zo meteen vanzelf.
+        function heal(extra, screen) {
+          if (busy) return true;
+          // Zonder internet helpt herladen niet en is het open scherm weg.
+          if (navigator.onLine === false) return false;
+          var now = Date.now(), max = screen ? WAITS.length : 1, n;
           try {
-            guarded = !!sessionStorage.getItem(KEY);
-            sessionStorage.setItem(KEY, String(Date.now()));
+            var past = [].concat(JSON.parse(sessionStorage.getItem(KEY)) || []);
+            if (now - past[past.length - 1] > 300000) past = [];
+            n = past.length;
+            if (n < max) sessionStorage.setItem(KEY, JSON.stringify(past.concat(now)));
           } catch (e) {
-            guarded = location.search.indexOf("shellheal=") !== -1;
+            // Geen opslag: dan één keer, het adres onthoudt het.
+            n = location.search.indexOf("shellheal=") === -1 ? 0 : max;
           }
-          if (guarded) return;
-          try {
-            var u = new URL(location.href);
-            u.searchParams.set("shellheal", String(Date.now()));
-            location.replace(u.toString());
-          } catch (e) { location.reload(); }
+          if (n >= max) { refreshAssets(extra); return false; }
+          busy = true;
+          setTimeout(function () {
+            var gone = false, go = function () {
+              if (gone) return;
+              gone = true;
+              // Staat deze pagina er straks nog (iemand koos "Blijven", of de
+              // verbinding viel weg), dan mag een volgende fout weer meetellen.
+              setTimeout(function () { busy = false; showStuck(); }, 12000);
+              try {
+                var u = new URL(location.href);
+                u.searchParams.set("shellheal", String(Date.now()));
+                location.replace(u.toString());
+              } catch (e) { location.reload(); }
+            };
+            setTimeout(go, screen ? 4000 : 1000);
+            refreshAssets(extra).then(go, go);
+          }, WAITS[n]);
+          return true;
         }
         addEventListener("error", function (e) {
           var t = e && e.target;
-          if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("/assets/") !== -1) healOnce();
+          if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("/assets/") !== -1 && !heal(t.src, true)) showStuck();
         }, true);
+        // preventDefault = Vite gooit de fout niet; lazyPart.js laat dan het
+        // opstartscherm staan. Anders gaat de fout naar de app, die hem meldt.
         addEventListener("vite:preloadError", function (e) {
-          if (e && e.preventDefault) e.preventDefault();
-          healOnce();
+          if (heal(e.payload && e.payload.message, window.__vlScreens > 0)) e.preventDefault();
         });
       })();
     </script>
