@@ -2356,6 +2356,17 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
           dus de iOS zwevende-balk-bug heeft niets meer om te raken (30-08). */}
       <div ref={isMobile ? markAppShell : undefined} data-app-shell={isMobile ? "" : undefined} style={{ display: "flex", ...(isMobile ? { height: "100dvh", overflow: "hidden", flexDirection: "column" } : { height: "100dvh", overflow: "hidden" }), background: c.bg, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
         {isMobile && <div style={{ flexShrink: 0 }}>{installPrompt}</div>}
+        {/* Bovenbalk op de telefoon (30-12-2026), dezelfde als in OwnerApp. Taal en
+            licht/donker stonden alleen in de zijbalk, en die is er op een telefoon
+            niet. data-app-header: geen paginaveeg, zie makeCSS. */}
+        {isMobile && (
+          <div data-app-header style={{ flexShrink: 0, zIndex: 50, padding: "max(8px, env(safe-area-inset-top, 8px)) 14px 8px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: c.bg, borderBottom: `1px solid ${c.border}` }}>
+            <div style={{ flex: 1, minWidth: 0, fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 18, fontWeight: 400, letterSpacing: "0.06em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{salonProfile.business_name}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <ThemeToggle /><LangToggle lang={lang} setLang={setLang} />
+            </div>
+          </div>
+        )}
         {/* Desktop Sidebar */}
         {!isMobile && (
           <aside style={{
@@ -2436,7 +2447,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
         {/* Main content — desktop uses its own scroll pane so the fixed sidebar
             stays put; mobile inherits the body's natural scroll. */}
-        <div ref={scrollPaneRef} style={{ flex: 1, marginLeft: isMobile ? 0 : 260, padding: isMobile ? "max(16px, env(safe-area-inset-top, 16px)) 14px 100px" : "30px 40px", overflowX: "hidden", ...(isMobile ? { minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" } : { overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }) }}>
+        <div ref={scrollPaneRef} style={{ flex: 1, marginLeft: isMobile ? 0 : 260, padding: isMobile ? "16px 14px 100px" : "30px 40px", overflowX: "hidden", ...(isMobile ? { minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" } : { overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }) }}>
           <div style={{ maxWidth: isMobile ? "100%" : 960, margin: "0 auto" }}>
           {!isMobile && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28, gap: 16, flexWrap: "wrap" }}>

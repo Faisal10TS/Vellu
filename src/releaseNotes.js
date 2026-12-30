@@ -14,6 +14,22 @@
 
 export const RELEASES = [
   {
+    // 30-12-2026: op de telefoon had de medewerkers-app geen taalknop.
+    id: "2026-12-30c",
+    date: "2026-12-30",
+    title: { nl: "Kies je taal op je telefoon", en: "Choose your language on your phone", es: "Elige tu idioma en el teléfono" },
+    items: [
+      {
+        kind: "new", audience: ["staff"],
+        text: {
+          nl: "Bovenaan de app op je telefoon kies je nu zelf je taal, en licht of donker.",
+          en: "At the top of the app on your phone you can now choose your own language, and light or dark.",
+          es: "Arriba en la app de tu teléfono ahora eliges tu idioma y el modo claro u oscuro.",
+        },
+      },
+    ],
+  },
+  {
     // 30-12-2026: een salon paste het adres van een teamlid aan en "Wachtwoord
     // vergeten?" gaf niets. Zie loginActie in create-staff-account.
     id: "2026-12-30b",
