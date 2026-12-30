@@ -4413,8 +4413,11 @@ const planMatrix = (lang) => {
   ];
 };
 
-function PlanCompareTable({ lang, accent = ACCENT, defaultOpen = false }) {
-  const { colors: c } = useTheme();
+// colors: vaste kleuren voor een pagina die niet met het app-thema meegaat
+// ("Kies een plan" is altijd licht; met de donkere themakleuren was de tekst weg).
+function PlanCompareTable({ lang, accent = ACCENT, defaultOpen = false, colors }) {
+  const { colors: thema } = useTheme();
+  const c = colors || thema;
   const [open, setOpen] = useState(defaultOpen);
   const nl = lang === "nl";
   const es = lang === "es";

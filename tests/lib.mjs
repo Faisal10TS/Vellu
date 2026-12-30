@@ -221,7 +221,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*" };
     if (q.method() === "OPTIONS") return q.respond({ status: 204, headers: cors });
     const a = antwoord(S, q, u);
-    if (S.traag && q.method() !== "GET") return wacht(S.traag).then(() => q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) })).catch(() => {}); // traag internet
+    if (S.traag && q.method() !== "GET" && (!S.traagBij || u.pathname.endsWith(S.traagBij))) return wacht(S.traag).then(() => q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) })).catch(() => {}); // traag internet
     return a ? q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) }) : q.abort();
   });
 

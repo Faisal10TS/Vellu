@@ -73,6 +73,38 @@ export const delen = {
       (async () => { const m = await kijk("/contact", "iphone"); t.goed("contact op de telefoon: gewone maat", m.breed === 342 && m.buiten <= 0, JSON.stringify(m)); })(),
     ]);
   } },
+  // Zelfde vraag (Faisal 30-12: "yes put those on 90 too"), voor de schermen na het registreren.
+  "welkom, betaling, kies een plan en introductie: op een laptop op 90% en in het midden": { doe: async (t) => {
+    const leeg = { plan: null, subscription_status: null, mollie_subscription_id: null, mollie_customer_id: null, plan_expires_at: null, trial_ends_at: null };
+    const SCHERM = {
+      welkom: ["/owner?a=1", "[data-trial-autostart=starting] [data-welcome-block]", (S) => { Object.assign(S.profiel, leeg, { trial_used: false }); S.traag = 60000; S.traagBij = "/start-trial"; }], // blijft op het wachtscherm staan
+      betaling: ["/owner?subscription=success", "[data-welcome-block]", (S) => Object.assign(S.profiel, leeg, { trial_used: true })],
+      plannen: ["/owner?a=1", "[data-plans-block]", (S) => Object.assign(S.profiel, leeg, { trial_used: true })],
+      introductie: ["/owner?a=1", "[data-onboarding-card]", (S) => { S.profiel.onboarding_done_at = null; S.diensten = []; }],
+    };
+    const kijk = async (scherm, width, height, { oud, stappen = 0 } = {}) => {
+      const [adres, blok, vooraf] = SCHERM[scherm], tel = width < 700, h = await open(t, { scherm, apparaat: tel ? "iphone" : "laptop", adres, vooraf }), p = h.p; await p.setViewport({ width, height, deviceScaleFactor: 1, isMobile: tel, hasTouch: tel });
+      if (oud) { await p.evaluateOnNewDocument(() => { delete Element.prototype.currentCSSZoom; }); await p.reload({ waitUntil: "domcontentloaded" }); }
+      await p.waitForSelector(blok, { timeout: 20000 }); await wacht(700);
+      for (let i = 0; i < stappen; i++) { await p.evaluate(() => [...document.querySelectorAll("[data-onboarding-card] button:not([data-onboarding-pricelist-open])")].at(-1).click()); await wacht(600); }
+      const m = await p.evaluate((blok) => { const b = document.querySelector(blok).getBoundingClientRect(), kop = document.querySelector(".atelier .lang-toggle, .atelier .btn-ghost")?.getBoundingClientRect(); return { zoom: getComputedStyle(document.querySelector(blok)).zoom, rand: getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(document.querySelector(".atelier")).backgroundColor, breed: Math.round(b.width), naast: Math.round(b.left - (innerWidth - b.right)), boven: Math.round(b.top), onder: Math.round(innerHeight - b.bottom), kop: Math.round(kop?.bottom ?? 0), stap: document.querySelector("[data-onboarding-step]")?.textContent, ruimte: Math.round(document.documentElement.scrollHeight - scrollY - b.bottom) }; }, blok);
+      await h.dicht(); return m;
+    };
+    const midden = (m) => Math.abs(m.naast) <= 1 && Math.abs(m.boven - m.onder) <= 2 && m.boven > m.kop;
+    const rij = [
+      ["welkom", 1536, 695, (m) => midden(m) && m.zoom === "0.9"], ["betaling", 1536, 695, (m) => midden(m) && m.zoom === "0.9"],
+      ["plannen", 1536, 695, (m) => m.breed === 648 && Math.abs(m.naast) <= 1 && m.boven > m.kop + 20 && m.ruimte >= 40], ["plannen", 1920, 1000, (m) => m.breed === 720 && midden(m)], ["plannen", 390, 664, (m) => m.breed === 342 && Math.abs(m.naast) <= 1 && m.boven > m.kop + 20],
+      ["introductie", 1536, 695, (m) => m.breed === 468 && midden(m) && m.rand], ["introductie", 1920, 950, (m) => m.breed === 520 && midden(m)], ["introductie", 390, 664, (m) => m.breed === 350 && midden(m)], ["introductie", 1536, 695, (m) => m.breed === 520 && midden(m), { oud: true }],
+      ["introductie", 1536, 695, (m) => /^3/.test(m.stap) && m.breed === 468 && Math.abs(m.naast) <= 1 && m.boven > m.kop && m.ruimte >= 32, { stappen: 2 }], // openingstijden: hoger dan het scherm
+    ];
+    await Promise.all([0, 1, 2, 3].map(async (i) => { for (let n = i; n < rij.length; n += 4) { const [scherm, w, hoog, klopt, meer] = rij[n], m = await kijk(scherm, w, hoog, meer); t.goed(`${scherm} ${w}x${hoog}${meer ? " " + Object.keys(meer) : ""}`, klopt(m), JSON.stringify(m)); } }));
+    // De pagina is altijd licht, ook als de app op donker staat (de standaard): de vergelijktabel moet dan leesbaar zijn.
+    const d = await open(t, { scherm: "plannen", adres: "/owner?a=1", donker: true, vooraf: SCHERM.plannen[2] }), knop = "[data-plans-block] button[aria-expanded]"; await d.p.waitForSelector(knop, { timeout: 20000 }); await d.p.evaluate((k) => document.querySelector(k).click(), knop); await wacht(500);
+    const flets = await d.p.evaluate((k) => { const rgba = (s) => { const g = s.match(/[\d.]+/g).map(Number); return g.length < 4 ? [...g, 1] : g; }, over = ([r, g, b, a], o) => [r, g, b].map((x, i) => x * a + o[i] * (1 - a)), licht = (q) => { const [r, g, b] = q.map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const vak = document.querySelector(k).nextElementSibling, grond = over(rgba(getComputedStyle(vak).backgroundColor), rgba(getComputedStyle(document.querySelector(".atelier")).backgroundColor)), L = licht(grond), tekst = [...vak.querySelectorAll("*")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim().length > 1));
+      return { teksten: tekst.length, flets: tekst.filter((e) => { const l = licht(over(rgba(getComputedStyle(e).color), grond)); return (Math.max(l, L) + 0.05) / (Math.min(l, L) + 0.05) < 3; }).map((e) => e.textContent).slice(0, 4) }; }, knop);
+    t.goed("vergelijktabel leesbaar als de app op donker staat", flets.teksten > 15 && !flets.flets.length, JSON.stringify(flets)); await d.dicht();
+  } },
   // Op een te kleine foto (of een halve maat) zijn de kleine letters in de telefoons niet te lezen.
   "homepage: foto's in de salontelefoons scherp": { doe: async (t) => { await Promise.all([["laptop", 1920, 1], ["laptop", 1536, 1.25], ["laptop", 1440, 2], ["iphone", 390, 3]].map(async ([apparaat, breed, dichtheid]) => {
     const h = await open(t, { scherm: "pagina", apparaat, adres: "/", ingelogd: false }), p = h.p, naam = breed + " op " + dichtheid; await p.setViewport({ width: breed, height: 844, deviceScaleFactor: dichtheid, isMobile: apparaat === "iphone", hasTouch: apparaat === "iphone" });

@@ -72,6 +72,7 @@ import { newsletterBack } from "./newsletterBack.js";
 import WaIcon from "./WaIcon.jsx";
 import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
 import { cleanCode, codeHits, normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
+import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
 
 // Barcode scannen (kassa + productformulier). Op een computer staat eerst de
 // vaste scanner klaar (scanInput.js), op telefoon en tablet meteen de camera.
@@ -3253,9 +3254,10 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
     return (
       <Layout>
         <AtelierSkin />
+        <style>{SITE_ZOOM_CSS}</style>
         <div className="atelier" data-trial-autostart={autoStarting ? "starting" : "loading"} style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, textAlign: "center", position: "relative" }}>
           {/* Altijd een uitweg, ook als het wachten lang duurt. */}
-          <div style={{ position: "absolute", top: 24, right: 24, maxWidth: "calc(100% - 48px)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+          <div className={SITE_ZOOM_90_CLASS} style={{ position: "absolute", top: "calc(24px + env(safe-area-inset-top, 0px))", right: 24, maxWidth: "calc(100% - 48px)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             <button className="btn-ghost" data-trial-autostart-logout style={{ fontSize: 10, padding: "6px 14px", width: "auto" }} onClick={onLogout}>{t.logout}</button>
             {user?.email && (
               <div style={{ fontSize: 11, color: c.textLabel, textAlign: "right", wordBreak: "break-all" }}>
@@ -3263,6 +3265,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
               </div>
             )}
           </div>
+          <div data-welcome-block className={SITE_ZOOM_90_CLASS} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
           <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {autoStarting ? L("Welkom bij Vellu!", "Welcome to Vellu!", "¡Bienvenido a Vellu!") : L("Een momentje", "One moment", "Un momento")}
           </div>
@@ -3272,6 +3275,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
             </div>
           )}
           <div style={{ marginTop: 28, width: 32, height: 32, border: `2px solid ${c.border}`, borderTopColor: accent, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+          </div>
         </div>
       </Layout>
     );
@@ -3297,7 +3301,9 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
     return (
       <Layout>
         <AtelierSkin />
+        <style>{SITE_ZOOM_CSS}</style>
         <div className="atelier" style={{ background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, textAlign: "center" }}>
+          <div data-welcome-block className={SITE_ZOOM_90_CLASS} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
           {postCheckout !== "checking" && <div style={{ marginBottom: 24 }}><NavIcon name="check" size={48} color={c.success} /></div>}
           <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 12 }}>
             {title}
@@ -3314,6 +3320,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
           ) : (
             <div style={{ marginTop: 28, width: 32, height: 32, border: `2px solid ${c.border}`, borderTopColor: accent, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
           )}
+          </div>
         </div>
       </Layout>
     );
@@ -3343,18 +3350,21 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
   return (
     <Layout>
       <AtelierSkin />
+      <style>{SITE_ZOOM_CSS}</style>
       <ToastContainer toasts={toast.toasts} />
       <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} ring />
       <div className="atelier" style={{
         background: c.bg, minHeight: "100dvh", display: "flex", flexDirection: "column",
-        alignItems: "center", padding: "0 24px 40px",
+        alignItems: "center", padding: "0 24px",
         fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, position: "relative"
       }}>
 
         <div style={{ position: "absolute", top: "10%", left: "50%", transform: "translateX(-50%)", width: "80%", maxWidth: 600, height: "50%", background: `radial-gradient(ellipse at center, ${accent}08 0%, transparent 70%)`, pointerEvents: "none" }} />
 
-        {/* Header */}
-        <div style={{ width: "100%", maxWidth: 720, padding: "24px 0", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
+        {/* Header. Kop en onderrand delen de vrije ruimte gelijk (allebei
+            flex 1 1 0), zo staat het blok ertussen midden op het scherm. */}
+        <div style={{ flex: "1 1 0px", width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}>
+        <div className={SITE_ZOOM_90_CLASS} style={{ width: "100%", maxWidth: 720, padding: "calc(24px + env(safe-area-inset-top, 0px)) 0 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
           <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1 }}>vellu</div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {/* Geen thema-toggle: dit scherm draagt de vaste Atelier-huid. */}
@@ -3365,14 +3375,18 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
         {/* Met welk adres ben je ingelogd (08-12-2026): wie hier met een
             tweede account belandt, ziet meteen welk. */}
         {user?.email && (
-          <div style={{ width: "100%", maxWidth: 720, marginTop: -14, marginBottom: 8, textAlign: "right", fontSize: 11, color: c.textLabel, wordBreak: "break-all", flexShrink: 0 }}>
+          <div className={SITE_ZOOM_90_CLASS} style={{ width: "100%", maxWidth: 720, marginTop: -14, marginBottom: 8, textAlign: "right", fontSize: 11, color: c.textLabel, wordBreak: "break-all", flexShrink: 0 }}>
             {lang === "nl" ? "Ingelogd als " : lang === "es" ? "Sesión iniciada como " : "Signed in as "}{user.email}
           </div>
         )}
+        {/* Lucht boven de kroon. Geen padding: dat telt bij flex 1 1 0 dubbel en schuift het midden op. */}
+        <div style={{ height: 18, flexShrink: 0 }} />
+        </div>
 
-        <div style={{ maxWidth: 720, width: "100%", position: "relative", zIndex: 10, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }} className="fade-up">
+        <div data-plans-block style={{ maxWidth: 720, width: "100%", position: "relative", zIndex: 10, flex: "0 0 auto" }} className={`fade-up ${SITE_ZOOM_90_CLASS}`}>
           <div style={{ textAlign: "center", marginBottom: 28 }}>
-            <div style={{ marginBottom: 16 }}><NavIcon name="crown" size={36} color={accent} /></div>
+            {/* -8: de lege rand boven in het icoon telt niet mee voor het midden. */}
+            <div style={{ margin: "-8px 0 16px" }}><NavIcon name="crown" size={36} color={accent} /></div>
             <div style={{ fontFamily: "var(--app-display-font, 'Cormorant Garamond', serif)", fontSize: 32, fontWeight: 300, marginBottom: 8 }}>{t.choosePlan}</div>
             <div style={{ fontSize: 13, color: c.textLabel }}>
               {canTrial
@@ -3473,7 +3487,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
           {/* Full feature comparison so the plan choice never needs a
               support question — collapsed by default. */}
           <div style={{ marginBottom: 20 }}>
-            <PlanCompareTable lang={lang} accent={accent} />
+            <PlanCompareTable lang={lang} accent={accent} colors={c} />
           </div>
 
           <div style={{ textAlign: "center", color: c.textMuted, fontSize: 11 }}>
@@ -3499,6 +3513,7 @@ function PlanSelection({ user, lang, setLang, onLogout }) {
                   : "Secure payment via iDEAL, card or another method Mollie offers on the payment page — powered by Mollie.")}
           </div>
         </div>
+        <div aria-hidden="true" style={{ flex: "1 1 0px", minHeight: 40 }} />
       </div>
     </Layout>
   );
@@ -4050,18 +4065,32 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
   return (
     <Layout>
       <AtelierSkin />
+      {/* De app houdt rechts 12px vrij voor de schuifbalk (html.vl-bars). Hier links
+          ook, in de kleur van de pagina: anders staat de kaart 6px uit het midden. */}
+      <style>{`
+        ${SITE_ZOOM_CSS}
+        @media (hover: hover) and (pointer: fine) {
+          html.vl-bars:has([data-onboarding]) { scrollbar-gutter: stable both-edges; background: ${c.bg} !important; /* ThemeProvider zet hem op het element zelf */ }
+          html.vl-bars:has([data-onboarding])::-webkit-scrollbar-thumb, html.vl-bars:has([data-onboarding]) > body::-webkit-scrollbar-thumb { background-color: ${c.text}4d; }
+          @supports not selector(::-webkit-scrollbar) { html.vl-bars:has([data-onboarding]) { scrollbar-color: ${c.text}4d transparent; } }
+        }
+      `}</style>
       <ToastContainer toasts={toast.toasts} />
 
-      <div className="atelier" data-onboarding style={{ background: c.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, display: "flex", flexDirection: "column", alignItems: "center", padding: "0 20px calc(32px + env(safe-area-inset-bottom, 0px))", position: "relative", boxSizing: "border-box" }}>
+      <div className="atelier" data-onboarding style={{ background: c.bg, minHeight: "100dvh", fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text, display: "flex", flexDirection: "column", alignItems: "center", padding: "0 20px", position: "relative", boxSizing: "border-box" }}>
         <div aria-hidden="true" style={{ position: "absolute", top: "8%", left: "50%", transform: "translateX(-50%)", width: "80%", maxWidth: 600, height: "46%", background: `radial-gradient(ellipse at center, ${accent}0d 0%, transparent 70%)`, pointerEvents: "none" }} />
 
-        {/* Kop: woordmerk + taal. Geen themaknop: vaste Atelier-huid. */}
-        <div style={{ width: "100%", maxWidth: 520, padding: "calc(22px + env(safe-area-inset-top, 0px)) 0 22px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0, position: "relative", zIndex: 5 }}>
+        {/* Kop: woordmerk + taal. Geen themaknop: vaste Atelier-huid. Kop en
+            onderrand delen de vrije ruimte gelijk (allebei flex 1 1 0), zo
+            staat de kaart ertussen midden op het scherm. */}
+        <div style={{ flex: "1 1 0px", width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}>
+        <div className={SITE_ZOOM_90_CLASS} style={{ width: "100%", maxWidth: 520, padding: "calc(22px + env(safe-area-inset-top, 0px)) 0 22px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0, position: "relative", zIndex: 5 }}>
           <div style={{ fontFamily: "'Oswald',sans-serif", fontSize: 30, fontWeight: 400, letterSpacing: "0.02em", lineHeight: 1, color: INK }}>vellu</div>
           {setLang && <LangToggle lang={lang} setLang={setLang} />}
         </div>
+        </div>
 
-        <div style={{ width: "100%", maxWidth: 520, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", position: "relative", zIndex: 5 }} className="fade-up">
+        <div style={{ width: "100%", maxWidth: 520, flex: "0 0 auto", position: "relative", zIndex: 5 }} className={`fade-up ${SITE_ZOOM_90_CLASS}`}>
           <div data-onboarding-card style={{ background: c.bgCard, border: `1px solid ${AT.PUTTY}`, borderRadius: 16, padding: "clamp(22px, 4vw, 34px)", boxShadow: "0 26px 46px -28px rgba(69,58,43,0.55), 0 2px 4px rgba(69,58,43,0.05)" }}>
 
           {/* Voortgang */}
@@ -4202,6 +4231,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
           )}
           </div>
         </div>
+        <div aria-hidden="true" style={{ flex: "1 1 0px", minHeight: "calc(32px + env(safe-area-inset-bottom, 0px))" }} />
       </div>
     </Layout>
   );
