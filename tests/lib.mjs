@@ -224,6 +224,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
   p.on("request", (q) => {
     const u = new URL(q.url());
     const weg = u.hostname === "localhost" && S.weg?.(u.pathname, u.search); // onderdeel dat (nog) niet op de server staat; een getal = dat antwoord
+    if (weg === "geen internet") return q.abort("internetdisconnected"); // wel wifi: de browser zelf denkt dat hij online is
     if (weg) return q.respond({ status: weg === true ? 404 : weg, headers: { "Cache-Control": "public, max-age=31536000, immutable" }, body: weg === 204 ? "" : "weg" });
     if (u.hostname === "localhost" || u.protocol === "data:" || u.protocol === "blob:") return q.continue();
     if (!u.hostname.endsWith("supabase.co")) return q.abort();

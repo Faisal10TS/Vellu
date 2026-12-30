@@ -13,6 +13,7 @@ import { useSiteFonts } from "./appFonts.js";
 import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
 import { passwordOk, passwordRefused, passwordRule } from "./passwordRule.js";
 import { lazyPart } from "./lazyPart.js";
+import PartNotice from "./PartNotice.jsx";
 import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
 // ─── LAZY ROUTE CHUNKS ────────────────────────────────────────
@@ -1644,6 +1645,7 @@ export default function VelluApp() {
       <ThemeProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <PartNotice lang={lang} />
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<AppInner lang={lang} setLang={setLangPersist} />} />

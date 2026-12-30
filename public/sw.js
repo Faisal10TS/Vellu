@@ -13,7 +13,8 @@
 // gaf tot vandaag 200+index.html terug voor verdwenen /assets/-chunks, en die
 // HTML werd hier onder de .js-URL gecachet (witte-scherm-incident).
 // v5 (2026-12-29): tik op een melding opent die afspraak (zie notificationclick).
-const CACHE_NAME = 'vellu-v5';
+// v6 (2026-12-30): ook ?shellheal= is gewoon dezelfde pagina (zie samePage).
+const CACHE_NAME = 'vellu-v6';
 // Het briefje met de link van de aangetikte melding; zelfde namen in src/pushLink.js.
 const NOTE_CACHE = 'vellu-open', NOTE_KEY = '/__open';
 
@@ -121,20 +122,22 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;   // never touch Supabase et al
   if (url.pathname.startsWith('/api/')) return;      // our own serverless routes
 
+  // ?appt= (tik op een melding) en ?shellheal= (herladen door index.html) zijn
+  // dezelfde pagina zonder dat stukje: niet elke keer een eigen kopie bewaren, en
+  // zonder internet de kopie van die pagina geven, niet een oude startpagina.
+  const samePage = url.searchParams.has('appt') || url.searchParams.has('shellheal');
   event.respondWith((async () => {
     try {
       const response = await fetch(req);
       // Only cache real, complete same-origin responses. `basic` excludes
       // opaque/CORS results; a 206 partial would corrupt the cache.
-      // ?appt= (tik op een melding) is dezelfde pagina als /owner: niet voor
-      // elke afspraak een eigen kopie bewaren.
-      if (response && response.status === 200 && response.type === 'basic' && !url.searchParams.has('appt')) {
+      if (response && response.status === 200 && response.type === 'basic' && !samePage) {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
       }
       return response;
     } catch (err) {
-      const cached = await caches.match(url.searchParams.has('appt') ? url.pathname : req);
+      const cached = await caches.match(samePage ? url.pathname : req);
       if (cached) return cached;
       // A navigation with nothing cached still has to render something — fall
       // back to the app shell so the SPA can boot and show its own login/error

@@ -252,10 +252,10 @@
       // ophalen: Vercel stuurt ook een 404 onder /assets/ met "een jaar bewaren",
       // dus alleen herladen haalt hem niet uit het geheugen van de browser.
       //
-      // Ontbreekt een heel scherm (lazyPart.js), dan staat er toch niets en mag
-      // het wachten. Ontbreekt iets kleins in een draaiende app (scanner, Excel),
-      // dan is iemand aan het werk: meteen herladen of helemaal niet, nooit een
-      // paar tellen later midden in het afrekenen. Test: tests/nieuweversie.mjs.
+      // Dit geldt alleen voor een heel scherm (lazyPart.js): dan staat er toch
+      // niets. Ontbreekt iets kleins in een draaiende app (scanner, Excel), dan is
+      // iemand aan het werk en herlaadt Vellu nooit vanzelf; de salon krijgt een
+      // briefje met een knop (PartNotice.jsx). Test: tests/nieuweversie.mjs.
       (function () {
         var KEY = "vellu_shell_healed", WAITS = [0, 2000, 5000, 10000], busy = false;
         function refresh(url) {
@@ -289,11 +289,11 @@
           el.replaceChild(p, el.lastChild); el.appendChild(b);
         }
         // true = de pagina herlaadt zo meteen vanzelf.
-        function heal(extra, screen) {
+        function heal(extra) {
           if (busy) return true;
           // Zonder internet helpt herladen niet en is het open scherm weg.
           if (navigator.onLine === false) return false;
-          var now = Date.now(), max = screen ? WAITS.length : 1, n;
+          var now = Date.now(), max = WAITS.length, n;
           try {
             var past = [].concat(JSON.parse(sessionStorage.getItem(KEY)) || []);
             if (now - past[past.length - 1] > 300000) past = [];
@@ -318,19 +318,30 @@
                 location.replace(u.toString());
               } catch (e) { location.reload(); }
             };
-            setTimeout(go, screen ? 4000 : 1000);
+            setTimeout(go, 4000);
             refreshAssets(extra).then(go, go);
           }, WAITS[n]);
           return true;
         }
+        // Alleen een briefje als Vellu bereikbaar is: wifi zonder internet lost
+        // verversen niet op. HEAD, want die beantwoordt de service worker nooit
+        // uit zijn eigen voorraad.
+        function missingPart(extra) {
+          refreshAssets(extra);
+          fetch("/", { method: "HEAD", cache: "no-store" }).then(function (r) {
+            if (r.ok) dispatchEvent(new Event("vellu:part-missing"));
+          }).catch(function () {});
+        }
         addEventListener("error", function (e) {
           var t = e && e.target;
-          if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("/assets/") !== -1 && !heal(t.src, true)) showStuck();
+          if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("/assets/") !== -1 && !heal(t.src)) showStuck();
         }, true);
         // preventDefault = Vite gooit de fout niet; lazyPart.js laat dan het
         // opstartscherm staan. Anders gaat de fout naar de app, die hem meldt.
         addEventListener("vite:preloadError", function (e) {
-          if (heal(e.payload && e.payload.message, window.__vlScreens > 0)) e.preventDefault();
+          var msg = e.payload && e.payload.message;
+          if (!(window.__vlScreens > 0)) missingPart(msg);
+          else if (heal(msg)) e.preventDefault();
         });
       })();
     </script>

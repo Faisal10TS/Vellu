@@ -10073,13 +10073,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const blockedDirty = inSettingsView && showBlockedForm && settingsJson(newBlocked) !== settingsJson(blockedBase);
   const unsavedTabs = [...settingsDirtyTabs, ...((exceptionDirty || blockedDirty) && !settingsDirtyTabs.includes("planning") ? ["planning"] : []), ...(staffDirty ? ["team"] : [])];
   const unsaved = unsavedTabs.length > 0;
-  // Pagina sluiten of herladen met iets niet opgeslagen: de vraag van de browser.
+  // Pagina sluiten of herladen met iets niet opgeslagen, of terwijl een verkoop
+  // nog wordt geboekt (een kadobon is dan al afgeboekt): de vraag van de browser.
   useEffect(() => {
-    if (!unsaved) return;
-    const onUnload = (e) => { if (allowUnloadRef.current) return; e.preventDefault(); e.returnValue = ""; };
+    if (!unsaved && !kassaCheckoutBusy) return;
+    const onUnload = (e) => { if (allowUnloadRef.current && !kassaCheckoutBusy) return; e.preventDefault(); e.returnValue = ""; };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
-  }, [unsaved]);
+  }, [unsaved, kassaCheckoutBusy]);
+  // Zolang staat de knop Ververs in het briefje (PartNotice.jsx) uit.
+  useEffect(() => {
+    const tell = (busy) => { window.__vlSaving = busy; window.dispatchEvent(new Event("vellu:saving")); };
+    tell(kassaCheckoutBusy);
+    return () => tell(false);
+  }, [kassaCheckoutBusy]);
   // { target: een view of "__logout" } zolang "Wijzigingen opslaan?" openstaat.
   const [leaveAsk, setLeaveAsk] = useState(null);
   const [leaveSaving, setLeaveSaving] = useState(false);
