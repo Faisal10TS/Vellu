@@ -70,7 +70,7 @@ export function homeMainHtml(lang) {
   out.push(`<h2>${esc(showcase.title)}</h2>`);
   out.push(`<p>${esc(showcase.sub)}</p>`);
   out.push(`<ul>${li(showcase.salons.map((s) => [
-    `<a href="/${esc(s.slug)}"><img src="/showcase/${esc(s.slug)}.jpg" alt="${esc(s.alt)}" width="546" height="1181" loading="lazy"></a>`,
+    `<a href="/${esc(s.slug)}"><img src="/showcase/${esc(s.slug)}.jpg" alt="${esc(s.alt)}" width="564" height="1077" loading="lazy"></a>`,
     `<h3>${esc(s.name)}</h3>`,
     `<p>${esc(s.place)}</p>`,
     `<p>${esc(s.what)}</p>`,

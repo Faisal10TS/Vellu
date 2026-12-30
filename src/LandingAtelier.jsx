@@ -1419,13 +1419,15 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
           .at-finder-pre.gone { grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease; }
           .at-finder-label { animation: atFindFade 0.5s ease backwards; }
           @media (prefers-reduced-motion: reduce) { .at-finder, .at-finder.open, .at-finder-inner, .at-finder.open .at-finder-inner, .at-finder-pre, .at-finder-pre.gone { transition: none; } .at-finder.entering [data-salon-search-wrap], .at-finder.entering .salon-strip > *, .at-finder .salon-strip[data-salon-late], .at-finder-label { animation: none; } }
-          .at-show-row { display: flex; justify-content: center; align-items: flex-start; gap: clamp(22px, 4vw, 56px); margin-top: 8px; }
+          .at-show-row { display: flex; justify-content: center; align-items: flex-start; gap: clamp(22px, 3.2vw, 46px); margin-top: 8px; }
           .at-show-item.mid { margin-top: -26px; }
-          .at-show-phone { width: 214px; border-radius: 40px; padding: 9px; background: linear-gradient(140deg, #6a6a72 0%, #23232a 22%, #0e0e11 58%, #4a4a53 100%); box-shadow: 0 40px 70px -30px rgba(40,30,20,0.65), inset 0 1.4px 0 rgba(255,255,255,0.2), inset 0 0 0 1px rgba(255,255,255,0.08); transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+          /* Groter en met de tekst van een smal toestel (30-12-2026): op 214px was
+             een salonpagina half zo groot en waren kleine letters niet te lezen. */
+          .at-show-phone { box-sizing: border-box; width: clamp(214px, 26.5vw, 300px); border-radius: 48px; padding: 9px; background: linear-gradient(140deg, #6a6a72 0%, #23232a 22%, #0e0e11 58%, #4a4a53 100%); box-shadow: 0 40px 70px -30px rgba(40,30,20,0.65), inset 0 1.4px 0 rgba(255,255,255,0.2), inset 0 0 0 1px rgba(255,255,255,0.08); transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
           .at-show-item a:hover .at-show-phone { transform: translateY(-6px); }
-          .at-show-screen { border-radius: 31px; overflow: hidden; aspect-ratio: 390 / 790; background: #F7F4EF; display: flex; flex-direction: column; }
-          .at-show-bar { flex: 0 0 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px 0 24px; font-family: var(--body-font, 'Jost', sans-serif); font-size: 10px; font-weight: 600; position: relative; }
-          .at-show-island { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); width: 62px; height: 17px; border-radius: 20px; background: #000; }
+          .at-show-screen { border-radius: 39px; overflow: hidden; aspect-ratio: 390 / 790; background: #F7F4EF; display: flex; flex-direction: column; }
+          .at-show-bar { flex: 0 0 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px 0 28px; font-family: var(--body-font, 'Jost', sans-serif); font-size: 10px; font-weight: 600; position: relative; }
+          .at-show-island { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); width: clamp(62px, 6.8vw, 78px); height: 20px; border-radius: 20px; background: #000; }
           .at-show-screen img { width: 100%; flex: 1; min-height: 0; object-fit: cover; object-position: top center; display: block; }
           @media (max-width: 760px) {
             /* overflow-y: hidden (Faisal 17-11): met alleen overflow-x: auto
@@ -1440,7 +1442,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                22px omhoog in beeld. Op de telefoon staan ze gewoon stil. */
             .at-show-row > * { scroll-snap-align: center; flex: 0 0 auto; opacity: 1 !important; transform: none !important; }
             .at-show-item.mid { margin-top: 0; }
-            .at-show-phone { width: 200px; }
+            .at-show-phone { width: min(272px, 72vw); }
           }
           .at-cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px 120px; align-items: center; }
           @media (max-width: 560px) { .at-cmp-row { grid-template-columns: minmax(0, 1fr) 70px 92px; } .at-cmp-plan { font-size: 9.5px !important; letter-spacing: 0.04em !important; } .at-cmp-price { font-size: 16px !important; } }
@@ -1653,7 +1655,7 @@ function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {}
                               <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 1.5 }}>{[3, 5, 7, 9].map((h) => <span key={h} style={{ width: 2.2, height: h, borderRadius: 1, background: ink }} />)}<span style={{ width: 15, height: 8, borderRadius: 2.5, border: `1px solid ${ink}`, marginLeft: 4, padding: 1, boxSizing: "border-box", display: "inline-block" }}><span style={{ display: "block", width: "70%", height: "100%", borderRadius: 1, background: ink }} /></span></span>
                             </div>
                           ); })()}
-                          <img src={`/showcase/${s.slug}.jpg`} alt={s.alt} loading="lazy" decoding="async" width="546" height="1181" />
+                          <img src={`/showcase/${s.slug}.jpg`} srcSet={[282, 353, 423, 564, 846].map((w) => `/showcase/${s.slug}-${w}.webp ${w}w`).join(", ")} sizes="(max-width: 760px) min(254px, calc(72vw - 18px)), clamp(196px, calc(26.5vw - 18px), 282px)" alt={s.alt} loading="lazy" decoding="async" width="564" height="1077" />
                         </div>
                       </div>
                     </a>

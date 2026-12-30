@@ -26,6 +26,14 @@ export const delen = {
     }
     await h.dicht();
   } },
+  // Op een te kleine foto (of een halve maat) zijn de kleine letters in de telefoons niet te lezen.
+  "homepage: foto's in de salontelefoons scherp": { doe: async (t) => { await Promise.all([["laptop", 1440, 1], ["laptop", 1360, 1.125], ["laptop", 1440, 2], ["iphone", 390, 3]].map(async ([apparaat, breed, dichtheid]) => {
+    const h = await open(t, { scherm: "pagina", apparaat, adres: "/", ingelogd: false }), p = h.p, naam = breed + " op " + dichtheid; await p.setViewport({ width: breed, height: 844, deviceScaleFactor: dichtheid, isMobile: apparaat === "iphone", hasTouch: apparaat === "iphone" });
+    await p.waitForSelector(".at-show-row img", { timeout: 20000 }); await p.$eval(".at-show-row", (e) => e.scrollIntoView({ block: "center" }));
+    const u = await p.evaluate(async () => { const l = [...document.querySelectorAll(".at-show-row img")]; for (const i of l) { i.loading = "eager"; await i.decode().catch(() => {}); } const maat = (s) => new Promise((k) => { const i = new Image(); i.onload = () => k(i.naturalWidth); i.onerror = () => k(0); i.src = s; }); return Promise.all(l.map(async (i) => ({ foto: i.currentSrc.split("/").pop(), echt: await maat(i.currentSrc), nodig: i.clientWidth * devicePixelRatio, smal: i.clientWidth }))); });
+    t.goed(naam + ": drie salons", u.length === 3, u.length); for (const f of u) { t.goed(naam + ": " + f.foto + " groot genoeg", f.echt >= f.nodig * 0.97, JSON.stringify(f)); t.goed(naam + ": telefoon groot genoeg om te lezen", f.smal >= 250, f.smal); }
+    await h.dicht();
+  })); } },
   // Wie de voorbeeldpagina bekijkt, houdt vellu.cc open: elke link ernaartoe is een nieuw tabblad.
   // We vangen de klik op het laatst op, anders laadt dat tabblad de echte gegevens.
   "homepage: voorbeeldpagina in een nieuw tabblad": { doe: async (t) => {
