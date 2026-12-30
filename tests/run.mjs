@@ -14,7 +14,7 @@ import { HIER, PROJECT, cameraHtml, chromePad, hoofdmap, laadPuppeteer, puppetee
 import { bewijsPad, vanMap } from "./kenmerk.mjs";
 
 const delen = {};
-for (const f of ["reken", "schermen", "boeken", "scanner", "tellen", "melding", "team", "saloncomputer", "planning", "nieuwsbrief", "mail", "beheer"]) Object.assign(delen, (await import(`./${f}.mjs`)).delen);
+for (const f of ["reken", "schermen", "boeken", "scanner", "tellen", "melding", "team", "teamlogin", "saloncomputer", "planning", "nieuwsbrief", "mail", "beheer"]) Object.assign(delen, (await import(`./${f}.mjs`)).delen);
 const arg = process.argv.slice(2);
 
 // ── Eén onderdeel, in een eigen proces met een eigen Chrome ───────────

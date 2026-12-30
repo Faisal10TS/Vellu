@@ -11,6 +11,7 @@ import { clearApptLink, startApptLinks } from "./pushLink.js";
 import { countPageVisit } from "./pageVisit.js";
 import { useSiteFonts } from "./appFonts.js";
 import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
+import { passwordOk, passwordRefused, passwordRule } from "./passwordRule.js";
 import { langFromBrowser, salonNamePlace, sortServicesForPage } from "./salonPage.js";
 
 // ─── LAZY ROUTE CHUNKS ────────────────────────────────────────
@@ -516,7 +517,7 @@ function SetPasswordScreen({ lang, c, expired, email, onDone }) {
   const opslaan = async () => {
     if (busy) return;
     setErr("");
-    if (pw.length < 6) { setErr(T3("Minimaal 6 tekens.", "Mínimo 6 caracteres.", "At least 6 characters.")); return; }
+    if (!passwordOk(pw)) { setErr(passwordRule(lang)); return; }
     if (pw !== pw2) { setErr(T3("De wachtwoorden komen niet overeen.", "Las contraseñas no coinciden.", "The passwords don't match.")); return; }
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });
@@ -526,7 +527,7 @@ function SetPasswordScreen({ lang, c, expired, email, onDone }) {
       // linkscanner van de mailbox) — dan is de verlopen-uitleg het eerlijke
       // antwoord, niet een kale foutcode.
       if (/session/i.test(error.message || "")) { setToonExpired(true); return; }
-      setErr(error.message);
+      setErr(passwordRefused(error, lang) || error.message);
       return;
     }
     setKlaar(true);
@@ -647,6 +648,8 @@ function SetPasswordScreen({ lang, c, expired, email, onDone }) {
                   )}
                   <input className="input-field" type="password" name="new-password" autoComplete="new-password" style={veld} placeholder={T3("Nieuw wachtwoord", "Nueva contraseña", "New password")}
                     value={pw} onChange={e => setPw(e.target.value)} />
+                  {/* De regel vooraf, niet pas na een geweigerde poging. */}
+                  {err !== passwordRule(lang) && <div data-password-rule style={{ fontSize: 11.5, color: c.textMuted, lineHeight: 1.45, margin: "-4px 0 10px", textAlign: "left" }}>{passwordRule(lang)}</div>}
                   <input className="input-field" type="password" name="new-password-repeat" autoComplete="new-password" style={veld} placeholder={T3("Herhaal wachtwoord", "Repite la contraseña", "Repeat password")}
                     value={pw2} onChange={e => setPw2(e.target.value)} />
                   {err && <div style={{ color: "#a8564a", fontSize: 12.5, marginBottom: 10 }}>{err}</div>}

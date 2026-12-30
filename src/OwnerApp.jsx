@@ -75,6 +75,7 @@ import WaIcon from "./WaIcon.jsx";
 import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
 import { cleanCode, codeHits, normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
 import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
+import { passwordOk, passwordRefused, passwordRule } from "./passwordRule.js";
 
 // Barcode scannen (kassa + productformulier). Op een computer staat eerst de
 // vaste scanner klaar (scanInput.js), op telefoon en tablet meteen de camera.
@@ -2784,6 +2785,7 @@ function StaffAdder({ ownerId, services, categories, categoryGroups, lang, t, ac
         <input className="input-field" placeholder={t.staffName + " *"} value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} style={{ fontSize: 12, padding: "10px 12px" }} />
         <input className="input-field" placeholder={t.staffRole} value={form.role} onChange={e => setForm(f => ({...f, role: e.target.value}))} style={{ fontSize: 12, padding: "10px 12px" }} />
         <input className="input-field" type="email" placeholder={`${isJoint ? t.staffEmail : lang === "nl" ? "E-mail voor login" : lang === "es" ? "Correo de acceso" : "Login email"} (${t.optional || "optional"})`} value={form.email} onChange={e => setForm(f => ({...f, email: e.target.value}))} style={{ fontSize: 12, padding: "10px 12px" }} />
+        <EmailTypoHint value={form.email} onFix={v => setForm(f => ({ ...f, email: v }))} lang={lang} c={c} accent={accent} />
         <div style={{ fontSize: 10, color: c.textMuted, lineHeight: 1.4 }}>{isJoint
           // Gedeeld account: het adres krijgt wel meldingen van haar boekingen
           // (book-appointment staff_emails), maar geen login.
@@ -10097,16 +10099,46 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   }, [clientFocus, clientFromNews, view, leaveAsk]);
   leaveGuardRef.current = (next) => {
     if (!inSettingsView || typeof next !== "string" || next === "instellingen" || !unsaved) return false;
-    setLeaveAsk({ target: next });
+    askLeave(next);
     return true;
   };
+  // Loopt Opslaan al (een ander login-adres wacht op de server), dan staat de vraag
+  // er met "Bezig…" en gaat hij daarna vanzelf door. "Niet opslaan" kan dan niet
+  // meer: de uitnodiging kan al weg zijn.
+  const askLeave = (target) => {
+    setLeaveAsk({ target });
+    if (!savingRef.current) return;
+    setLeaveSaving(true);
+    savingRef.current.klaar.then(ok => { setLeaveSaving(false); setLeaveAsk(ok ? { target, bewaard: true } : null); });
+  };
+  // Klaar met opslaan. Is er intussen nog iets anders aangepast, dan de gewone vraag
+  // met werkende knoppen; anders was die wijziging stil weg.
+  useEffect(() => {
+    if (!leaveAsk?.bewaard) return;
+    if (unsaved) setLeaveAsk({ target: leaveAsk.target }); else finishLeave(leaveAsk.target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaveAsk]);
+  const saveAndLeave = async (target) => {
+    setLeaveSaving(true);
+    const ok = await saveUnsaved();
+    setLeaveSaving(false);
+    // Mislukt (bijv. geen salonnaam): blijven, de melding zegt wat er mis is.
+    if (ok) finishLeave(target); else setLeaveAsk(null);
+  };
   const logoutGuarded = () => {
-    if (unsaved) { setLeaveAsk({ target: "__logout" }); return; }
+    if (unsaved) { askLeave("__logout"); return; }
+    logoutNow();
+  };
+  // Er kan nog een uitnodiging onderweg zijn (vlak na Opslaan). Uitloggen trekt de
+  // inlog in, en dan weigert de server hem; dat zou niemand merken.
+  const logoutNow = async () => {
+    await staffMailRef.current;
+    allowUnloadRef.current = true;
     onLogout();
   };
   const finishLeave = (target) => {
     setLeaveAsk(null);
-    if (target === "__logout") { allowUnloadRef.current = true; onLogout(); return; }
+    if (target === "__logout") { logoutNow(); return; }
     setViewRaw(target);
   };
 
@@ -10297,27 +10329,81 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // niet meer. Sinds 12-11-2026 Professional, net als "Login
   // aanmaken" met wachtwoord (eigen login per medewerker = Pro, zoals
   // de prijzen zeggen). Bestaande logins blijven werken.
-  const mailStaffInvite = async (m, email) => {
+  // De uitnodiging of link die nu verstuurd wordt (zie logoutNow), en welk formulier
+  // er openstaat als het antwoord komt.
+  const staffMailRef = useRef(null);
+  const editingStaffRef = useRef(null);
+  editingStaffRef.current = editingStaff;
+  // Eén aanroep voor alles rond haar login. Bij een fout staat er een `code` in,
+  // naast wat de server er verder bij zegt (login, changed, email).
+  const staffLoginCall = async (m, body) => {
     setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: true } }));
-    let code = null;
+    let uit;
     try {
-      const { data, error } = await supabase.functions.invoke("create-staff-account", { body: { action: "invite", staff_id: m.id, lang } });
-      if (error) {
-        // Een niet-2xx-antwoord komt als FunctionsHttpError; de code zit in de body.
-        try { code = (await error.context?.json?.())?.error || "failed"; } catch { code = "failed"; }
-      } else if (!data?.success) code = data?.error || "failed";
-    } catch { code = "failed"; }
-    setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: false, ...(code ? {} : { mailed: true }) } }));
-    if (!code) {
-      toast.show(lang === "nl" ? `Uitnodiging verstuurd naar ${email}` : lang === "es" ? `Invitación enviada a ${email}` : `Invitation sent to ${email}`);
+      const { data, error } = await supabase.functions.invoke("create-staff-account", { body: { staff_id: m.id, lang, ...body } });
+      // Een niet-2xx-antwoord komt als FunctionsHttpError; de code zit in de body.
+      const fout = error ? await error.context?.json?.().catch(() => null) : data?.success ? null : data;
+      uit = error || !data?.success ? { ...fout, code: fout?.error || "failed" } : data;
+    } catch { uit = { code: "failed" }; }
+    setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), mailing: false, login: uit.login || null, ...(!uit.code && body.action === "invite" ? { mailed: true } : {}) } }));
+    return uit;
+  };
+  const patchStaff = (id, wat) => update(d => { d.staff = d.staff.map(s => s.id === id ? { ...s, ...wat } : s); return d; });
+  // Heeft ze intussen zelf haar login gemaakt (of is hij op een ander apparaat
+  // losgekoppeld)? Dit scherm haalt dat niet vanzelf op.
+  const freshStaffLogin = async (m) => {
+    const { data, error } = await supabase.from("staff_members").select("user_id").eq("id", m.id).eq("owner_id", salonData.owner_id).maybeSingle();
+    if (error || !data) return m.user_id || null;
+    if ((data.user_id || null) !== (m.user_id || null)) patchStaff(m.id, { user_id: data.user_id });
+    return data.user_id || null;
+  };
+  const mailStaffInvite = async (m, email) => {
+    const { code } = await staffLoginCall(m, { action: "invite" });
+    if (code) { if (code === "not_invitable") await freshStaffLogin(m); staffLoginError(code, "invite"); return; }
+    toast.show(lang === "nl" ? `Uitnodiging verstuurd naar ${email}` : lang === "es" ? `Invitación enviada a ${email}` : `Invitation sent to ${email}`);
+  };
+  const staffNowSignsIn = (naam, email, erbij, soort) => toast.show(lang === "nl" ? `${naam} logt nu in met ${email}. ${erbij[0]}` : lang === "es" ? `${naam} ahora inicia sesión con ${email}. ${erbij[2]}` : `${naam} now signs in with ${email}. ${erbij[1]}`, soort);
+  // Teamlid met een login (30-12-2026): mail haar een nieuwe link. Was haar login
+  // nog nooit gebruikt, dan haalt de server hem weg en krijgt ze een uitnodiging.
+  // Logt ze in met een ander adres dan hier staat, dan vraagt de server waar de
+  // link heen moet: het formulier laat dan de twee keuzes zien (login gevuld).
+  const mailStaffLogin = async (m, to) => {
+    const r = await staffLoginCall(m, { action: "resend_login", ...(to ? { to } : {}) });
+    if (r.code === "other_address") {
+      // De twee keuzes staan in haar formulier. Is dat al dicht, dan het hier zeggen.
+      if (editingStaffRef.current !== m.id) toast.show(L3(`Nog niet verstuurd: ${m.name} logt in met een ander adres. Kies bij Bewerk waar de link heen moet.`, `Not sent yet: ${m.name} signs in with a different address. Tap Edit to choose where the link should go.`, `Aún no se ha enviado: ${m.name} inicia sesión con otra dirección. Toca Editar y elige a dónde enviamos el enlace.`), "error");
       return;
     }
-    toast.show(code === "rate_limited"
+    if (r.code === "not_linked" || r.kind === "unlinked") {
+      const email = r.email || m.email;
+      patchStaff(m.id, { user_id: null, email });
+      return mailStaffInvite(m, email);
+    }
+    if (r.code && r.changed) return staffNowSignsIn(m.name, r.email, ["De link kon nog niet weg. Probeer het over een minuut opnieuw.", "The link couldn't be sent yet. Try again in a minute.", "El enlace aún no se pudo enviar. Inténtalo de nuevo en un minuto."], "error");
+    if (r.code) return staffLoginError(r.code, "link");
+    if (r.changed) staffNowSignsIn(m.name, r.email, ["We hebben haar een link gemaild.", "We've e-mailed her a link.", "Le hemos enviado un enlace."]);
+    else toast.show(!r.email ? L3("Link verstuurd naar het adres waarmee ze inlogt.", "Link sent to the address she signs in with.", "Enlace enviado a la dirección con la que inicia sesión.")
+      : L3(`Link verstuurd naar ${r.email}`, `Link sent to ${r.email}`, `Enlace enviado a ${r.email}`));
+  };
+  // `wat`: "invite" (uitnodiging), "link" (nieuwe link) of "save" (ander adres).
+  const staffLoginError = (code, wat) => {
+    toast.show(code === "email_taken" ? t.emailTaken
+      : code === "too_soon"
+      ? (lang === "nl" ? "Er is net al een link verstuurd. Probeer het over een minuut opnieuw." : lang === "es" ? "Ya se ha enviado un enlace hace un momento. Inténtalo de nuevo en un minuto." : "A link was sent a moment ago. Try again in a minute.")
+      : code === "too_many_invites"
+      ? (lang === "nl" ? "Je hebt vandaag al veel links verstuurd. Morgen kan het weer." : lang === "es" ? "Hoy ya has enviado muchos enlaces. Mañana podrás de nuevo." : "You've already sent a lot of links today. You can send more tomorrow.")
+      : code === "invalid_email"
+      ? (lang === "nl" ? "Ongeldig e-mailadres" : lang === "es" ? "Dirección de correo no válida" : "Invalid email address")
+      : code === "rate_limited"
       ? (lang === "nl" ? "Te veel pogingen achter elkaar. Probeer het over een minuut opnieuw." : lang === "es" ? "Demasiados intentos seguidos. Inténtalo de nuevo en un minuto." : "Too many attempts in a row. Try again in a minute.")
       : code === "plan_required"
       ? (lang === "nl" ? "Een eigen login voor je medewerkers zit in Professional." : lang === "es" ? "Un acceso propio para tu equipo está en Professional." : "Your team's own logins are part of Professional.")
       : code === "not_invitable"
       ? (lang === "nl" ? "Deze medewerker heeft al een login of nog geen e-mailadres." : lang === "es" ? "Este miembro del equipo ya tiene acceso o aún no tiene correo." : "This team member already has a login or no e-mail address yet.")
+      : wat === "save"
+      ? (lang === "nl" ? "Niet opgeslagen: haar login kon niet worden aangepast. Probeer het later opnieuw." : lang === "es" ? "No se ha guardado: no se pudo cambiar su acceso. Inténtalo más tarde." : "Not saved: her login could not be changed. Please try again later.")
+      : wat === "link"
+      ? (lang === "nl" ? "De link kon niet worden verstuurd. Probeer het later opnieuw." : lang === "es" ? "No se pudo enviar el enlace. Inténtalo más tarde." : "The link could not be sent. Please try again later.")
       : (lang === "nl" ? "De uitnodiging kon niet worden verstuurd. Probeer het later opnieuw." : lang === "es" ? "No se pudo enviar la invitación. Inténtalo más tarde." : "The invitation could not be sent. Please try again later."), "error");
   };
   // Het teamlid in de bewerkstand opslaan. Tot 29-12-2026 zat dit achter een
@@ -10343,9 +10429,34 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const DAG = lang === "nl" ? DAY_FULL_NL : lang === "es" ? DAY_FULL_ES : DAY_FULL_EN;
     const omgekeerd = Object.entries(editStaffForm.working_hours || {}).find(([, wh]) => wh && !wh.closed && wh.open && wh.close && wh.close <= wh.open);
     if (omgekeerd) { toast.show(lang === "nl" ? `${DAG[Number(omgekeerd[0])] || ""}: de eindtijd moet na de begintijd liggen` : lang === "es" ? `${DAG[Number(omgekeerd[0])] || ""}: la hora de fin debe ser posterior a la de inicio` : `${DAG[Number(omgekeerd[0])] || ""}: the end time must be after the start time`, "error"); return false; }
-    const { error } = await supabase.from("staff_members").update({ name: naam, role: editStaffForm.role || null, email: emailTrim || null, bio: editStaffForm.bio || null, working_hours: editStaffForm.working_hours, ...payPatch }).eq("id", m.id).eq("owner_id", salonData.owner_id);
+    // Ander adres bij een teamlid dat al een login heeft: dan wordt dat ook het
+    // adres waarmee ze inlogt. Eerst dit: lukt het niet (adres al in gebruik), dan
+    // is er nog niets opgeslagen. Leeggemaakt = de login blijft zoals hij was.
+    const anderAdres = emailTrim !== String(editStaffBase?.email || "").trim().toLowerCase();
+    let heeftLogin = !!m.user_id;
+    if (anderAdres && emailTrim && m.user_id !== salonData.owner_id) {
+      heeftLogin = !!await freshStaffLogin(m);
+      const r = heeftLogin ? await staffLoginCall(m, { action: "change_login", email: emailTrim }) : { kind: "unlinked" };
+      if (r.code === "not_linked" || r.kind === "unlinked") {
+        // Geen login (meer): verderop gewoon opslaan en uitnodigen.
+        if (heeftLogin) patchStaff(m.id, { user_id: null });
+        heeftLogin = false;
+      } else if (r.code) { staffLoginError(r.code, "save"); return false; }
+      else {
+        // De teamrij heeft het adres nu ook. Mislukt hierna nog iets, dan gaat dit
+        // bij opnieuw opslaan niet nog eens. Alleen als haar formulier nog openstaat.
+        patchStaff(m.id, { email: emailTrim });
+        setEditStaffBase(f => f && f === editStaffBase ? { ...f, email: editStaffForm.email } : f);
+        if (r.kind === "changed") staffNowSignsIn(naam, emailTrim, ["Het wachtwoord blijft hetzelfde.", "The password stays the same.", "La contraseña sigue siendo la misma."]);
+        if (r.kind === "contact") toast.show(L3("Adres opgeslagen voor haar mails. Ze blijft inloggen met het adres van haar eigen account.", "Address saved for her e-mails. She keeps signing in with the address of her own account.", "Dirección guardada para sus correos. Sigue iniciando sesión con la dirección de su propia cuenta."));
+      }
+    }
+    // Het adres alleen meesturen als het hier is aangepast: een ander apparaat met
+    // een oud adres in beeld zette dat anders terug, en dan vervalt haar uitnodiging.
+    const mail = anderAdres ? { email: emailTrim || null } : {};
+    const { error } = await supabase.from("staff_members").update({ name: naam, role: editStaffForm.role || null, ...mail, bio: editStaffForm.bio || null, working_hours: editStaffForm.working_hours, ...payPatch }).eq("id", m.id).eq("owner_id", salonData.owner_id);
     if (error) { toast.show(t.somethingWrong, "error"); return false; }
-    update(d => { d.staff = d.staff.map(s => s.id === m.id ? {...s, name: naam, role: editStaffForm.role, email: emailTrim || null, bio: editStaffForm.bio, working_hours: editStaffForm.working_hours, ...payPatch} : s); return d; });
+    patchStaff(m.id, { name: naam, role: editStaffForm.role, ...mail, bio: editStaffForm.bio, working_hours: editStaffForm.working_hours, ...payPatch });
     // Diensten: alleen ids die nog bestaan (een verwijderde dienst gaf
     // een FK-fout op de hele insert), en eerst toevoegen, dan pas
     // weghalen. Vroeger ging alles eerst weg en faalde de insert stil:
@@ -10367,10 +10478,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // het eigen adres van de eigenaar (haar eigen teamrij).
     // Vergelijken met het adres bij het openen: mislukte net het laatste stukje,
     // dan staat het nieuwe adres al in de rij en ging er nooit een uitnodiging uit.
-    if (salonData.account_type === "team" && !isStarter && !m.user_id && m.active !== false && emailTrim
-      && emailTrim !== String(editStaffBase?.email || "").trim().toLowerCase()
+    if (salonData.account_type === "team" && !isStarter && !heeftLogin && m.active !== false && emailTrim && anderAdres
       && emailTrim !== String(user?.email || "").trim().toLowerCase()) {
-      mailStaffInvite(m, emailTrim);
+      staffMailRef.current = mailStaffInvite(m, emailTrim);
     }
     return true;
   };
@@ -25252,7 +25362,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     )}
                     {/* Bewerkstand: gegevens, betaalgegevens, werktijden, diensten, login. */}
                     {editingStaff === m.id && (
-                      <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                      // Tijdens Opslaan even niet aan te passen: wat je dan nog typt, werd
+                      // niet bewaard terwijl er wel "opgeslagen" kwam te staan.
+                      <div inert={formSaving} style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
                         <SetGrid>
                           <SetField label={T3("Naam", "Name", "Nombre")}>
                             <input className="input-field" value={editStaffForm.name} onChange={e => setEditStaffForm(f => ({...f, name: e.target.value}))} style={{ fontSize: 12.5, padding: "9px 11px" }} placeholder={t.staffName} />
@@ -25269,6 +25381,36 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             : null}>
                           <input className="input-field" type="email" value={editStaffForm.email || ""} onChange={e => setEditStaffForm(f => ({...f, email: e.target.value}))} placeholder={T3("naam@voorbeeld.nl", "name@example.com", "nombre@ejemplo.com")} style={{ fontSize: 12.5, padding: "9px 11px" }} />
                         </SetField>
+                        <EmailTypoHint value={editStaffForm.email || ""} onFix={v => setEditStaffForm(f => ({ ...f, email: v }))} lang={lang} c={c} accent={accent} style={{ marginTop: -4 }} />
+                        {/* Ze heeft al een login: een ander adres hierboven wordt ook haar
+                            login-adres, en een nieuwe link mailen kan altijd (30-12-2026).
+                            Logt ze in met een ander adres dan hier staat (de uitnodiging met
+                            een ander account geopend), dan staat dat er pas bij als de
+                            eigenaar een link wil mailen: zie mailStaffLogin. */}
+                        {m.user_id && m.user_id !== salonData.owner_id && (() => {
+                          const nu = (editStaffForm.email || "").trim().toLowerCase(), zelfde = nu === String(editStaffBase?.email || "").trim().toLowerCase();
+                          const bezig = !!staffInvite[m.id]?.mailing, login = zelfde && staffInvite[m.id]?.login;
+                          const knop = (tekst, to) => (
+                            <SetButton key={to || "link"} tone="primary" icon="mail" data-staff-login-mail={to || ""} disabled={bezig} onClick={() => { staffMailRef.current = mailStaffLogin(m, to); }} style={{ opacity: bezig ? 0.6 : 1, cursor: bezig ? "wait" : "pointer" }}>{tekst}</SetButton>
+                          );
+                          return (
+                            <div data-staff-login style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, marginTop: -4 }}>
+                              <div style={{ ...smallHint, overflowWrap: "anywhere" }}>
+                                {!zelfde && nu ? T3("Na Opslaan is dit het adres waarmee ze inlogt.", "After saving, this is the address she signs in with.", "Al guardar, esta será la dirección con la que inicia sesión.")
+                                  : m.active === false ? T3("Ze is inactief en kan nu niet inloggen.", "She is inactive and can't sign in right now.", "Está inactiva y ahora no puede iniciar sesión.")
+                                  : !nu ? T3("Zonder adres krijgt ze geen mails over haar afspraken. Haar login blijft werken.", "Without an address she gets no e-mails about her appointments. Her login keeps working.", "Sin dirección no recibe correos sobre sus citas. Su acceso sigue funcionando.")
+                                  : login ? T3(`Ze logt nu in met ${login}. Waar moet de link heen? Kies je het adres hierboven, dan logt ze voortaan daarmee in.`, `She currently signs in with ${login}. Where should the link go? If you choose the address above, she signs in with that one from now on.`, `Ahora inicia sesión con ${login}. ¿A dónde enviamos el enlace? Si eliges la dirección de arriba, desde ahora entrará con esa.`)
+                                  : T3("Lukt inloggen op vellu.cc/owner niet? Mail haar dan een nieuwe link.", "Can't she sign in at vellu.cc/owner? Send her a new link.", "¿No consigue entrar en vellu.cc/owner? Envíale un enlace nuevo.")}
+                              </div>
+                              {zelfde && m.active !== false && (login ? (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                  {knop(T3("Naar haar login-adres", "To her sign-in address", "A su dirección de acceso"), "login")}
+                                  {knop(T3("Naar het adres hierboven", "To the address above", "A la dirección de arriba"), "row")}
+                                </div>
+                              ) : knop(T3("Nieuwe link mailen", "Send new link", "Enviar enlace nuevo")))}
+                            </div>
+                          );
+                        })()}
                         <SetField label={T3("Korte bio", "Short bio", "Biografía breve")} hint={T3("Zichtbaar voor klanten.", "Visible to clients.", "Visible para tus clientes.")}>
                           <textarea className="input-field" value={editStaffForm.bio} onChange={e => setEditStaffForm(f => ({...f, bio: e.target.value}))} rows={2} style={{ fontSize: 12.5, padding: "9px 11px", resize: "vertical" }} />
                         </SetField>
@@ -25388,8 +25530,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 {/* Voorgevuld met het e-mailadres uit het formulier hierboven. */}
                                 <SetField label={T3("E-mail", "E-mail", "Correo")}>
                                 <input className="input-field" placeholder={T3("naam@voorbeeld.nl", "name@example.com", "nombre@ejemplo.com")} type="email" value={staffInvite[m.id]?.email ?? (editStaffForm.email || "")} onChange={e => setStaffInvite(prev => ({...prev, [m.id]: {...(prev[m.id] || {}), email: e.target.value}}))} style={{ fontSize: 12, padding: "9px 11px" }} />
+                                <EmailTypoHint value={staffInvite[m.id]?.email ?? (editStaffForm.email || "")} onFix={v => setStaffInvite(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || {}), email: v } }))} lang={lang} c={c} accent={accent} />
                                 </SetField>
-                                <SetField label={T3("Wachtwoord (min. 6 tekens)", "Password (min. 6 characters)", "Contraseña (mín. 6 caracteres)")}>
+                                <SetField label={T3("Wachtwoord", "Password", "Contraseña")} hint={passwordRule(lang)}>
                                 <div style={{ position: "relative" }}>
                                   <input className="input-field"
                                     type={staffInvite[m.id]?.show ? "text" : "password"}
@@ -25425,8 +25568,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                     toast.show(lang === "nl" ? "Vul een geldig e-mailadres in" : lang === "es" ? "Introduce un correo válido" : "Enter a valid email address", "error");
                                     return;
                                   }
-                                  if (!staffPass || staffPass.length < 6) {
-                                    toast.show(lang === "nl" ? "Wachtwoord moet minimaal 6 tekens zijn" : lang === "es" ? "La contraseña debe tener al menos 6 caracteres" : "Password must be at least 6 characters", "error");
+                                  if (!passwordOk(staffPass)) {
+                                    toast.show(`${T3("Wachtwoord", "Password", "Contraseña")}: ${passwordRule(lang)}`, "error");
                                     return;
                                   }
                                   const { data: result, error } = await supabase.functions.invoke("create-staff-account", {
@@ -25442,7 +25585,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                   if (code) {
                                     toast.show(code === "email_taken" ? t.emailTaken
                                       : code === "rate_limited" ? (lang === "nl" ? "Te veel pogingen achter elkaar. Probeer het over een minuut opnieuw." : lang === "es" ? "Demasiados intentos seguidos. Inténtalo de nuevo en un minuto." : "Too many attempts in a row. Try again in a minute.")
-                                      : /password/i.test(code) ? (lang === "nl" ? "Dit wachtwoord wordt niet geaccepteerd. Kies een langer of sterker wachtwoord." : lang === "es" ? "Esta contraseña no se acepta. Elige una más larga o segura." : "This password is not accepted. Choose a longer or stronger one.")
+                                      : /password/i.test(code) ? passwordRefused({ code: "weak_password" }, lang)
                                       : (lang === "nl" ? "Login aanmaken mislukt" : lang === "es" ? "No se pudo crear el acceso" : "Could not create the login"), "error");
                                     return;
                                   }
@@ -25458,7 +25601,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             </div>
                           </div>
                         )}
-                        {salonData.account_type === "team" && m.user_id && (
+                        {salonData.account_type === "team" && m.user_id === salonData.owner_id && (
                           <div style={{ fontSize: 12, color: c.success, display: "flex", alignItems: "center", gap: 6 }}><NavIcon name="check" size={12} color={c.success} /> {m.email || t.staffLoginInfo}</div>
                         )}
                       </div>
@@ -27978,7 +28121,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           { key: "currentPasswordForPw", show: "currentPw", label: lang === "nl" ? "Huidig wachtwoord" : lang === "es" ? "Contraseña actual" : "Current password", autoComplete: "current-password" },
                           // "Min. 6 tekens" onder het veld: in het label liep
                           // het Spaans over twee regels en zakte dat veld weg.
-                          { key: "newPassword", show: "newPw", label: lang === "nl" ? "Nieuw wachtwoord" : lang === "es" ? "Nueva contraseña" : "New password", hint: L("Minimaal 6 tekens", "At least 6 characters", "Mínimo 6 caracteres"), autoComplete: "new-password" },
+                          { key: "newPassword", show: "newPw", label: lang === "nl" ? "Nieuw wachtwoord" : lang === "es" ? "Nueva contraseña" : "New password", hint: passwordRule(lang), autoComplete: "new-password" },
                           { key: "newPasswordConfirm", show: "confirmPw", label: lang === "nl" ? "Herhaal nieuw wachtwoord" : lang === "es" ? "Repite la nueva contraseña" : "Repeat new password", autoComplete: "new-password" },
                         ].map(f => (
                           <SetField key={f.key} label={f.label} hint={f.hint}>
@@ -28003,7 +28146,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <button className="btn-primary" disabled={accountSaving === "password" || !accountForm.currentPasswordForPw || !accountForm.newPassword || !accountForm.newPasswordConfirm}
                           style={{ width: "auto", padding: "10px 20px", fontSize: 11 }}
                           onClick={async () => {
-                            if (accountForm.newPassword.length < 6) { toast.show(lang === "nl" ? "Wachtwoord moet minimaal 6 tekens zijn" : lang === "es" ? "La contraseña debe tener al menos 6 caracteres" : "Password must be at least 6 characters", "error"); return; }
+                            if (!passwordOk(accountForm.newPassword)) { toast.show(`${lang === "nl" ? "Nieuw wachtwoord" : lang === "es" ? "Nueva contraseña" : "New password"}: ${passwordRule(lang)}`, "error"); return; }
                             if (accountForm.newPassword !== accountForm.newPasswordConfirm) { toast.show(lang === "nl" ? "Wachtwoorden komen niet overeen" : lang === "es" ? "Las contraseñas no coinciden" : "Passwords do not match", "error"); return; }
                             if (accountForm.newPassword === accountForm.currentPasswordForPw) { toast.show(lang === "nl" ? "Nieuw wachtwoord moet anders zijn dan het huidige" : lang === "es" ? "La nueva contraseña debe ser diferente de la actual" : "New password must be different from the current one", "error"); return; }
                             setAccountSaving("password");
@@ -28011,7 +28154,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               const { error: reAuthErr } = await supabase.auth.signInWithPassword({ email: user.email, password: accountForm.currentPasswordForPw });
                               if (reAuthErr) { toast.show(lang === "nl" ? "Huidig wachtwoord klopt niet" : lang === "es" ? "La contraseña actual es incorrecta" : "Current password is incorrect", "error"); return; }
                               const { error: updErr } = await supabase.auth.updateUser({ password: accountForm.newPassword });
-                              if (updErr) { toast.show(updErr.message, "error"); return; }
+                              if (updErr) { toast.show(passwordRefused(updErr, lang) || updErr.message, "error"); return; }
                               toast.show(lang === "nl" ? "Wachtwoord bijgewerkt" : lang === "es" ? "Contraseña actualizada" : "Password updated");
                               setAccountForm(f => ({ ...f, currentPasswordForPw: "", newPassword: "", newPasswordConfirm: "" }));
                             } finally {
@@ -28979,13 +29122,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 )}
                 <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row-reverse", gap: 8 }}>
                   <button type="button" className="btn-primary" data-unsaved-save autoFocus disabled={leaveSaving}
-                    onClick={async () => {
-                      setLeaveSaving(true);
-                      const ok = await saveUnsaved();
-                      setLeaveSaving(false);
-                      // Mislukt (bijv. geen salonnaam): blijven, de melding zegt wat er mis is.
-                      if (ok) finishLeave(target); else setLeaveAsk(null);
-                    }}
+                    onClick={() => saveAndLeave(target)}
                     style={{ flex: 1, borderRadius: 8, opacity: leaveSaving ? 0.6 : 1 }}>
                     {leaveSaving ? (lang === "nl" ? "Bezig…" : lang === "es" ? "Guardando…" : "Saving…") : (lang === "nl" ? "Opslaan" : lang === "es" ? "Guardar" : "Save")}
                   </button>

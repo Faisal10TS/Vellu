@@ -102,7 +102,7 @@ function antwoord(S, q, u) {
     return [200, tabel === "my_referral_count" ? 0 : tabel === "is_admin" ? !!S.beheerder : null];
   }
   if (u.pathname.startsWith("/functions/v1/") && q.method() === "POST") (S.functies ||= []).push({ naam: u.pathname.slice(14), wat: JSON.parse(q.postData() || "{}") });
-  if (S.antwoord && u.pathname.slice(14) in S.antwoord) return [200, S.antwoord[u.pathname.slice(14)]];
+  if (S.antwoord && u.pathname.slice(14) in S.antwoord) { const a = S.antwoord[u.pathname.slice(14)]; return typeof a === "function" ? a(JSON.parse(q.postData() || "{}")) : [200, a]; }
   if (u.pathname === "/functions/v1/book-appointment") { S.boeking = JSON.parse(q.postData()); return [200, { success: true, appointment_id: "a9", emails_sent: true }]; }
   if (u.pathname === "/functions/v1/create-staff-account") { (S.uitnodigingen ||= []).push(JSON.parse(q.postData())); return [200, { success: true }]; }
   if (u.pathname === "/functions/v1/send-newsletter") {
@@ -134,7 +134,7 @@ function antwoord(S, q, u) {
     const past = (r) => [...u.searchParams].every(([k, v]) => !["id", "owner_id", "date"].includes(k) || (v.startsWith("eq.") ? r[k] === v.slice(3) : v.startsWith("gte.") ? r[k] >= v.slice(4) : v.startsWith("lte.") ? r[k] <= v.slice(4) : true));
     rijen = q.headers().authorization?.includes(S.sleutel) ? (S.afspraken ||= [afspraak()]).filter(past) : [];
   }
-  if (tabel === "staff_members") rijen = S.team || [];
+  if (tabel === "staff_members") rijen = (S.team || []).filter((r) => !/^eq\./.test(u.searchParams.get("id") || "") || u.searchParams.get("id") === "eq." + r.id);
   if (tabel === "manual_clients") rijen = S.klanten || [];
   if (tabel === "newsletter_campaigns") rijen = S.nieuwsbrief ? [S.nieuwsbrief] : [];
   if (S.rijen?.[tabel]) rijen = S.rijen[tabel];

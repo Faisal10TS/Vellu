@@ -25,6 +25,17 @@
 //    rij VOOR het aanmaken, en ruimt het account weer op als koppelen mislukt.
 //    user_metadata.staff_invite = true laat handle_new_user geen eigen
 //    salonprofiel voor dit account aanmaken.
+//
+// 30-12-2026, een teamlid dat AL een login heeft. Een ander adres in het
+// teamformulier veranderde alleen de teamrij, niet de login: "Wachtwoord
+// vergeten?" op het nieuwe adres gaf niets, en opnieuw uitnodigen kon niet.
+//  - { action: "change_login", staff_id, email }: ze logt voortaan in met dit
+//    adres (login en teamrij samen).
+//  - { action: "resend_login", staff_id, to? }: mail haar een nieuwe link.
+// Is de login nog NOOIT gebruikt, dan halen we hem weg (kind "unlinked") en gaat
+// de app verder met de gewone uitnodiging hierboven: ze kiest zelf een wachtwoord.
+// Is hij wel gebruikt, dan blijft het account: zelfde wachtwoord, ze blijft
+// ingelogd. Zie loginActie.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -56,7 +67,10 @@ function corsHeaders(origin: string | null) {
 
 const RATE_LIMIT = new Map<string, { count: number; resetAt: number }>();
 const RATE_WINDOW_MS = 60000;
-const RATE_MAX = 5;
+// Was 5. Een teamlid met een nooit gebruikte login kost twee aanroepen (login weg,
+// dan uitnodigen), en een salon loopt soms haar hele team na. De echte rem is de
+// inlogcontrole en de dagteller (INVITES_PER_DAY).
+const RATE_MAX = 30;
 function rateLimit(ip: string) {
   const now = Date.now();
   const e = RATE_LIMIT.get(ip);
@@ -79,6 +93,14 @@ async function sha256Hex(s: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
+// Foutteksten van Auth zonder iets dat op een e-mailadres of id lijkt.
+const scrub = (s: unknown) => String(s ?? "")
+  .replace(/[^\s@"'<>]+@[^\s@"'<>]+/g, "[email]")
+  .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "[id]")
+  .slice(0, 160);
+
 const INVITE_DAYS = 7;
 // Uitnodigingsmails per salon per (UTC-)dag, geteld in de database
 // (bump_staff_invite_usage). Ruim genoeg voor een heel team plus opnieuw mailen.
@@ -94,6 +116,165 @@ async function verifyUserToken(tok: string): Promise<string | null> {
     const u = await r.json();
     return u?.id || null;
   } catch { return null; }
+}
+
+// Hoort dit account (ook) bij iets anders dan de teamrij `rijId`? Een uitnodiging
+// kan ook geopend zijn door iemand met een eigen salon, door een teamlid van een
+// andere salon of door een beheerder van Vellu.
+// Een leeg profiel telt niet als salon: dat krijgt een stylist die zich eerst gewoon
+// aanmeldde. Een salon in proef of met een abonnement wel, ook zonder diensten.
+// null = een opzoeking mislukte: dan niets doen.
+async function accountElders(supabase: any, id: string, rijId: string): Promise<{ profiel: boolean; elders: boolean } | null> {
+  const r = await Promise.all([
+    supabase.from("profiles").select("id, plan, trial_used, mollie_customer_id").eq("id", id).maybeSingle(),
+    supabase.from("app_admins").select("user_id").eq("user_id", id).maybeSingle(),
+    supabase.from("staff_members").select("id").eq("user_id", id).neq("id", rijId).limit(1),
+    supabase.from("services").select("id").eq("owner_id", id).limit(1),
+    supabase.from("appointments").select("id").eq("owner_id", id).limit(1),
+  ]);
+  if (r.some((x: any) => x.error)) return null;
+  const [prof, beheer, team, diensten, afspraken] = r.map((x: any) => x.data);
+  return {
+    profiel: !!prof,
+    elders: !!beheer || !!prof?.plan || !!prof?.trial_used || !!prof?.mollie_customer_id
+      || [team, diensten, afspraken].some((x: any) => (x || []).length > 0),
+  };
+}
+
+// Teamlid met een login: ander adres, of een nieuwe link (zie bovenaan).
+// Antwoord bij succes: { success, kind, email }
+//   unlinked  = nooit gebruikte login weggehaald; de app nodigt haar gewoon uit
+//   changed   = zelfde account, ander adres
+//   same      = dit was al haar login-adres
+//   contact   = het account is niet van deze salon (eigen salon, ander team,
+//               beheerder): alleen het adres in de teamrij is aangepast
+//   link_sent = link om een wachtwoord te kiezen verstuurd (email null: niet
+//               zeggen waarheen, zie contact)
+async function loginActie(supabase: any, callerId: string, body: any): Promise<[number, Record<string, unknown>]> {
+  const wijzig = body.action === "change_login";
+  if (!body.staff_id) return [400, { error: "missing_fields" }];
+  const { data: row, error: rowErr } = await supabase.from("staff_members")
+    .select("id, owner_id, email, user_id, active").eq("id", body.staff_id).maybeSingle();
+  if (rowErr) return [500, { error: "lookup_failed" }];
+  if (!row || row.owner_id !== callerId) return [403, { error: "forbidden" }];
+  // Intussen losgekoppeld (ander apparaat): de app doet dan een gewone uitnodiging.
+  if (!row.user_id) return [409, { error: "not_linked" }];
+  // Haar eigen login wijzigt de eigenaar bij Instellingen, Account.
+  if (row.user_id === callerId) return [400, { error: "own_row" }];
+  // Inactief = geen toegang, dus ook geen link.
+  if (!wijzig && row.active === false) return [400, { error: "not_invitable" }];
+  const uid = row.user_id, rijMail = norm(row.email);
+  const nieuw = wijzig ? norm(body.email) : "";
+  if (wijzig && (nieuw.length > 254 || !EMAIL_RE.test(nieuw))) return [400, { error: "invalid_email" }];
+  const zetRij = (wat: Record<string, unknown>) => supabase.from("staff_members").update(wat)
+    .eq("id", row.id).eq("owner_id", callerId).eq("user_id", uid).select("id").maybeSingle();
+
+  // Lukt een van deze vragen niet, dan niets doen: liever een foutmelding dan
+  // aan de verkeerde login zitten.
+  const [u, salon, van] = await Promise.all([
+    supabase.auth.admin.getUserById(uid),
+    supabase.from("profiles").select("plan, account_type").eq("id", callerId).maybeSingle(),
+    accountElders(supabase, uid, row.id),
+  ]);
+  const weg = !!u.error && (u.error.status === 404 || u.error.code === "user_not_found");
+  if ((u.error && !weg) || salon.error || !salon.data || !van) return [500, { error: "lookup_failed" }];
+  // Het account bestaat niet meer: loskoppelen, dan kan ze weer uitgenodigd worden.
+  if (weg || !u.data?.user) {
+    const { error } = await zetRij({ user_id: null });
+    return error ? [500, { error: "save_failed" }] : [409, { error: "not_linked" }];
+  }
+  const acc = u.data.user, login = norm(acc.email);
+
+  // Hoort het account ook ergens anders bij, dan mag deze eigenaar het login-adres
+  // niet verzetten: met een link naar het nieuwe adres kwam ze in dat andere account.
+  if (wijzig && van.elders) {
+    const { error } = await zetRij({ email: nieuw });
+    return error ? [500, { error: "save_failed" }] : [200, { success: true, kind: "contact", email: nieuw }];
+  }
+  // Alleen de teamrij liep uit de pas: niets aan de login veranderen.
+  if (wijzig && nieuw === login) {
+    const { error } = await zetRij({ email: nieuw });
+    return error ? [500, { error: "save_failed" }] : [200, { success: true, kind: "same", email: nieuw }];
+  }
+
+  // Nog nooit gebruikt, en voor een team gemaakt: weg ermee, dan kan ze gewoon
+  // worden uitgenodigd. Alleen als de app haar daarna ook echt kan uitnodigen
+  // (Professional, teamsalon, actief), anders zou ze zonder login zitten.
+  if (!acc.last_sign_in_at && acc.user_metadata?.staff_invite === true && !van.profiel && !van.elders
+    && salon.data.plan !== "starter" && salon.data.account_type === "team" && row.active !== false) {
+    const doel = nieuw || rijMail || login;
+    // Eerst kijken of die uitnodiging straks ook kan, anders is ze haar login kwijt
+    // en krijgt ze niets: het adres hoort al bij een collega, een andere salon of de
+    // eigenaar zelf, of er zijn vandaag al te veel uitnodigingen verstuurd.
+    const [{ data: ander, error: anderErr }, { data: teller, error: tellerErr }] = await Promise.all([
+      supabase.rpc("login_id_by_email", { p_email: doel }),
+      supabase.from("staff_invite_usage").select("count").eq("owner_id", callerId)
+        .eq("day", new Date().toISOString().slice(0, 10)).maybeSingle(),
+    ]);
+    const vanAnder = ander && ander !== uid ? await accountElders(supabase, ander, row.id) : { elders: false };
+    if (anderErr || tellerErr || !vanAnder) return [500, { error: "lookup_failed" }];
+    if (ander === callerId || vanAnder.elders) return [409, { error: "email_taken" }];
+    if (Number(teller?.count || 0) >= INVITES_PER_DAY) return [429, { error: "too_many_invites" }];
+    const { data: los, error: losErr } = await zetRij({ user_id: null, email: doel });
+    if (losErr || !los) { console.error("staff unlink failed:", scrub(losErr?.message)); return [500, { error: "change_failed" }]; }
+    // Logde ze net op dit moment voor het eerst in, of lukt verwijderen niet: terug.
+    const { data: nu, error: nuErr } = await supabase.auth.admin.getUserById(uid);
+    const stop = nuErr || !nu?.user || nu.user.last_sign_in_at || (await supabase.auth.admin.deleteUser(uid)).error;
+    if (stop) {
+      console.error("unused staff login not removed:", scrub((stop as any)?.message || "in use"));
+      const { error } = await supabase.from("staff_members").update({ user_id: uid, email: row.email })
+        .eq("id", row.id).is("user_id", null);
+      if (error) console.error("staff relink failed:", scrub(error.message));
+      return [500, { error: "change_failed" }];
+    }
+    return [200, { success: true, kind: "unlinked", email: doel }];
+  }
+
+  // Staat er in de teamrij een ander adres dan waarmee ze inlogt, dan kiest de
+  // eigenaar waar de link heen gaat. Nooit stil haar login verzetten, en nooit
+  // stil mailen naar een adres dat ze niet op haar scherm heeft.
+  const anders = !wijzig && !van.elders && !!rijMail && rijMail !== login;
+  if (anders && body.to !== "row" && body.to !== "login") return [409, { error: "other_address", login }];
+  const doel = wijzig ? nieuw : anders && body.to === "row" ? rijMail : login;
+  if (!EMAIL_RE.test(doel)) return [400, { error: "invalid_email" }];
+
+  // Zelfde dagteller als de uitnodigingen.
+  const { data: vandaag, error: capErr } = await supabase.rpc("bump_staff_invite_usage", { p_owner_id: callerId });
+  if (capErr) { console.error("staff invite counter error:", capErr); return [500, { error: "change_failed" }]; }
+  if (Number(vandaag) > INVITES_PER_DAY) return [429, { error: "too_many_invites" }];
+
+  if (doel !== login) {
+    // Auth zelf zegt bij een bezet adres alleen "Error updating user" (500), dus
+    // eerst zelf kijken.
+    const { data: bezet, error: bezetErr } = await supabase.rpc("login_id_by_email", { p_email: doel });
+    if (bezetErr) { console.error("login_id_by_email failed:", scrub(bezetErr.message)); return [500, { error: "lookup_failed" }]; }
+    if (bezet && bezet !== uid) return [409, { error: "email_taken" }];
+    const { error } = await supabase.auth.admin.updateUserById(uid, { email: doel, email_confirm: true });
+    if (error) {
+      console.error("staff login change failed:", (error as any).status ?? "", scrub(error.message));
+      // Auth keurt een adres strenger dan EMAIL_RE ("naam@salon.nl;").
+      return (error as any).status === 400 ? [400, { error: "invalid_email" }] : [500, { error: "change_failed" }];
+    }
+    const { data: ok, error: rijErr } = await zetRij({ email: doel });
+    if (rijErr || !ok) {
+      console.error("staff row e-mail failed:", scrub(rijErr?.message));
+      const { error: terug } = await supabase.auth.admin.updateUserById(uid, { email: login, email_confirm: true });
+      if (terug) console.error("staff login rollback failed:", scrub(terug.message));
+      return [500, { error: "save_failed" }];
+    }
+  }
+  if (wijzig) return [200, { success: true, kind: "changed", email: doel }];
+
+  // Dezelfde mail als "Wachtwoord vergeten?" (implicit flow, zie request-password-reset).
+  const pub = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, flowType: "implicit" } });
+  const { error: mailErr } = await pub.auth.resetPasswordForEmail(doel, { redirectTo: "https://www.vellu.cc/owner" });
+  if (mailErr) {
+    console.error("staff login link failed:", (mailErr as any).status ?? "", scrub((mailErr as any).code));
+    // Haar login-adres kan al wel veranderd zijn: dat moet de eigenaar weten.
+    const erbij = doel !== login ? { changed: true, email: doel } : {};
+    return (mailErr as any).status === 429 ? [429, { error: "too_soon", ...erbij }] : [502, { error: "mail_failed", ...erbij }];
+  }
+  return [200, { success: true, kind: "link_sent", email: van.elders ? null : doel, changed: doel !== login }];
 }
 
 serve(async (req) => {
@@ -116,6 +297,11 @@ serve(async (req) => {
 
     const body = await req.json();
     const supabase = createClient(SUPABASE_URL, SERVICE_KEY);
+
+    // ── Teamlid dat al een login heeft (30-12-2026) ─────────────────────
+    if (body?.action === "change_login" || body?.action === "resend_login") {
+      return reply(...await loginActie(supabase, callerId, body));
+    }
 
     // ── Uitnodiging per mail (R-02) ─────────────────────────────────────
     if (body?.action === "invite") {

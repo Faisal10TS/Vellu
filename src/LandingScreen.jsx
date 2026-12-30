@@ -12,6 +12,7 @@ import {
 import { nums } from "./siteNums.jsx";
 import { loadFinderSalons, cachedFinderSalons } from "./salonFinderData.js";
 import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
+import { passwordOk, passwordRefused, passwordRule } from "./passwordRule.js";
 
 function LandingScreen({ onSelectSalon, onOwnerEnter, lang, setLang, salons = {} }) {
   setFormatRegion(null); // VS fase 2: geen salon, dus de gewone Vellu-schrijfwijze
@@ -1671,6 +1672,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
     setSignupExists(false);
     if (!email || !form.password) { setError(t.fillAllFields); return; }
     if (mode === "signup" && !inviteSignup && !form.businessName.trim()) { setError(t.fillBusinessName); return; }
+    if (mode === "signup" && !passwordOk(form.password)) { setError(`${t.passwordField}: ${passwordRule(lang)}`); return; }
     // VS: meerdere tijdzones, dus de salon moet er een kiezen (15-11-2026).
     if (mode === "signup" && !inviteSignup && form.countryCode === "US" && !form.timezone) {
       setError(lang === "nl" ? "Kies de tijdzone van je salon." : lang === "es" ? "Elige la zona horaria de tu salón." : "Choose your salon's time zone.");
@@ -1746,7 +1748,7 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
         } else if (error.status === 429) {
           setError(t.loginRateLimited);
         } else {
-          setError(msg);
+          setError(passwordRefused(error, lang) || msg);
         }
         setLoading(false);
         return;
@@ -2145,6 +2147,10 @@ function OwnerAuth({ onLogin, onBack, lang, setLang }) {
                   )}
                 </button>
               </div>
+              {/* De regel vooraf, niet pas na een geweigerde poging. */}
+              {mode === "signup" && !(error && error.endsWith(passwordRule(lang))) && (
+                <div data-password-rule style={{ fontSize: 11.5, color: c.textMuted, lineHeight: 1.45, margin: "-6px 0 0" }}>{passwordRule(lang)}</div>
+              )}
             </div>
             {mode === "signin" && (
               <label style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, cursor: "pointer", userSelect: "none" }}>

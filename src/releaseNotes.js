@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 30-12-2026: een salon paste het adres van een teamlid aan en "Wachtwoord
+    // vergeten?" gaf niets. Zie loginActie in create-staff-account.
+    id: "2026-12-30b",
+    date: "2026-12-30",
+    title: { nl: "Logins van je team makkelijker regelen", en: "Easier logins for your team", es: "Accesos de tu equipo, más fácil" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "Wijzig je bij Instellingen, Team het e-mailadres van een teamlid, dan logt ze voortaan daarmee in. Lukt inloggen niet? Tik bij Bewerk op Nieuwe link mailen.",
+          en: "Change a team member's e-mail address under Settings, Team and she signs in with the new one from then on. Can't she sign in? Tap Edit, then Send new link.",
+          es: "Si cambias el correo de un miembro en Ajustes, Equipo, desde entonces inicia sesión con el nuevo. ¿No consigue entrar? Toca Editar y luego Enviar enlace nuevo.",
+        },
+      },
+    ],
+  },
+  {
     // 30-12-2026: verzoek Faisal. Elk apparaat meldt zich zelf (tabel
     // salon_computers); zie salonComputers.js.
     id: "2026-12-30a",

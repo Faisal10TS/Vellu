@@ -19,6 +19,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `tellen.mjs` | voorraad tellen |
 | `team.mjs` | medewerker bewerken: één Opslaan-knop, en niets gaat stil verloren |
 | `planning.mjs` | hetzelfde voor blokkades en uitzonderingsdagen |
+| `teamlogin.mjs` | een teamlid met een login: ander adres, nieuwe link, van wie het account is (de echte serverfunctie), weggaan tijdens Opslaan; en de wachtwoordregel |
 | `saloncomputer.mjs` | de eigenaar ziet op welke andere apparaten de saloncomputer aanstaat; aan- en uitzetten wordt gemeld |
 | `melding.mjs` | tik op een melding op de telefoon opent die afspraak in de agenda |
 | `nieuwsbrief.mjs` | de salon ziet wie de nieuwsbrief niet kreeg, de beheerder hoeveel er terugkwamen |
