@@ -234,8 +234,9 @@ entrypoint = "./functions/send-renewal-reminder/index.ts"
 
 [functions.send-activation-nudges]
 enabled = true
-# Activatiemails (01-11-2026): salon zonder diensten na 2 dagen, of zonder
-# boekingen na 3 dagen (was 4, sinds 07-12-2026). Aangeroepen door pg_cron (x-cron-secret) of met een
+# Activatiemails (01-11-2026): salon zonder diensten na 1 dag, zonder
+# afspraken na 3 dagen, of halverwege de proef nog weinig (01-01-2027).
+# Aangeroepen door pg_cron (x-cron-secret) of met een
 # opdracht-id + geheim uit activation_nudge_jobs; geen gebruikers-JWT, dus
 # verify_jwt=false — de functie controleert zelf.
 verify_jwt = false
