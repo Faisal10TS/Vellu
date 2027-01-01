@@ -3531,7 +3531,7 @@ ${appRing ? `  .vl-tile.primary { box-shadow: inset 0 0 0 2px ${c.bg}, 0 10px 22
   }
   .profile-hero-logo {
     width: 76px; height: 76px; border-radius: 50%; object-fit: cover;
-    border: 4px solid ${c.bg}; background: ${c.bgCard};
+    border: 4px solid ${c.bg}; background: ${c.bg}; /* dicht: bgCard is doorzichtig, dan schijnt de omslagfoto erdoor */
     box-shadow: 0 12px 30px -14px rgba(0,0,0,0.5);
   }
   .profile-hero-logo-placeholder {

@@ -76,6 +76,7 @@ import NewsletterUndelivered from "./NewsletterUndelivered.jsx";
 import OtherSalonComputers from "./OtherSalonComputers.jsx";
 import { salonPcKey, salonPcRead, useOtherSalonComputers } from "./salonComputers.js";
 import { newsletterBack } from "./newsletterBack.js";
+import { placeOf, stepHere, useTabHistory } from "./tabHistory.js";
 import WaIcon from "./WaIcon.jsx";
 import ScannerReady, { ScanButton, BackToScanner } from "./ScannerReady.jsx";
 import { cleanCode, codeHits, normCode, onComputer, openScanCamera, useScannerKeys } from "./scanInput.js";
@@ -409,7 +410,7 @@ function RescheduleModal({ appt, onClose, onSuccess, lang, c, accent, toast, sta
 
   return (
     <div
-      onClick={onClose}
+      onClick={() => !saving && onClose()}
       style={{
         position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)",
         display: "flex", alignItems: "center", justifyContent: "center",
@@ -4742,6 +4743,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
   const [showHidden, setShowHidden] = useState(false);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
+  const [direct, setDirect] = useState(false); // dit profiel ging open vanaf een ander scherm (focusEmail)
   // Link naar de stempelkaart van de open klant, vooraf opgehaald: dan kopieert
   // "Kopieer link" meteen binnen de tik (een klembord-schrijfactie na een
   // netwerkverzoek wordt in Safari geweigerd). De database maakt de link één
@@ -6178,7 +6180,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
   const listBox = () => { try { return document.querySelector("[data-client-list]"); } catch { return null; } };
   const openClient = (cl) => {
     if (!twoPane) listScrollRef.current = { win: window.scrollY || 0, app: appScroller()?.scrollTop || 0, box: listBox()?.scrollTop || 0 };
-    setSelected(cl);
+    setSelected(cl); setDirect(false);
     if (!twoPane) setTimeout(() => { try { window.scrollTo(0, 0); appScroller()?.scrollTo(0, 0); } catch { /* geen venster */ } }, 0);
   };
   // Komt de eigenaar vanaf een ander scherm voor één klant (focusEmail), dan
@@ -6187,7 +6189,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
   useEffect(() => {
     if (!focusEmail || loading) return;
     const hits = clients.filter((x) => x.email === focusEmail);
-    if (hits.length === 1) openClient(hits[0]); else { setSearch(focusEmail); setClientsShown(CLIENTS_FOLD); }
+    if (hits.length === 1) { openClient(hits[0]); setDirect(true); } else { setSearch(focusEmail); setClientsShown(CLIENTS_FOLD); }
     onFocusDone?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusEmail, loading]);
@@ -6518,7 +6520,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
     return (
       <div data-client-profile style={{ color: c.text }}>
         {!twoPane && (
-          <button type="button" data-client-back onClick={closeClient}
+          <button type="button" data-client-back={direct ? "direct" : "list"} onClick={closeClient}
             style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "4px 0", marginBottom: 12, fontSize: 13, color: accent, cursor: "pointer", fontFamily: "inherit" }}>
             {chevron("left", 14)} {tr("Klanten", "Clients", "Clientes")}
           </button>
@@ -7894,8 +7896,9 @@ const OWNER_SETTINGS_TABS = new Set(["salon", "diensten", "team", "planning", "f
 const OWNER_ANALYTICS_TABS = new Set(["overview", "agenda", "clients", "team"]);
 function readOwnerViewMemory() {
   try {
-    const m = JSON.parse(sessionStorage.getItem(OWNER_VIEW_MEMORY) || "null");
-    return m && typeof m === "object" ? m : {};
+    const m = JSON.parse(sessionStorage.getItem(OWNER_VIEW_MEMORY) || "null"), step = stepHere("owner");
+    return { ...(m && typeof m === "object" ? m : {}), ...(step && { view: step.view }),
+      ...(step?.view === "instellingen" && { settingsTab: step.tab }), ...(step?.view === "analytics" && { analyticsTab: step.tab }) };
   } catch { return {}; }
 }
 const salonPcResetKey = (ownerId) => `vellu_salon_pc_reset_${ownerId}`;
@@ -8219,10 +8222,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // "Wijzigingen opslaan?", die daarna zelf verder navigeert.
   // Saloncomputer op slot: een afgeschermd deel vraagt eerst de pincode.
   const leaveGuardRef = useRef(null);
+  // false = er wordt eerst iets gevraagd, het scherm wisselt (nog) niet.
   const setView = (next) => {
-    if (pcLockedRef.current && SALON_PC_LOCKED_VIEWS.has(next)) { setPcDialog({ mode: "unlock", target: next }); return; }
-    if (leaveGuardRef.current?.(next)) return;
+    if (pcLockedRef.current && SALON_PC_LOCKED_VIEWS.has(next)) { setPcDialog({ mode: "unlock", target: next }); return false; }
+    if (leaveGuardRef.current?.(next)) return false;
     setViewRaw(next);
+    return true;
   };
   // Momentopname van wat Opslaan schrijft (settingsBaseOf), alleen in Instellingen.
   const settingsBaseRef = useRef(null);
@@ -9100,7 +9105,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         setShowApptImport(true);
         params.delete("tab");
         const rest0 = params.toString();
-        window.history.replaceState({}, "", window.location.pathname + (rest0 ? `?${rest0}` : "") + window.location.hash);
+        window.history.replaceState(window.history.state, "", window.location.pathname + (rest0 ? `?${rest0}` : "") + window.location.hash);
         return;
       }
       setView("instellingen");
@@ -9124,7 +9129,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       }
       params.delete("tab");
       const rest = params.toString();
-      window.history.replaceState({}, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+      window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
     } catch { /* geen URL-API: dan gewoon het dashboard */ }
   }, []);
   const [accountTypeInfo, setAccountTypeInfo] = useState(null); // null | "joint" | "team"
@@ -10207,9 +10212,28 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     allowUnloadRef.current = true;
     onLogout();
   };
+  // Terugpijl van de browser: vorige scherm of tabblad, zie tabHistory.js.
+  // Op een saloncomputer blijft een scherm achter de pincode niet als stap staan:
+  // op een iPad laat het teruggebaar even een plaatje van de vorige stap zien.
+  const leaveApp = useTabHistory({
+    app: "owner",
+    place: showOnboarding ? null : placeOf(view, { instellingen: settingsTab, analytics: analyticsTab, kassa: salonPc ? "" : kassaTab }[view]),
+    allowed: (v) => OWNER_VIEWS.has(v) && !(pcLockedRef.current && SALON_PC_LOCKED_VIEWS.has(v)),
+    go: (v, tab) => {
+      if (v === "instellingen" && OWNER_SETTINGS_TABS.has(tab)) setSettingsTab(tab);
+      if (v === "instellingen" && tab === "facturatie" && clientFromNews) newsletterBack.at = Date.now();
+      if (v === "analytics" && OWNER_ANALYTICS_TABS.has(tab)) setAnalyticsTab(tab);
+      if (v === "kassa" && !salonPc && tab) setKassaTab(tab === "overview" ? "overview" : "sell");
+      return setView(v);
+    },
+    asking: !!leaveAsk,
+    leaving: () => { if (unsaved) askLeave("__back"); return !unsaved; },
+    silent: (from) => tourOpen || (!!salonPc && SALON_PC_LOCKED_VIEWS.has(from)),
+  });
   const finishLeave = (target) => {
     setLeaveAsk(null);
     if (target === "__logout") { logoutNow(); return; }
+    if (target === "__back") { leaveApp(); return; }
     setViewRaw(target);
   };
 
@@ -11274,7 +11298,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (!dataLoaded) return;
     update(d => { d.google_calendar_connected = true; return d; });
     // Parameter weg uit de adresbalk, anders "koppelt" elke refresh opnieuw.
-    window.history.replaceState({}, "", window.location.pathname);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
     // `update` staat er bewust niet bij: het is een wrapper die bij elke render
     // opnieuw ontstaat, dus toevoegen laat dit blok bij iedere render langs de
     // URL lopen terwijl er niets aan die URL kan veranderen. Verouderd lezen kan
@@ -11687,7 +11711,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       if (params.has("autopay")) {
         params.delete("autopay");
         const rest = params.toString();
-        window.history.replaceState({}, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+        window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
       }
     } catch { /* geen history-API: de parameter blijft staan, niet erg */ }
     let cancelled = false;
@@ -29365,7 +29389,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
         {/* Add Appointment Modal */}
         {showAddAppt && (
-          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => setShowAddAppt(false)}>
+          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => !addApptLoading && setShowAddAppt(false)}>
             <div style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: 28, maxWidth: 460, width: "100%", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
               {!addApptDone ? (<>
                 <div style={{ textAlign: "center", marginBottom: 20 }}>

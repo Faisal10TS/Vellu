@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { placeOf, useTabHistory } from "./tabHistory.js";
 import { supabase } from "./supabase.js";
 import { useTheme, ACCENT, AT, Layout, NavIcon, useDashboardScrollbars, currencyForCountry, onAccentInk, selRing,
   setFormatRegion,
@@ -420,6 +421,13 @@ export default function AdminDashboard({ onLogout }) {
     setTab(k);
     window.scrollTo(0, 0);
   };
+  // Terugpijl van de browser: vorige pagina of onderdeel, zie tabHistory.js.
+  useTabHistory({
+    app: "admin",
+    place: isAdmin ? placeOf(tab, tab === "billing" ? money : "") : null,
+    allowed: () => true,
+    go: (k, part) => { if (part) setMoney(part); setTab(k); window.scrollTo(0, 0); return true; },
+  });
   // Onboarding (24-10-2026): salons die vastlopen (geen diensten / geen
   // boekingen) en de geüploade prijslijsten (parse-price-list).
   const [onboarding, setOnboarding] = useState([]);

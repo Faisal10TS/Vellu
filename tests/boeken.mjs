@@ -29,6 +29,23 @@ export const delen = {
     const h = await open(t, { scherm: "boeken", apparaat: "iphone", adres: "/voorbeeldsalon?review=true", ingelogd: false }); await wacht(3000);
     t.goed("niet geteld", (await zie(h.p)).length > 80 && !(h.S.vragen || []).some((x) => x.naam === "count_page_visit")); await h.dicht();
   } },
+  // Een logo zonder achtergrond liet de omslagfoto erdoorheen schijnen (01-01-2027).
+  "logo zonder achtergrond: dicht vlak, nooit de omslagfoto erdoorheen": { doe: async (t) => {
+    const logo = (kleur, vlak = "") => "data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240">${vlak}<circle cx="120" cy="120" r="70" fill="none" stroke="${kleur}" stroke-width="16"/></svg>`).toString("base64");
+    const WIT = "rgb(255, 255, 255)", DONKER = "rgb(23, 20, 18)";
+    const proef = async (naam, { donker = false, apparaat = "laptop", logo_url, wil }) => {
+      const h = await open(t, { scherm: "boeken", apparaat, donker, adres: "/voorbeeldsalon", ingelogd: false, vooraf: (S) => Object.assign(S.profiel, { logo_url, booking_theme: donker ? "dark" : "light" }) }), p = h.p;
+      await p.waitForSelector(".profile-hero-logo", { timeout: 15000 }); await wacht(700);
+      const kleur = await p.$$eval(".profile-hero-logo, img.profile-header-logo", (l) => l.map((x) => getComputedStyle(x).backgroundColor));
+      t.goed(naam, kleur.length === (logo_url ? 2 : 1) && kleur.every((k) => (wil ? k === wil : /^rgb\(/.test(k))), kleur.join(" | ")); await h.dicht();
+    };
+    await proef("roze logo op de lichte pagina: wit", { logo_url: logo("#f89ca7"), wil: WIT });
+    await proef("roze logo op de donkere pagina: donker", { logo_url: logo("#f89ca7"), donker: true, wil: DONKER });
+    await proef("wit logo op de lichte pagina: donker, anders zie je het niet", { logo_url: logo("#ffffff"), apparaat: "iphone", wil: DONKER });
+    await proef("zwart logo op de donkere pagina: wit", { logo_url: logo("#000000"), apparaat: "iphone", donker: true, wil: WIT });
+    await proef("logo met een eigen achtergrond: gewoon het thema", { logo_url: logo("#ffffff", '<rect width="240" height="240" fill="#fff"/>'), wil: WIT });
+    await proef("zonder logo, alleen de letter: ook dicht", { logo_url: "" });
+  } },
   "website en losse pagina's": { doe: async (t) => {
     for (const [adres, apparaat] of [["/", "laptop"], ["/", "iphone"], ["/owner?login", "iphone"], ["/staff", "laptop"], ["/privacy", "iphone"], ["/voorwaarden", "laptop"], ["/contact", "iphone"]]) {
       const h = await open(t, { scherm: "pagina", apparaat, adres, ingelogd: false }); await wacht(2500); const s = await zie(h.p);

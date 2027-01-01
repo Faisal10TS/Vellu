@@ -524,9 +524,10 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
   const isPro = salonData.plan === "professional";
 
   // initialTab: vanaf het dashboard meteen op Klanten openen ("aan de beurt").
-  const [tab, setTabRaw] = useState(() => (["overview", "agenda", "clients", "team"].includes(initialTab) ? initialTab : "overview"));
-  // De gekozen tab blijft bewaard in OwnerApp: terug naar Analytics = dezelfde tab.
-  const setTab = (k) => { setTabRaw(k); onTabChange?.(k); };
+  // De gekozen tab staat in OwnerApp: terug naar Analytics = dezelfde tab, en de
+  // terugpijl van de browser kan hem ook zetten.
+  const tab = ["overview", "agenda", "clients", "team"].includes(initialTab) ? initialTab : "overview";
+  const setTab = onTabChange;
   const [period, setPeriod] = useState({ kind: "month", offset: 0 });
   const [custom, setCustom] = useState(() => ({ from: addDays(today, -29), to: today }));
   const [history, setHistory] = useState(null);

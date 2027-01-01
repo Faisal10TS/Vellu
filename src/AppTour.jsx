@@ -131,7 +131,7 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   };
 
   return createPortal((
-    <div style={{ position: "fixed", inset: 0, zIndex: 500, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
+    <div data-app-tour={i} style={{ position: "fixed", inset: 0, zIndex: 500, fontFamily: "var(--body-font, 'Jost', sans-serif)" }}>
       {/* Dimmer. With a target we use a huge spread shadow so the cut-out is a
           single element (no four-rectangle maths, and it animates cleanly). */}
       {rect ? (

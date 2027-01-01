@@ -28,6 +28,7 @@ import InstallAppPrompt from "./InstallAppPrompt.jsx";
 import WeekTimeGrid, { buildStaffWeekDays } from "./WeekTimeGrid.jsx";
 import { BreakRow, dayWithValidBreak } from "./staffBreak.jsx";
 import DurationInput from "./DurationInput.jsx";
+import { placeOf, stepHere, useTabHistory } from "./tabHistory.js";
 
 // Ophaalvenster van de agenda: 90 dagen terug, op de klok van de salon.
 const windowStartFor = (countryCode) => { const d = salonNow(countryCode); d.setDate(d.getDate() - 90); return fmt(d); };
@@ -41,8 +42,8 @@ const STAFF_VIEWS = new Set(["dashboard", "agenda", "klanten", "facturen", "inst
 const STAFF_SETTINGS_TABS = new Set(["werktijden", "diensten", "facturatie"]);
 function readStaffViewMemory() {
   try {
-    const m = JSON.parse(sessionStorage.getItem(STAFF_VIEW_MEMORY) || "null");
-    return m && typeof m === "object" ? m : {};
+    const m = JSON.parse(sessionStorage.getItem(STAFF_VIEW_MEMORY) || "null"), step = stepHere("staff");
+    return { ...(m && typeof m === "object" ? m : {}), ...(step && { view: step.view }), ...(step?.view === "instellingen" && { settingsTab: step.tab }) };
   } catch { return {}; }
 }
 
@@ -282,7 +283,8 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     return STAFF_VIEWS.has(was) ? was : "dashboard";
   });
   const leaveGuardRef = useRef(null);
-  const setView = (next) => { if (leaveGuardRef.current?.(next)) return; setViewRaw(next); };
+  // false = er wordt eerst iets gevraagd, het scherm wisselt (nog) niet.
+  const setView = (next) => { if (leaveGuardRef.current?.(next)) return false; setViewRaw(next); return true; };
   // Scroll-nudge na iOS-toetsenbord-dismiss voor overgebleven fixed elementen;
   // de onderbalk zelf is sinds de app-shell-ombouw een flex-sibling.
   useVisualBottomLock();
@@ -1316,9 +1318,22 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
     if (staffSettingsDirty) { setLeaveAsk({ target: "__logout" }); return; }
     onLogout();
   };
+  // Terugpijl van de browser: vorige scherm of tabblad, zie tabHistory.js.
+  const leaveApp = useTabHistory({
+    app: "staff",
+    place: placeOf(view, view === "instellingen" ? staffSettingsTab : ""),
+    allowed: (v, tab) => STAFF_VIEWS.has(v) && (canInvoice || (v !== "facturen" && tab !== "facturatie")) && (canEditServices || tab !== "diensten"),
+    go: (v, tab) => {
+      if (v === "instellingen" && STAFF_SETTINGS_TABS.has(tab)) setStaffSettingsTab(tab);
+      return setView(v);
+    },
+    asking: !!leaveAsk,
+    leaving: () => { if (staffSettingsDirty) setLeaveAsk({ target: "__back" }); return !staffSettingsDirty; },
+  });
   const finishLeave = (target) => {
     setLeaveAsk(null);
     if (target === "__logout") { allowUnloadRef.current = true; onLogout(); return; }
+    if (target === "__back") { leaveApp(); return; }
     setViewRaw(target);
   };
   // Niet opslaan: terug naar de opgeslagen stand (het volgnummer blijft).
@@ -4492,7 +4507,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
         {/* Add Appointment Modal */}
         {showAddAppt && (
-          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => setShowAddAppt(false)}>
+          <div style={{ position: "fixed", inset: 0, background: c.overlay, backdropFilter: "blur(12px)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => !addApptLoading && setShowAddAppt(false)}>
             <div style={{ background: c.bg, border: "1px solid " + c.border, borderRadius: 16, padding: 28, maxWidth: 460, width: "100%", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
               {!addApptDone ? (<>
                 <div style={{ textAlign: "center", marginBottom: 20 }}>

@@ -15,6 +15,7 @@ import { igHandle } from "./instagram.js";
 import { fmtDur } from "./duration.js";
 import { chipRows, servicesForFilter } from "./categoryGroups.js";
 import { cropImgStyle, cropThumbSize, isCropped } from "./photoCrop.js";
+import { useLogoPlate } from "./logoPlate.js";
 import {
   useTheme, useSEO, useToast, ToastContainer, useConfirm, ConfirmModal, useFocusTrap,
   compressImage, ACCENT,
@@ -1041,6 +1042,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
   // donker accent moet de tekst óp knoppen/chips licht zijn (onAccentInk).
   const accent = readableAccent(initialSalon.accent, theme);
   const c = { ...themeC, btnOnDark: onAccentInk(accent, themeC.btnOnDark) };
+  const logoPlate = useLogoPlate(thumbOf(initialSalon.logo_url, 240), theme); // dicht vlak achter een doorzichtig logo
   // Accent als tekst- en icoonkleur: leesbaar op de achtergrond (punt 6,
   // 12-11-2026). Vlakken, randen en tinten blijven `accent`.
   const accentText = accentTextOn(accent, themeC.bg);
@@ -4291,7 +4293,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
         {/* ═══ STICKY HEADER — logo | tabs | contact ═══ */}
         <div className="profile-header">
           {initialSalon.logo_url ? (
-            <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} className="profile-header-logo" alt={`${initialSalon.name} logo`} />
+            <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} className="profile-header-logo" style={{ background: logoPlate }} alt={`${initialSalon.name} logo`} />
           ) : (
             <div className="profile-header-logo-placeholder">{initialSalon.name?.[0] || "S"}</div>
           )}
@@ -4446,7 +4448,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
             hero omdat die overflow: hidden heeft. */}
         <div className="profile-hero-logo-wrap" aria-hidden="true">
           {initialSalon.logo_url
-            ? <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} className="profile-hero-logo" alt="" />
+            ? <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} className="profile-hero-logo" style={{ background: logoPlate }} alt="" />
             : <div className="profile-hero-logo profile-hero-logo-placeholder">{initialSalon.name?.[0] || "S"}</div>}
         </div>
         </>);
@@ -5522,7 +5524,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                     </button>
                   <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                     {initialSalon.logo_url && (
-                      <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} style={{ width: 50, height: 50, borderRadius: 12, objectFit: "cover", border: "1px solid " + c.inputBorder }} />
+                      <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} style={{ width: 50, height: 50, borderRadius: 12, objectFit: "cover", background: logoPlate, border: "1px solid " + c.inputBorder }} />
                     )}
                     <div>
                       <div style={{ fontFamily: displayFont, fontSize: initialSalon.logo_url ? 22 : 28, fontWeight: 300, color: c.text, lineHeight: 1.2 }}>
@@ -6378,7 +6380,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
                 </div>
                 <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, marginTop: 12, paddingLeft: 10 }}>
                   {initialSalon.logo_url && (
-                    <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} alt="" style={{ width: 34, height: 34, borderRadius: 8, objectFit: "cover", flexShrink: 0, background: c.bg, border: "1px solid rgba(255,255,255,0.6)" }} />
+                    <img src={thumbOf(initialSalon.logo_url, 240)} onError={thumbFallback(initialSalon.logo_url)} alt="" style={{ width: 34, height: 34, borderRadius: 8, objectFit: "cover", flexShrink: 0, background: logoPlate, border: "1px solid rgba(255,255,255,0.6)" }} />
                   )}
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontFamily: displayFont, fontSize: 20, fontWeight: 400, color: "#fff", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 3px rgba(0,0,0,0.45), 0 2px 14px rgba(0,0,0,0.5)" }}>{initialSalon.name}</div>

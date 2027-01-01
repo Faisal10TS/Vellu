@@ -8,6 +8,7 @@ import {
 } from "./shared.jsx";
 import { planIsActive } from "./autopay.js";
 import { clearApptLink, startApptLinks } from "./pushLink.js";
+import { toFirstStep } from "./tabHistory.js";
 import { countPageVisit } from "./pageVisit.js";
 import { useSiteFonts } from "./appFonts.js";
 import { SITE_ZOOM_90_CLASS, SITE_ZOOM_CSS } from "./siteZoom.js";
@@ -438,7 +439,7 @@ function OwnerEntryPage({ lang, setLang }) {
         expired={!!recoveryError}
         email={owner?.email || staffUser?.email || ""}
         onDone={() => {
-          try { window.history.replaceState(null, "", window.location.pathname); } catch { /* hash blijft dan staan */ }
+          try { window.history.replaceState(window.history.state, "", window.location.pathname); } catch { /* hash blijft dan staan */ }
           setRecovery(false); setRecoveryError("");
         }}
       />
@@ -737,8 +738,9 @@ function StaffEntryPage({ lang, setLang, staffUser: propStaffUser, onLogout: pro
   }, [propStaffUser]);
 
   const handleLogout = propOnLogout || (async () => {
+    await toFirstStep("staff");
     await supabase.auth.signOut();
-    navigate("/owner");
+    navigate("/owner", { replace: true });
   });
 
   if (loading) return <AppSplash />;
@@ -1550,7 +1552,7 @@ function AdminRoute() {
   }, [navigate]);
 
   if (!authed) return null; // either still loading or already bouncing away
-  return <AdminDashboard onLogout={() => supabase.auth.signOut().then(() => navigate("/"))} />;
+  return <AdminDashboard onLogout={async () => { await toFirstStep("admin"); await supabase.auth.signOut(); navigate("/", { replace: true }); }} />;
 }
 
 // ─── ROOT ─────────────────────────────────────────────────────

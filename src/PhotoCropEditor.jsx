@@ -125,7 +125,7 @@ export default function PhotoCropEditor({ photo, lang, accent, onSave, onClose }
 
   return (
     <div data-photo-crop role="dialog" aria-modal="true" aria-label={tr(lang, "Foto bijsnijden", "Crop photo", "Recortar foto")}
-      onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
+      onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); if (!saving) onClose(); } }}
       style={{ position: "fixed", inset: 0, zIndex: 10000, background: "#141210", color: "#fff", overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain",
         display: "flex", flexDirection: "column", alignItems: "center",
         padding: "calc(env(safe-area-inset-top, 0px) + 18px) 20px calc(env(safe-area-inset-bottom, 0px) + 18px)" }}>

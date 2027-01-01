@@ -57,7 +57,13 @@ export const delen = {
     t.goed("knop terug op de klantkaart", await totdat(() => p.evaluate(() => !!document.querySelector("[data-client-profile]") && /Terug naar de nieuwsbrieflijst/.test(document.querySelector("[data-back-to-newsletter]")?.textContent || "")))); await h.klik("[data-back-to-newsletter]");
     t.goed("de lijst staat weer open", await totdat(async () => (await rijen()).length === 60), (await rijen()).length); await wacht(500);
     const plek = await p.evaluate(() => { const r = document.querySelectorAll("[data-newsletter-undelivered-row]")[42].getBoundingClientRect(); return [Math.round(r.top), innerHeight]; }); t.goed("op dezelfde klant", plek[0] > 0 && plek[0] < plek[1], plek);
-    await h.nav("agenda"); await h.nav("instellingen"); await wacht(800); t.goed("daarna gewoon weer dicht", (await rijen()).length === 0); await h.nav("klanten"); await wacht(500); t.goed("gewoon Klanten openen: geen terugknop", !(await p.$("[data-back-to-newsletter]"))); await h.dicht();
+    // Met de terugpijl van de browser net zo (src/tabHistory.js). Daarna een ander profiel: dat gaat gewoon terug naar de klantenlijst.
+    const open42 = async () => { await p.$$eval("[data-newsletter-undelivered-card]", (b) => b[42].click()); await totdat(() => p.evaluate(() => !!document.querySelector("[data-client-profile]"))); await wacht(400); }, pijl = async () => { await p.evaluate(() => history.back()); await wacht(600); };
+    await open42(); await pijl(); t.goed("terugpijl: ook weer bij de lijst", await totdat(async () => (await rijen()).length === 60), (await rijen()).length); await wacht(400);
+    await pijl(); t.goed("terugpijl: naar de klantenlijst", !!(await p.$("[data-client-list]")) && !(await p.$("[data-client-profile]")));
+    await h.nav("agenda"); await h.nav("instellingen"); await wacht(800); t.goed("daarna gewoon weer dicht", (await rijen()).length === 0); await h.nav("klanten"); await wacht(500); t.goed("gewoon Klanten openen: geen terugknop", !(await p.$("[data-back-to-newsletter]")));
+    await naarNieuwsbrief(h); await wacht(500); if (!(await rijen()).length) { await h.klik("[data-newsletter-undelivered-toggle]"); await wacht(200); await h.klik("[data-newsletter-undelivered-more]"); await wacht(200); }
+    await open42(); await h.klik("[data-client-back]"); await wacht(400); await p.evaluate(() => [...document.querySelectorAll("[data-client-list] *")].find((e) => e.textContent.trim() === "Klant 042").click()); await wacht(500); t.goed("profiel vanuit de klantenlijst", !!(await p.$("[data-client-profile]"))); await h.dicht();
   } },
   "nieuwsbrief: weg tijdens het versturen": { doe: async (t) => {
     const h = await open(t, { scherm: "dashboard", vooraf: (S) => { S.klanten = klanten; } }), p = h.p; await naarNieuwsbrief(h);

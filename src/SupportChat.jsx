@@ -147,7 +147,7 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
 
       {/* Chat panel */}
       {open && (
-        <div style={{
+        <div data-support-chat={isMobile ? "wide" : "corner"} style={{
           position: "fixed", ...panelAnchorX,
           bottom: isMobile ? "calc(12px + env(safe-area-inset-bottom, 0px))" : 24, zIndex: 490,
           width: isMobile ? "auto" : 380, maxWidth: "calc(100vw - 24px)",

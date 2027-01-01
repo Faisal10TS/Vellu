@@ -36,7 +36,7 @@ export function clearApptLink() {
     const u = new URL(window.location.href);
     if (!u.searchParams.has("appt")) return;
     u.searchParams.delete("appt"); u.searchParams.delete("date");
-    window.history.replaceState({}, "", u.pathname + u.search + u.hash);
+    window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
   } catch { /* oudere browsers */ }
 }
 

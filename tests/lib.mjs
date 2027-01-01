@@ -234,6 +234,8 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     const weg = u.hostname === "localhost" && S.weg?.(u.pathname, u.search); // onderdeel dat (nog) niet op de server staat; een getal = dat antwoord
     if (weg === "geen internet") return q.abort("internetdisconnected"); // wel wifi: de browser zelf denkt dat hij online is
     if (weg) return q.respond({ status: weg === true ? 404 : weg, headers: { "Cache-Control": "public, max-age=31536000, immutable" }, body: weg === 204 ? "" : "weg" });
+    const later = u.hostname === "localhost" && S.later?.(u.pathname); // onderdeel dat langzaam binnenkomt (ms)
+    if (later) return wacht(later).then(() => q.continue()).catch(() => {});
     if (u.hostname === "localhost" || u.protocol === "data:" || u.protocol === "blob:") return q.continue();
     if (!u.hostname.endsWith("supabase.co")) return q.abort();
     const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*" };
