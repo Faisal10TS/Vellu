@@ -18994,7 +18994,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       <button type="button" className="btn-ghost" onClick={() => shiftDay(-1)} aria-label={L("Vorige dag", "Previous day", "Día anterior")} style={{ padding: "5px 9px", display: "inline-flex", alignItems: "center" }}>{arrow("15 18 9 12 15 6")}</button>
                       <input className="input-field" type="date" value={day} max={today} onChange={e => { const v = e.target.value; if (v) setKassaDay(v > today ? today : v); }} aria-label={L("Kies een dag", "Pick a day", "Elige un día")} style={{ padding: "5px 8px", fontSize: 11, width: "auto" }} />
                       <button type="button" className="btn-ghost" onClick={() => shiftDay(1)} disabled={isToday} aria-label={L("Volgende dag", "Next day", "Día siguiente")} style={{ padding: "5px 9px", display: "inline-flex", alignItems: "center", opacity: isToday ? 0.35 : 1, cursor: isToday ? "default" : "pointer" }}>{arrow("9 18 15 12 9 6")}</button>
-                      {!isToday && <button type="button" className="btn-ghost" onClick={() => setKassaDay(today)} style={{ padding: "5px 10px", fontSize: 9 }}>{L("Vandaag", "Today", "Hoy")}</button>}
+                      {!isToday && <button type="button" data-kassa-today onClick={() => setKassaDay(today)} style={{ ...chip(true), padding: "7px 12px", fontSize: 9 }}>{L("Vandaag", "Today", "Hoy")}</button>}
                     </span>
                   </div>
                   {!pcLocked && (

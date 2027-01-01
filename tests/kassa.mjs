@@ -70,7 +70,20 @@ const profielen = async (t) => {
   await knop("^Details of verwijderen"); await knop("^Markeer als betaald"); await wacht(600); t.goed("betaald", !!rij().paid_at); await p.$$eval("[data-sale-invoice]", (l) => l.at(-1).click()); await totdat(() => mails().length === 3, 6000); t.goed("opnieuw: geen betaalverzoek meer", mails().length === 3 && mails().at(-1).payment_request === false && mails().at(-1).paid_in_full === true, JSON.stringify([mails().length, mails().at(-1)?.payment_request, mails().at(-1)?.paid_in_full])); await h.dicht();
 };
 
+// Vandaag-knop in het Overzicht: accentkleur van de salon, en terug naar vandaag.
+const vandaag = (apparaat, donker, accent) => async (t) => {
+  const h = await open(t, { scherm: "dashboard", apparaat, donker, vooraf: (S) => { S.profiel.accent_color = accent; } }), p = h.p, KNOP = "[data-kassa-today]";
+  await h.nav("kassa"); await p.waitForSelector("[data-kassa-tab=overview]"); await p.click("[data-kassa-tab=overview]"); await p.waitForSelector("[data-kassa-sold-nav]");
+  t.goed("vandaag: geen knop", !(await p.$(KNOP))); await p.click("[data-kassa-sold-nav] button"); await p.waitForSelector(KNOP); await wacht(400);
+  const kleur = (w) => p.$eval(w, (e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow].join(" / "); }), a = await kleur(KNOP), b = await kleur("[data-kassa-tab=overview]");
+  t.goed("zelfde kleur en rand als de gekozen knop erboven", a === b && !/^(rgba\(0, 0, 0, 0\)|transparent)/.test(a), a + " <> " + b);
+  const maat = await p.$$eval("[data-kassa-sold-nav] button, [data-kassa-sold-nav] input", (l) => ({ rechts: Math.max(...l.map((e) => e.getBoundingClientRect().right)), breed: innerWidth })); t.goed("past op het scherm", maat.rechts <= maat.breed, JSON.stringify(maat)); await h.plaat("vandaag");
+  await p.click(KNOP); await wacht(400); t.goed("terug naar vandaag, knop weg", !(await p.$(KNOP)) && /Vandaag/.test(await tekst(p, "[data-kassa-sold-nav]"))); await h.dicht();
+};
+
 export const delen = {
+  "kassa: knop Vandaag in het overzicht, laptop donker": { doe: vandaag("laptop", true, "#FF9AC6") },
+  "kassa: knop Vandaag in het overzicht, telefoon": { doe: vandaag("iphone", false, "#2F4A3C") },
   "kassa: tweede factuurprofiel en betaald betaalverzoek": { doe: profielen },
   "kassa op slot: betaalwijze en factuur, laptop": { doe: verkoop("laptop") },
   "kassa op slot: betaalwijze en factuur, telefoon": { doe: verkoop("iphone") },
