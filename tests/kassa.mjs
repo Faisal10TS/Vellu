@@ -1,0 +1,77 @@
+// Kassa: betaalwijze en factuur, zoals het team hem ziet op een saloncomputer
+// die op slot staat (daar zijn Facturen en Overzicht dicht).
+import { createHash } from "node:crypto";
+import { open, totdat, wacht } from "./lib.mjs";
+
+const tekst = (p, w) => p.$eval(w, (e) => e.innerText.replace(/\s+/g, " "));
+const MANDJE = "[data-kassa-cart]";
+
+const verkoop = (apparaat) => async (t) => {
+  const h = await open(t, { scherm: "dashboard", apparaat, vooraf: (S) => {
+    S.rpc = { next_receipt_number: 7, next_invoice_number: 31 }; S.rijen = { ...S.rijen, appointments: [] }; S.antwoord = { "send-emails": { success: true } };
+    S.team = [1, 2, 3].map((n) => ({ id: "m" + n, name: "Stylist " + n, role: "", email: "", owner_id: S.uid, active: true, position: n, staff_services: [], staff_service_prices: [] }));
+  } }), p = h.p, rij = () => h.S.rijen.appointments.at(-1) || {};
+  if (apparaat === "laptop") await p.setViewport({ width: 1366, height: 680 });
+  await p.evaluate((k, v) => localStorage.setItem(k, v), "vellu_salon_pc_" + h.S.uid, JSON.stringify({ salt: "a1", hash: createHash("sha256").update("a1:2468").digest("hex"), since: new Date().toISOString() }));
+  await p.reload({ waitUntil: "domcontentloaded" }); await p.waitForSelector("[data-tour=nav-kassa], [data-tour=nav-more]", { timeout: 40000 }); await wacht(900); await h.nav("kassa"); await p.waitForSelector("[data-kassa-products]");
+  const pak = async (naam) => { await p.evaluate((n) => [...document.querySelectorAll("[data-kassa-products] button")].find((b) => b.textContent.includes(n)).click(), naam); await wacht(300); }, naar = async (w) => { await p.$eval(w, (e) => e.scrollIntoView({ block: "center" })); await wacht(250); }, druk = async (w) => { await naar(w); await p.click(w); await wacht(400); };
+  const afrekenen = async () => { await druk("[data-kassa-checkout]"); await totdat(() => p.$("[data-sale-invoice]"), 8000); await wacht(400); };
+
+  await pak("Handzeep"); await naar("[data-kassa-pay=pin]"); t.goed("vraag en e-mailveld staan er meteen", /Hoe betaalt de klant\?/i.test(await tekst(p, MANDJE)) && !!(await p.$("[data-kassa-email]")));
+  t.goed("op de knop staat hoe er betaald wordt", /Afrekenen · Pin · \$37,50/i.test(await tekst(p, "[data-kassa-checkout]")), await tekst(p, "[data-kassa-checkout]")); await h.plaat("kiezen");
+  if (apparaat === "laptop") { const r = await p.$eval("[data-kassa-checkout]", (e) => e.getBoundingClientRect().bottom); t.goed("knop past op een kleine laptop", r <= 680, r); }
+  await druk("[data-kassa-pay=cash]"); t.goed("contant gekozen", /Afrekenen · Contant/i.test(await tekst(p, "[data-kassa-checkout]")) && (await p.$eval("[data-kassa-pay=cash]", (e) => e.getAttribute("aria-pressed"))) === "true"); await druk("[data-kassa-pay=pin]");
+
+  // Vergeten te kiezen: daarna alsnog goed te zetten, zonder pincode.
+  await afrekenen(); t.goed("geboekt als pin", rij().payment_method === "pin" && /Betaald · Pin/.test(await tekst(p, MANDJE)), JSON.stringify(rij().payment_method)); await naar("[data-sale-pay-change]"); await h.plaat("klaar");
+  await druk("[data-sale-pay-change]"); t.goed("venster zonder pincode", !!(await p.$("[data-pay-method-modal]")) && !(await p.$("[data-pin-input]"))); await p.click("[data-pay-method-opt=cash]"); await wacht(200); await p.click("[data-pay-method-save]"); await wacht(700);
+  t.goed("nu contant, ook op het scherm", rij().payment_method === "cash" && /Betaald · Contant/.test(await tekst(p, MANDJE)), rij().payment_method);
+
+  await druk("[data-sale-pay-change]"); await p.click("[data-pay-method-opt=transfer]"); await wacht(200); await p.click("[data-pay-method-save]"); await wacht(700); t.goed("overschrijving staat er ook zo", rij().payment_method === "transfer" && /Betaald · Overschrijving/.test(await tekst(p, MANDJE)), await tekst(p, MANDJE));
+
+  // Factuur na het afrekenen: adres bij de verkoop, en dan pas de mail.
+  const uit = () => p.$eval("[data-sale-invoice]", (e) => e.disabled); t.goed("zonder adres kan het niet", await uit()); await naar("[data-sale-invoice-mail]"); await p.type("[data-sale-invoice-mail]", "klant"); t.goed("half adres ook niet", await uit()); await p.type("[data-sale-invoice-mail]", "@example.test8712345"); t.goed("gescande cijfers erachter ook niet", await uit()); for (let i = 0; i < 7; i++) await p.keyboard.press("Backspace");
+  await naar("[data-sale-invoice]"); await p.$eval("[data-sale-invoice]", (e) => { e.click(); e.click(); }); // dubbelklik
+  await totdat(() => rij().invoice_sent === true, 6000); const mail = (h.S.functies || []).filter((x) => x.naam === "send-emails" && x.wat.type === "invoice");
+  t.goed("adres bij de verkoop en factuur gemaild", rij().client_email === "klant@example.test" && rij().invoice_sent === true && mail.length === 1 && JSON.stringify(mail[0].wat).includes("klant@example.test"), JSON.stringify([rij().client_email, rij().invoice_sent, mail.length]));
+  t.goed("dubbelklik: één factuurnummer, geen foutmelding", h.S.vragen.filter((x) => x.naam === "next_invoice_number").length === 1 && !/mislukt/.test(await h.melding()), await h.melding());
+  await wacht(500); t.goed("scherm zegt waarheen, en opnieuw kan", /Factuur gemaild naar klant@example\.test/.test(await tekst(p, MANDJE)) && /opnieuw/i.test(await tekst(p, "[data-sale-invoice]"))); await naar("[data-sale-invoice]"); await h.plaat("gemaild");
+  // Tikfout in het adres: nog te verbeteren, met hetzelfde factuurnummer.
+  const nr = rij().invoice_number; await druk("[data-sale-invoice-other]"); await p.click("[data-sale-invoice-mail]", { clickCount: 3 }); await p.type("[data-sale-invoice-mail]", "beter@example.test"); await druk("[data-sale-invoice]"); await totdat(() => rij().client_email === "beter@example.test", 5000); await wacht(900);
+  const laatste = h.S.functies.filter((x) => x.naam === "send-emails").at(-1).wat; t.goed("ander adres, zelfde nummer", JSON.stringify(laatste).includes("beter@example.test") && rij().invoice_number === nr && /beter@example\.test/.test(await tekst(p, MANDJE)), JSON.stringify([nr, rij().invoice_number]));
+  // De mail naar een nieuw adres mislukt: dan staat er niet dat hij gemaild is.
+  h.S.antwoord["send-emails"] = () => [500, { error: "storing" }]; await druk("[data-sale-invoice-other]"); await p.click("[data-sale-invoice-mail]", { clickCount: 3 }); await p.type("[data-sale-invoice-mail]", "derde@example.test"); t.goed("zegt dat de verkoop bij dat adres komt", /bij dit adres te staan/.test(await tekst(p, MANDJE))); await druk("[data-sale-invoice]"); await wacht(1200);
+  t.goed("mail mislukt: niet als gemaild getoond", rij().client_email === "derde@example.test" && rij().invoice_sent === false && !/Factuur gemaild/.test(await tekst(p, MANDJE)) && /^Factuur mailen$/i.test(await tekst(p, "[data-sale-invoice]")), `${rij().invoice_sent} ${await tekst(p, "[data-sale-invoice]")}`);
+  h.S.antwoord["send-emails"] = { success: true }; await druk("[data-sale-invoice]"); await totdat(() => rij().invoice_sent === true, 5000); await wacht(600); t.goed("daarna wel", rij().invoice_number === nr && /Factuur gemaild naar derde@example\.test/.test(await tekst(p, MANDJE)), String(rij().invoice_number));
+  await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Volgende klant/i.test(b.textContent)).click()); await wacht(400);
+
+  // Adres vooraf: de factuur gaat direct mee. De volgende klant begint schoon.
+  await pak("Handzeep"); t.goed("veld weer leeg, pin weer voor", (await p.$eval("[data-kassa-email]", (e) => e.value)) === "" && /· Pin ·/i.test(await tekst(p, "[data-kassa-checkout]"))); await naar("[data-kassa-email]"); await p.type("[data-kassa-email]", "Tweede@Example.test"); await afrekenen();
+  await totdat(() => rij().invoice_sent === true, 6000); t.goed("factuur direct mee", h.S.rijen.appointments.length === 2 && rij().client_email === "tweede@example.test" && rij().invoice_sent === true, JSON.stringify([h.S.rijen.appointments.length, rij().client_email])); t.goed("niets steekt uit", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await h.dicht();
+};
+
+// Salon met twee factuurprofielen, en een betaalverzoek dat intussen betaald is.
+const profielen = async (t) => {
+  const h = await open(t, { scherm: "kassa", vooraf: (S) => {
+    S.rpc = { next_receipt_number: 7, next_invoice_number: 31 }; S.antwoord = { "send-emails": { success: true } };
+    S.rijen = { ...S.rijen, appointments: [{ id: "oud1", owner_id: S.uid, client_name: "Anna Voorbeeld", client_email: "klant@example.test", client_phone: "", service_name: "Manicure", service_price: 40, service_duration: 60, date: "2026-10-05", time: "10:00", status: "completed", payment_method: "pin", products: [], created_at: "2026-10-01T10:00:00Z" }] };
+    S.profiel.invoice_profiles = [{ id: "pr2", label: "Tweede profiel", invoice_prefix: "TW", next_invoice_number: 5 }];
+  } }), p = h.p, rij = () => h.S.rijen.appointments.at(-1) || {}, mails = () => (h.S.functies || []).filter((x) => x.naam === "send-emails" && x.wat.type === "invoice").map((x) => x.wat.booking);
+  const knop = async (re) => { await p.evaluate((b) => [...document.querySelectorAll("button")].filter((x) => x.offsetParent && !x.disabled && new RegExp(b, "i").test(x.textContent.trim())).pop().click(), re); await wacht(500); }, pak = () => knop("^Handzeep");
+  await pak(); await p.click("[data-kassa-checkout]"); await totdat(() => p.$("[data-sale-invoice]"), 8000); await wacht(400); await knop("^Details of verwijderen");
+  const velden = await p.$$("[data-sale-invoice-mail]"); await velden.at(-1).type("klant@example.test"); await p.$$eval("[data-sale-invoice]", (l) => l.at(-1).click()); await wacht(900);
+  t.goed("vraag naar het profiel ligt bovenop de details", await p.evaluate(() => { const v = document.querySelector("[data-invoice-picker]"); return !!v && v.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)); })); await h.plaat("profiel"); await knop("Tweede profiel"); await totdat(() => rij().invoice_sent === true, 5000);
+  t.goed("gemaild met het gekozen profiel", mails().length === 1 && /^TW-/.test(rij().invoice_number) && JSON.stringify(mails()[0]).includes("klant@example.test"), JSON.stringify([mails().length, rij().invoice_number])); await p.keyboard.press("Escape"); await wacht(300);
+  await p.keyboard.press("Escape"); await h.nav("klanten"); await totdat(() => p.$("[data-client-row]"), 8000); const klanten = await p.$$eval("[data-client-row]", (l) => l.map((e) => e.innerText.replace(/\s+/g, " "))); t.goed("klant houdt haar eigen naam", klanten.some((x) => /Anna Voorbeeld/.test(x)) && !klanten.some((x) => /Losse verkoop/.test(x)), klanten.join(" / ")); await p.reload({ waitUntil: "domcontentloaded" }); await wacht(1500); await h.nav("kassa"); await p.waitForSelector("[data-kassa-products]");
+
+  // Betaalverzoek, daarna als betaald gemarkeerd: opnieuw mailen vraagt niet nog eens om geld.
+  await pak(); await p.click("[data-kassa-pay=request]"); await p.type("[data-kassa-email]", "verzoek@example.test"); await p.click("[data-kassa-checkout]"); await totdat(() => mails().length === 2, 8000); await wacht(600); t.goed("eerst een betaalverzoek", mails().at(-1).payment_request === true && !mails().at(-1).paid_in_full, JSON.stringify(mails().at(-1)?.payment_request));
+  await knop("^Details of verwijderen"); await knop("^Markeer als betaald"); await wacht(600); t.goed("betaald", !!rij().paid_at); await p.$$eval("[data-sale-invoice]", (l) => l.at(-1).click()); await totdat(() => mails().length === 3, 6000); t.goed("opnieuw: geen betaalverzoek meer", mails().length === 3 && mails().at(-1).payment_request === false && mails().at(-1).paid_in_full === true, JSON.stringify([mails().length, mails().at(-1)?.payment_request, mails().at(-1)?.paid_in_full])); await h.dicht();
+};
+
+export const delen = {
+  "kassa: tweede factuurprofiel en betaald betaalverzoek": { doe: profielen },
+  "kassa op slot: betaalwijze en factuur, laptop": { doe: verkoop("laptop") },
+  "kassa op slot: betaalwijze en factuur, telefoon": { doe: verkoop("iphone") },
+};

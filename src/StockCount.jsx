@@ -20,20 +20,12 @@ import { supabase } from "./supabase.js";
 import { NavIcon, selRing, fetchAllRows, dateLocale } from "./shared.jsx";
 import { cleanCode, codeHits, normCode, looksScannable, onComputer, openScanCamera, useScannerKeys, SCAN_GAP } from "./scanInput.js";
 import ScannerReady, { BackToScanner } from "./ScannerReady.jsx";
+import { timed } from "./timed.js";
 
 const COLS = "id, name_nl, name_en, name_es, barcode, supplier, photo_url, active, stock, stock_counted_at, position";
 const PAGE = 40;
 
 const plain = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-// Breekt een vraag af na 15 s, zodat een slechte verbinding achter in de
-// winkel geen eeuwig draaiende knop geeft.
-const timed = (q) => {
-  if (typeof AbortController === "undefined") return q;
-  const ac = new AbortController();
-  setTimeout(() => ac.abort(), 15000);
-  return q.abortSignal(ac.signal);
-};
 
 function ScanStrip({ onCode, hidden, lang, c, accent }) {
   const videoRef = useRef(null);
@@ -117,13 +109,16 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   const seenFrom = (list) => { for (const p of list) if (p.stock_counted_at && (!seenRef.current || Date.parse(p.stock_counted_at) > Date.parse(seenRef.current))) seenRef.current = p.stock_counted_at; };
 
   // ── Laden: altijd vers uit de database (de app kan al dagen openstaan) ──
+  const sinceRef = useRef(null), staleRef = useRef(false), restartedRef = useRef(null);
   const load = useCallback(async () => {
     setLoadErr(false);
     const [prof, prods] = await Promise.all([
-      supabase.from("profiles").select("stock_count_started_at").eq("id", ownerId).maybeSingle(),
-      fetchAllRows(() => supabase.from("products").select(COLS).eq("owner_id", ownerId).order("position").order("id")),
+      timed(supabase.from("profiles").select("stock_count_started_at").eq("id", ownerId).maybeSingle()),
+      fetchAllRows(() => timed(supabase.from("products").select(COLS).eq("owner_id", ownerId).order("position").order("id"))),
     ]);
-    if (prof.error || prods.error) { setLoadErr(true); return null; }
+    staleRef.current = !!(prof.error || prods.error); // mislukt: de controle hieronder haalt het in
+    if (staleRef.current) { setLoadErr(true); return null; }
+    restartedRef.current?.(prof.data?.stock_count_started_at);
     const list = (prods.data || []).filter(p => p.active !== false);
     seenFrom(list);
     setRows(list);
@@ -133,6 +128,16 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   useEffect(() => { load(); }, [load]);
 
   // Wat een ander apparaat intussen telde, en of de telling nog loopt.
+  // Op een ander apparaat opnieuw begonnen ("Alles op 0"): wat hier openstaat
+  // dicht, want een half ingetikt "erbij" werd anders het hele aantal.
+  useEffect(() => { sinceRef.current = since || null; }, [since]);
+  useEffect(() => { restartedRef.current = (now) => {
+    if (!now || !sinceRef.current || Date.parse(now) === Date.parse(sinceRef.current)) return false;
+    sinceRef.current = now; setSince(now);
+    setOpen(null); setChoose(null); setFinish(""); setAmount(""); setNote(""); setClash(false); setLast(null); setTab("todo");
+    toast.show(L("De telling is op een ander apparaat opnieuw begonnen. Tel alles opnieuw.", "The count was restarted on another device. Count everything again.", "El recuento se ha reiniciado en otro dispositivo. Vuelve a contarlo todo."), "error");
+    return true;
+  }; });
   const rowsRef = useRef(rows);
   useEffect(() => { rowsRef.current = rows; }, [rows]);
   useEffect(() => {
@@ -151,12 +156,15 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
         const mine = new Map(rowsRef.current.map(p => [p.id, Date.parse(p.stock_counted_at) || 0]));
         merge(res.data.filter(r => Date.parse(r.stock_counted_at) >= (mine.get(r.id) || 0)));
       }
-      if (!prof.error && prof.data && !prof.data.stock_count_started_at) { setOpen(null); setScanning(false); setFinish(""); setSince(null); }
+      if (prof.error || !prof.data) return;
+      const now = prof.data.stock_count_started_at;
+      if (!now) { setOpen(null); setScanning(false); setFinish(""); setSince(null); }
+      else if (restartedRef.current?.(now) || staleRef.current) load();
     };
     const iv = setInterval(tick, 30000);
     document.addEventListener("visibilitychange", tick);
     return () => { clearInterval(iv); document.removeEventListener("visibilitychange", tick); };
-  }, [since, ownerId, merge]);
+  }, [since, ownerId, merge, load]);
 
   // Scherm aan houden tijdens het tellen (waar de browser dat kan).
   useEffect(() => {
@@ -173,7 +181,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   const sync = (list, started) => { synced.current = true; onSync(list, started); };
   useEffect(() => { syncRef.current = since === undefined ? null : () => onSync(rowsRef.current, since); });
   useEffect(() => () => { if (!synced.current) syncRef.current?.(); }, []);
-  const close = () => { sync(rowsRef.current, since || null); onClose(); };
+  const close = () => { if (since !== undefined) sync(rowsRef.current, since); onClose(); };
 
   const total = rows.length;
   const done = useMemo(() => rows.filter(isCounted).length, [rows, isCounted]);
@@ -244,7 +252,13 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     try {
       const { data, error } = await timed(supabase.rpc("count_product_stock", { p_product_id: cur.id, p_amount: n, p_mode: mode }));
       const row = data?.[0];
-      if (!error && row?.applied) { await finishSave({ stock: row.stock, stock_counted_at: row.counted_at }); return; }
+      if (!error && row?.applied) {
+        await finishSave({ stock: row.stock, stock_counted_at: row.counted_at });
+        // Opgeteld bij iets anders dan hier op het scherm stond (elders geteld,
+        // verkocht of op 0 gezet): zeggen, en alles vers ophalen.
+        if (row.stock !== expected) { toast.show(L(`Let op: het zijn er nu ${num(row.stock)}. Het aantal was op een ander apparaat veranderd.`, `Note: the amount is now ${num(row.stock)}. It had been changed on another device.`, `Atención: ahora son ${num(row.stock)}. La cantidad había cambiado en otro dispositivo.`), "error"); load(); }
+        return;
+      }
       if (!error && row) {
         merge([{ id: cur.id, stock: row.stock, stock_counted_at: row.counted_at }]);
         setClash(true);
@@ -258,6 +272,12 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
       const { data: now } = await timed(supabase.from("products").select("id, stock, stock_counted_at").eq("id", cur.id).maybeSingle());
       if (now && now.stock_counted_at !== (cur.stock_counted_at || null) && now.stock === expected) { await finishSave(now); return; }
       if (now) merge([now]);
+      // Er is wel iets veranderd, maar niet naar wat we verwachtten: niet zeggen
+      // dat het niet is opgeslagen, want dan telt het misschien dubbel.
+      if (now && mode !== "replace" && now.stock_counted_at && now.stock_counted_at !== (cur.stock_counted_at || null)) {
+        setNote(L(`Er staat nu ${num(now.stock)}. Kijk eerst of jouw aantal er al bij zit.`, `It now says ${num(now.stock)}. Check first whether your amount is already in it.`, `Ahora hay ${num(now.stock)}. Comprueba primero si tu cantidad ya está incluida.`));
+        return;
+      }
       setNote(L("Niet opgeslagen. Controleer je internet en druk nog een keer.", "Not saved. Check your internet and press again.", "No se guardó. Revisa tu conexión y pulsa de nuevo."));
     } catch {
       setNote(L("Niet opgeslagen. Controleer je internet en druk nog een keer.", "Not saved. Check your internet and press again.", "No se guardó. Revisa tu conexión y pulsa de nuevo."));
@@ -311,6 +331,8 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
   const start = async () => {
     setBusy(true);
     const { data, error } = await timed(supabase.rpc("start_stock_count"));
+    // Vers: stond dit scherm al open, dan kan de voorraad intussen veranderd zijn.
+    if (!error && data) await load().catch(() => null);
     setBusy(false);
     if (error || !data) { toast.show(L("Beginnen is niet gelukt. Probeer het opnieuw.", "Couldn't start. Please try again.", "No se pudo empezar. Inténtalo de nuevo."), "error"); return; }
     setSince(data); setTab("todo");

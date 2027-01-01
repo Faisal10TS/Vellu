@@ -12,6 +12,7 @@
 
 import { supabase } from "./supabase.js";
 import { curSym, fetchAllRows } from "./shared.jsx";
+import { isAnonSaleName } from "./anonSale.js";
 
 // Puntkomma als scheidingsteken en een decimale komma, zoals de product-CSV
 // (exportProductsCsv) en het importsjabloon: Excel met Nederlandse, Belgische
@@ -106,10 +107,13 @@ export async function exportClientsCSV({ ownerId, salonName, lang = "nl", countr
     const key = email || nk;
     if (!key) continue;
     let agg = byEmail.get(key) || (nk && digits(a.client_phone) ? byName.get(nk) : null);
+    const name = isAnonSaleName(a.client_name) ? "" : a.client_name || "";
+    // Eerste rij was een losse verkoop: de naam komt van een andere.
+    if (agg && name && !agg.first_name && !agg.last_name) { agg.first_name = name.split(" ")[0]; agg.last_name = name.split(" ").slice(1).join(" "); }
     if (!agg) {
       agg = {
-        first_name: a.clients?.first_name || (a.client_name || "").split(" ")[0] || "",
-        last_name: a.clients?.last_name || (a.client_name || "").split(" ").slice(1).join(" ") || "",
+        first_name: a.clients?.first_name || name.split(" ")[0] || "",
+        last_name: a.clients?.last_name || name.split(" ").slice(1).join(" ") || "",
         email,
         phone: a.clients?.phone || a.client_phone || "",
         allergies: a.clients?.allergies || "",

@@ -14,6 +14,39 @@
 
 export const RELEASES = [
   {
+    // 01-01-2027: Tammy Taylor Bonaire. Het team zag in de Kassa niet dat je de
+    // betaalwijze kiest en de factuur mailt; en de voorraad moest van 0 af aan.
+    id: "2027-01-01a",
+    date: "2027-01-01",
+    title: { nl: "Duidelijker afrekenen en voorraad", en: "Clearer checkout and stock", es: "Cobro y existencias más claros" },
+    items: [
+      {
+        kind: "improved", audience: ["owner"],
+        text: {
+          nl: "In de Kassa zie je nu beter hoe de klant betaalt en waar je de factuur naartoe mailt. Vergeten? Dat kan ook nog direct na de verkoop.",
+          en: "In Sales it's now clearer how the client pays and where to e-mail the invoice. Forgot? You can still do both right after the sale.",
+          es: "En Caja ahora ves mejor cómo paga el cliente y a qué correo enviar la factura. ¿Se te olvidó? También puedes hacerlo justo después de la venta.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Bij Instellingen, Diensten & producten zie je per product wat je voorraad waard is. Met het filter Met voorraad zie je alleen wat je hebt liggen.",
+          en: "Under Settings, Services & products you see what your stock is worth per product. The In stock filter shows only what you have.",
+          es: "En Ajustes, Servicios y productos ves cuánto valen tus existencias por producto. El filtro Con existencias muestra solo lo que tienes.",
+        },
+      },
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Opnieuw beginnen met tellen? Met Alles op 0 zet je in één keer al je aantallen op 0.",
+          en: "Starting your count from scratch? Set everything to 0 resets all your amounts in one go.",
+          es: "¿Quieres volver a contar desde cero? Con Poner todo a 0 pones todas tus cantidades a 0 de una vez.",
+        },
+      },
+    ],
+  },
+  {
     // 30-12-2026: op de telefoon had de medewerkers-app geen taalknop.
     id: "2026-12-30c",
     date: "2026-12-30",

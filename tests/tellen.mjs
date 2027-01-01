@@ -15,6 +15,10 @@ const lijst = (t, h) => {
 };
 const focus = (p) => p.evaluate(() => window.dispatchEvent(new Event("focus")));
 
+// Drie producten met een aantal (twee al geteld), één op 0, de rest wordt niet bijgehouden.
+const metVoorraad = (S) => { const nu = new Date().toISOString(); S.profiel.stock_count_started_at = new Date(Date.now() - 6e4).toISOString(); [[0, 4, 10.5, nu], [1, 20, null, nu], [2, 15, 8.2, null], [3, 0, 5, null]].forEach(([i, stock, purchase_price, stock_counted_at]) => Object.assign(S.producten[i], { stock, purchase_price, stock_counted_at })); };
+const ja = async (p, re) => { await wacht(300); await p.evaluate((b) => [...document.querySelectorAll("button")].filter((x) => x.offsetParent && !x.disabled && new RegExp(b).test(x.textContent.trim())).pop().click(), re); await wacht(900); };
+
 export const delen = {
   "tellen met de camera op de telefoon": { doe: async (t) => {
     const h = await open(t, { scherm: "tellen", apparaat: "iphone" }), p = h.p; t.goed("telt alleen actieve producten", /119 producten/i.test(await h.tekst())); await p.click("[data-count-start]"); await wacht(500); t.goed("0 van 119", /^0 van 119/.test(await h.voortgang()));
@@ -114,8 +118,8 @@ export const delen = {
 
   "voorraad invullen met slecht internet": { doe: async (t) => {
     const h = await begin(t), p = h.p, P = h.P, { bewerk, typ, bewaar } = lijst(t, h); await p.click("[data-count-close]"); await wacht(500);
-    h.S.modus = "geen net"; await bewerk(1); await typ("Voorraad", "5"); await bewaar(false); t.goed("melding, en niets half opgeslagen", /voorraad is niet opgeslagen/.test(await h.melding()) && P[1].stock === null, `${P[1].stock} ${await h.melding()}`);
-    h.S.modus = ""; await bewaar(); t.goed("nog een keer Opslaan: 5 en geteld", P[1].stock === 5 && !!P[1].stock_counted_at, `${P[1].stock} ${P[1].stock_counted_at}`);
+    Object.assign(P[1], { name_es: "Sérum" }); h.S.modus = "geen net"; await bewerk(1); await p.click("[data-products-list] input[placeholder='bijv. Cuticle oil']", { clickCount: 3 }); await p.keyboard.type("Handcreme"); await typ("Voorraad", "5"); await bewaar(false); const vertaald = P[1].name_en; t.goed("melding, en niets half opgeslagen", /voorraad is niet opgeslagen/.test(await h.melding()) && P[1].stock === null, `${P[1].stock} ${await h.melding()}`);
+    h.S.modus = ""; await bewaar(); t.goed("nieuwe naam houdt zijn eigen vertaling", P[1].name_nl === "Handcreme" && vertaald !== "Wimperserum" && P[1].name_en === vertaald, `${vertaald} ${P[1].name_en}`); t.goed("nog een keer Opslaan: 5 en geteld", P[1].stock === 5 && !!P[1].stock_counted_at, `${P[1].stock} ${P[1].stock_counted_at}`);
     // Geen geldig getal: een numeriek veld geeft dat door als leeg.
     await bewerk(1); await typ("Voorraad", "-"); await bewaar(false); t.goed("een los minteken maakt de voorraad niet leeg", P[1].stock === 5 && /0 of een hoger getal/.test(await h.melding()), `${P[1].stock} ${await h.melding()}`); await h.dicht();
   } },
@@ -124,10 +128,93 @@ export const delen = {
     const h = await begin(t, { vooraf: (S) => { S.producten[3].stock = 7; S.producten[5].stock = 2; } }), p = h.p, P = h.P; await h.rij(0); await h.toets("12"); await h.bewaar("first"); await p.click("[data-count-close]"); await wacht(500);
     const importeer = async (naam, regels) => { const pad = join(tmpdir(), `vellu-${process.pid}-${naam}.csv`); writeFileSync(pad, regels.join("\n")); await (await p.$("#set-voorraad input[type=file]")).uploadFile(pad); await wacht(1500); return h.melding(); };
     const een = await importeer("export", ["id;Naam;Voorraad", "p000;Nagelriemolie perzik 15 ml;9", "p001;Wimperserum;", "p002;Vitamine B;4", "p003;Oogschaduw 301;7"]), st = (i) => `${P[i].stock}${P[i].stock_counted_at ? " geteld" : ""}`;
-    t.goed("wat al geteld is blijft staan", P[0].stock === 12 && /1 al geteld, niet aangepast/.test(een), `${st(0)} ${een}`); t.goed("gewijzigd in de export: opgeslagen en geteld", st(2) === "4 geteld", st(2)); t.goed("ongewijzigd in de export: niet geteld", st(3) === "7", st(3)); t.goed("leeg in de export: blijft leeg", P[1].stock === null, st(1));
+    t.goed("wat al geteld is blijft staan", P[0].stock === 12 && /voor 1 product\(en\) — 1 ongewijzigd — 1 al geteld, niet aangepast/.test(een), `${st(0)} ${een}`); t.goed("gewijzigd in de export: opgeslagen en geteld", st(2) === "4 geteld", st(2)); t.goed("ongewijzigd in de export: niet geteld", st(3) === "7", st(3)); t.goed("leeg in de export: blijft leeg", P[1].stock === null, st(1));
     const twee = await importeer("tellijst", ["Naam;Voorraad;Barcode", `Oogschaduw 301;7;${P[3].barcode}`, `Lippotlood 5;3;${P[4].barcode}`]);
     t.goed("eigen tellijst: ook een aantal dat al klopte is geteld", st(3) === "7 geteld", st(3) + " " + twee); t.goed("zelfde barcode: op naam", st(4) === "3 geteld", st(4));
     h.S.modus = "geen net"; const drie = await importeer("fout", ["Naam;Voorraad", "Mondspray klein;8"]); t.goed("mislukt: dat staat er, en niets half", /1 niet gelukt/.test(drie) && st(5) === "2", `${st(5)} ${drie}`); await h.dicht();
+  } },
+
+  ...Object.fromEntries(["laptop", "iphone"].map((apparaat) => [`voorraadwaarde per product, ${apparaat}`, { doe: async (t) => {
+    const h = await open(t, { scherm: "lijst", apparaat, vooraf: metVoorraad }), p = h.p, net = (e) => e.replace(/\s+/g, " ").trim(); await p.click("[data-stock-value-open]"); await wacht(400);
+    const rijen = await p.$$eval("[data-stock-value-row]", (l) => l.map((e) => e.innerText.replace(/\s+/g, " "))), totaal = net(await p.$eval("[data-stock-value-total]", (e) => e.innerText));
+    t.goed("alleen wat voorraad heeft, hoogste inkoopwaarde eerst", rijen.length === 3 && /^Vitamine B/.test(rijen[0]) && /^Nagelriemolie/.test(rijen[1]) && /^Wimperserum/.test(rijen[2]), rijen.join(" / "));
+    t.goed("som per product", /Inkoop 15 × \$8,20 \$123,00/.test(rijen[0]) && /Verkoop 15 × \$21,00 \$315,00/.test(rijen[0]), rijen[0]); t.goed("zonder inkoopprijs", /niet ingevuld/.test(rijen[2]) && /\$480,00/.test(rijen[2]), rijen[2]);
+    t.goed("nog niet geteld staat erbij", /nog niet geteld/.test(rijen[0]) && !/nog niet geteld/.test(rijen[1] + rijen[2])); t.goed("totaal klopt met de regel erboven", /3 producten, 39 stuks\. 1 op 0\./.test(totaal) && /\$165,00/.test(totaal) && /\$869,00/.test(totaal), totaal);
+    const boven = net(await p.$eval("#set-voorraad", (e) => e.innerText)); t.goed("bedragen boven", /Verkoopwaarde \$869,00 Inkoopwaarde \$165,00/.test(boven), boven.slice(0, 300)); await p.evaluate(() => document.querySelector("[data-stock-value-open]").scrollIntoView({ block: "center" })); await wacht(300); await h.plaat("waarde-" + apparaat); t.goed("niets steekt uit", await p.evaluate(() => { const v = document.querySelector("#set-voorraad"); return v.scrollWidth <= v.clientWidth && document.documentElement.scrollWidth <= innerWidth; }));
+    // Filter in de productenlijst.
+    const inLijst = () => p.$$eval("[data-products-list] button[aria-label='Bewerk product']", (l) => l.length), chip = (w) => p.click(`[data-products-filter=${w}]`); t.goed("filter met aantal", /Met voorraad \(3\)/.test(await p.$eval("[data-products-filter=stock]", (e) => e.textContent)));
+    await chip("stock"); await wacht(400); t.goed("alleen met voorraad, geen knop Toon minder", (await inLijst()) === 3 && !(await p.$("[data-products-less]")), String(await inLijst())); await p.evaluate(() => document.querySelector("[data-products-filter]").scrollIntoView({ block: "center" })); await wacht(300); await h.plaat("filter-" + apparaat); await chip("all"); await wacht(400); t.goed("weer alles", (await inLijst()) === 5, String(await inLijst())); await h.dicht();
+  } }])),
+
+  "alles op 0 en weer terug": { doe: async (t) => {
+    const h = await open(t, { scherm: "lijst", vooraf: metVoorraad }), p = h.p, P = h.P, st = () => P.slice(0, 5).map((x) => `${x.stock}${x.stock_counted_at ? "g" : ""}`).join(" "), start = h.profiel.stock_count_started_at;
+    const vraag = async () => { await p.click("[data-stock-zero]"); await wacht(700); return p.evaluate(() => document.body.innerText.replace(/\s+/g, " ")); }; const tekst = await vraag();
+    t.goed("vraag noemt producten, stuks en de telling", /3 producten \(samen 39 stuks\) op 0 zetten\?/.test(tekst) && /de 2 die je al geteld hebt/.test(tekst)); await h.plaat("op-0-vraag"); await ja(p, "^Annuleren$"); t.goed("annuleren doet niets", st() === "4g 20g 15 0 null", st());
+    await vraag(); await ja(p, "^Zet op 0$"); t.goed("alles met een aantal staat op 0, leeg blijft leeg", st() === "0 0 0 0 null", st()); t.goed("telling begint opnieuw", h.profiel.stock_count_started_at > start && /Telling loopt: 0 van 119/.test(await p.$eval("#set-voorraad", (e) => e.innerText)), h.profiel.stock_count_started_at);
+    await p.evaluate(() => document.querySelector("[data-stock-zero-undo]").scrollIntoView({ block: "center" })); await wacht(3500); await h.plaat("op-0-klaar"); Object.assign(P[0], { stock: 9, stock_counted_at: new Date().toISOString() }); await p.click("[data-stock-zero-undo]"); await wacht(1500);
+    t.goed("terug, maar niet over een nieuwe telling heen", st() === "9g 20g 15 0 null", st()); t.goed("knop Zet terug is weg", !(await p.$("[data-stock-zero-undo]"))); h.S.modus = "geen net"; await vraag(); await ja(p, "^Zet op 0$"); t.goed("zonder internet: melding, niets veranderd", st() === "9g 20g 15 0 null" && /ging iets mis/.test(await h.melding()), st() + " " + (await h.melding())); await h.dicht();
+  } },
+
+  "alles op 0: antwoord kwijt, storing en later terugzetten": { doe: async (t) => {
+    const h = await open(t, { scherm: "lijst", vooraf: metVoorraad }), p = h.p, P = h.P, st = () => P.slice(0, 5).map((x) => `${x.stock}${x.stock_counted_at ? "g" : ""}`).join(" "), begin0 = h.profiel.stock_count_started_at;
+    const druk = async (w) => { await p.click(w); await wacht(700); }, op0 = async () => { await druk("[data-stock-zero]"); await ja(p, "^Zet op 0$"); await wacht(700); }, terug = async () => { await druk("[data-stock-zero-undo]"); await wacht(900); }, zeg = () => h.melding();
+    // Gewist, maar het antwoord kwam niet aan: toch gezien, en terug kan nog.
+    h.S.modus = "antwoord kwijt"; await op0(); t.goed("antwoord kwijt: toch goed afgerond", st() === "0 0 0 0 null" && h.profiel.stock_count_started_at > begin0 && /staat op 0/.test(await zeg()), `${st()} ${await zeg()}`);
+    await terug(); t.goed("en terug te zetten", st() === "4g 20g 15 0 null", st());
+    // De telling begint niet opnieuw: melden, en nog een keer drukken lost het op.
+    const b1 = h.profiel.stock_count_started_at; h.S.faalt = { finish_stock_count: 2 }; await op0(); t.goed("storing gemeld", /nog niet opnieuw begonnen/.test(await zeg()) && h.profiel.stock_count_started_at === b1, await zeg());
+    await wacht(20); await druk("[data-stock-zero]"); t.goed("nog een keer: telling wel opnieuw", h.profiel.stock_count_started_at > b1, h.profiel.stock_count_started_at);
+    // Iets erbij geteld en nog een keer op 0: de eerste aantallen blijven bewaard.
+    Object.assign(P[2], { stock: 3, stock_counted_at: new Date().toISOString() }); await p.evaluate(() => document.querySelector("[data-stock-zero-undo]").scrollIntoView({ block: "center" })); await totdat(async () => { await p.evaluate(() => window.dispatchEvent(new Event("focus"))); return !!(await p.$("[data-stock-zero]")); }, 15000); await op0(); t.goed("weer alles op 0", st() === "0 0 0 0 null", st());
+    await terug(); t.goed("aantallen van de eerste keer terug", st() === "4g 20g 3g 0 null", st());
+    // Elk antwoord valt weg tijdens het terugzetten: kijken wat er echt staat.
+    await op0(); await terug(); await wacht(3500); await op0(); h.S.modus = "elk antwoord kwijt"; await terug(); h.S.modus = ""; t.goed("antwoorden kwijt: toch goed gemeld", P[1].stock === 20 && /staan er weer/.test(await zeg()), `${st()} ${await zeg()}`);
+    // De telling stopte wel maar begon niet opnieuw, en dan terug: weer een telling, geteld blijft geteld.
+    const n0 = P.slice(0, 5).filter((x) => x.stock_counted_at).length; h.S.faalt = { start_stock_count: 2 }; await op0(); t.goed("geen telling meer", h.profiel.stock_count_started_at === null); await terug(); t.goed("terug mét telling", !!h.profiel.stock_count_started_at && P.slice(0, 5).filter((x) => x.stock_counted_at).length === n0 && P[1].stock === 20, `${st()} ${h.profiel.stock_count_started_at}`);
+    // Een telling later zijn de oude aantallen verlopen, ook na nog een keer op 0.
+    await op0(); for (const x of P) if (x.stock != null) Object.assign(x, { stock: x === P[0] ? 7 : 0, stock_counted_at: new Date().toISOString() }); h.profiel.stock_count_started_at = null; await terug();
+    t.goed("afgeronde telling blijft staan", P[0].stock === 7 && P[1].stock === 0 && /telling afgerond of opnieuw begonnen/.test(await zeg()) && !(await p.$("[data-stock-zero-undo]")), `${st()} ${await zeg()}`);
+    await op0(); await terug(); t.goed("op 0 geteld blijft 0 na nog een keer op 0 en terug", P[0].stock === 7 && P[1].stock === 0, st()); await h.dicht();
+  } },
+
+  "zet terug: na een mislukte herstart, een lege telling en een verkoop": { doe: async (t) => {
+    const h = await open(t, { scherm: "lijst", vooraf: (S) => { metVoorraad(S); S.rpc = { next_receipt_number: 7, next_invoice_number: 31 }; S.rijen = { ...S.rijen, appointments: [] }; } }), p = h.p, P = h.P, st = () => P.slice(0, 5).map((x) => `${x.stock}${x.stock_counted_at ? "g" : ""}`).join(" "), zeg = () => h.melding();
+    const druk = async (w) => { await p.$eval(w, (e) => e.scrollIntoView({ block: "center" })); await p.click(w); await wacht(700); }, op0 = async () => { await druk("[data-stock-zero]"); await ja(p, "^Zet op 0$"); await wacht(700); }, terug = async () => { await druk("[data-stock-zero-undo]"); await wacht(900); }, ververs = (klaar) => totdat(async () => { await p.evaluate(() => window.dispatchEvent(new Event("focus"))); return klaar(); }, 15000);
+    // Opnieuw begonnen, afgerond zonder iets te tellen: er is niets geteld, dus terug kan nog.
+    await op0(); h.profiel.stock_count_started_at = null; await ververs(() => p.$eval("#set-voorraad", (e) => !/Telling loopt/.test(e.innerText))); t.goed("lege telling: knop is er nog", !!(await p.$("[data-stock-zero-undo]"))); await terug(); t.goed("en zet alles terug", P[0].stock === 4 && P[1].stock === 20 && P[2].stock === 15 && /staan er weer/.test(await zeg()) && !(await p.$("[data-stock-zero-undo]")), `${st()} ${await zeg()}`);
+    // Na het op 0 zetten iets verkocht: dat komt niet mee terug.
+    await op0(); await h.nav("kassa"); await p.waitForSelector("[data-kassa-products]"); await ja(p, "^Toon alles$"); await p.evaluate(() => [...document.querySelectorAll("[data-kassa-products] button")].find((b) => /Nagelriemolie/.test(b.textContent)).click()); await ja(p, "^(Ja|OK|Doorgaan|Bevestigen)$"); await p.click("[data-kassa-checkout]"); await totdat(() => h.S.rijen.appointments.length === 1, 8000); await wacht(700);
+    await h.nav("instellingen"); if (!(await p.$("[data-stock-zero-undo]"))) { await p.evaluate(() => [...document.querySelectorAll("[data-tour=settings-tabs] button, [data-tour=settings-tabs] [role=tab]")].find((x) => /^Diensten/.test(x.textContent.trim()))?.click()); await p.waitForSelector("[data-stock-zero-undo]", { timeout: 8000 }); }
+    await terug(); t.goed("verkocht na het op 0 zetten: één minder terug", h.S.rijen.appointments.length === 1 && P[0].stock === 3 && P[1].stock === 20 && P[2].stock === 15, `${h.S.rijen.appointments.length} ${st()} ${await zeg()}`);
+    // De telling begon niet opnieuw, daarna zelf geteld en afgerond: de oude aantallen zijn verlopen.
+    h.profiel.stock_count_started_at = new Date().toISOString(); await wacht(20); h.S.faalt = { start_stock_count: 2 }; await op0(); t.goed("herstart mislukt", /nog niet opnieuw begonnen/.test(await zeg()) && h.profiel.stock_count_started_at === null, await zeg());
+    Object.assign(P[0], { stock: 2, stock_counted_at: new Date().toISOString() }); await terug(); t.goed("afgeronde telling blijft staan, geen nieuwe telling", P[0].stock === 2 && P[1].stock === 0 && h.profiel.stock_count_started_at === null && /telling afgerond/.test(await zeg()), `${st()} ${await zeg()}`); await h.dicht();
+  } },
+
+  "alles op 0 terwijl een collega nog telt": { doe: async (t) => {
+    const h = await open(t, { scherm: "lijst", vooraf: metVoorraad }), p = h.p, P = h.P, tekst = () => p.evaluate(() => document.body.innerText.replace(/\s+/g, " ")); await p.click("[data-stock-zero]"); await wacht(700);
+    Object.assign(P[4], { stock: 6, stock_counted_at: new Date().toISOString() }); await ja(p, "^Zet op 0$"); await wacht(600); t.goed("vraagt opnieuw, met het nieuwe aantal", /4 producten \(samen 45 stuks\)/.test(await tekst()) && P[0].stock === 4); await ja(p, "^Zet op 0$"); await wacht(700);
+    t.goed("nu op 0", P.slice(0, 5).every((x) => x.stock === 0)); await p.click("[data-stock-zero-undo]"); await wacht(1500); t.goed("ook het nieuwe aantal komt terug", P[4].stock === 6 && P[0].stock === 4, `${P[4].stock} ${P[0].stock}`);
+    // Filter zonder voorraad: geen lege lijst zonder uitleg. Een product dat uitstaat wordt niet geteld.
+    await p.click("[data-products-filter=stock]"); await wacht(300); P.forEach((x) => { if (x.stock != null) x.stock = 0; }); await p.type("[data-products-search]", "zzzz"); await wacht(400); t.goed("zoeken zonder treffer legt het uit", /Geen product met voorraad gevonden/.test(await tekst())); await p.click("[data-products-clear]"); await wacht(300); await h.dicht();
+  } },
+
+  "elders alles op 0 met een half ingetikt aantal": { doe: async (t) => {
+    const h = await begin(t, { apparaat: "iphone" }), p = h.p, P = h.P; await h.rij(0); await h.toets("7"); await h.bewaar("first"); await h.knop("^Geteld"); await h.rij(0); await h.toets("3");
+    Object.assign(P[0], { stock: 0, stock_counted_at: null }); await wacht(50); h.profiel.stock_count_started_at = new Date().toISOString(); await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    t.goed("zegt dat de telling opnieuw begon", await totdat(async () => /opnieuw begonnen/.test(await h.melding()), 4000), await h.melding()); t.goed("product dicht, niets opgeslagen", P[0].stock === 0 && !(await p.$("[data-count-save]")) && /^0 van/.test(await h.voortgang()), `${P[0].stock} ${await h.voortgang()}`);
+    // Het laden mislukt na een herstart: één keer melden, en niet steeds wissen wat je intikt.
+    const kijk = () => p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))), elders = async () => { for (const x of P) if (x.stock != null) Object.assign(x, { stock: 0, stock_counted_at: null }); await wacht(50); h.profiel.stock_count_started_at = new Date().toISOString(); }, weg = () => totdat(async () => !/opnieuw begonnen/.test(await h.melding()), 9000);
+    await weg(); h.S.leesfout = (tabel, u) => tabel === "products" && !u.searchParams.get("stock_counted_at"); await elders(); await kijk(); t.goed("ook als het laden mislukt", await totdat(async () => /opnieuw begonnen/.test(await h.melding()), 4000)); await weg();
+    await h.rij(0); await h.toets("6"); await kijk(); await wacht(1500); t.goed("ingetikt aantal blijft staan", !!(await p.$("[data-count-save]")) && !/opnieuw begonnen/.test(await h.melding()), await h.melding()); h.S.leesfout = null; await h.bewaar("first"); t.goed("en is op te slaan", P[0].stock === 6, String(P[0].stock));
+    // Zelf als eerste gemerkt, bij "Erbij": dan ook zeggen dat alles opnieuw moet.
+    await h.knop("^Geteld"); await h.rij(0); await h.toets("3"); await elders(); await h.bewaar("add"); t.goed("gemerkt bij Erbij", await totdat(async () => /opnieuw begonnen/.test(await h.melding()), 5000) && P[0].stock === 3, `${P[0].stock} ${await h.melding()}`); await h.dicht();
+  } },
+
+  "elders alles op 0 terwijl het telscherm openstaat": { doe: async (t) => {
+    const h = await begin(t, { apparaat: "iphone" }), p = h.p, P = h.P; await h.rij(0); await h.toets("12"); await h.bewaar("first"); t.goed("1 geteld", /^1 van/.test(await h.voortgang()));
+    Object.assign(P[0], { stock: 0, stock_counted_at: null }); await wacht(50); h.profiel.stock_count_started_at = new Date().toISOString(); await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); t.goed("hier ook weer bij 0", await totdat(async () => /^0 van/.test(await h.voortgang()), 3000), await h.voortgang());
+    await h.rij(0); await h.toets("5"); await h.bewaar("first"); t.goed("gewoon opnieuw tellen", P[0].stock === 5 && /^1 van/.test(await h.voortgang()), `${P[0].stock} ${await h.voortgang()}`); await h.dicht();
   } },
 
   "tellen met twee telefoons": { doe: async (t) => {

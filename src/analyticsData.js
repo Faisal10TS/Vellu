@@ -12,6 +12,7 @@
 //   sleutel als de klantenlijst (CustomersView). Een losse voornaam zonder
 //   contactgegevens is geen herkenbare klant en telt niet mee.
 import { isSaleRow, isLateCancel, staffShareOf, partPricesOf, waDigits, blockAppliesOn, DEFAULT_HOURS } from "./shared.jsx";
+import { isAnonSaleName } from "./anonSale.js";
 
 // ── Datums ─────────────────────────────────────────────────────
 const pad = (n) => String(n).padStart(2, "0");
@@ -79,7 +80,6 @@ export const productsOf = (a) => (Array.isArray(a?.products) ? a.products : []).
 const round2 = (n) => Math.round(n * 100) / 100;
 
 // ── Klantsleutel (zelfde als CustomersView) ────────────────────
-const ANON_SALE = new Set(["losse verkoop", "venta directa", "walk-in sale"]);
 export const mailKeyOf = (e) => { const s = String(e || "").trim().toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : ""; };
 export function clientKeyOf(a, countryCode) {
   const m = mailKeyOf(a?.client_email);
@@ -90,7 +90,7 @@ export function clientKeyOf(a, countryCode) {
   if (!s || s === "—" || s.split(/\s+/).filter(Boolean).length < 2) return "";
   // Kassaverkoop zonder klant ("Losse verkoop"): hoort bij niemand, net als
   // in de klantenlijst (anonSale in CustomersView).
-  if (ANON_SALE.has(s.toLowerCase())) return "";
+  if (isAnonSaleName(s)) return "";
   const norm = s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   return `naam:${norm || s.toLowerCase()}`;
 }

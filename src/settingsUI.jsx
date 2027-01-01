@@ -18,7 +18,7 @@ export function useSetUI() {
 }
 const tri = (lang, nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
 
-function Chevron({ open, size = 10 }) {
+export function Chevron({ open, size = 10 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
       style={{ flexShrink: 0, transition: "transform .2s", transform: open ? "rotate(180deg)" : "none" }}>

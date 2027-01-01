@@ -67,6 +67,9 @@ import { SetProvider, SettingsRail, SettingsTabChips, SettingsPhoneBar } from ".
 import { SetSection, SetRow, SetMore, SetSwitch, SetChips, SetField, SetGrid, SetNote, SetButton } from "./settingsUI.jsx";
 import { clientDupePairs } from "./clientDupes.js";
 import StockCount from "./StockCount.jsx";
+import { StockValueList, StockZeroRow } from "./StockValue.jsx";
+import { SaleInvoice } from "./SaleInvoice.jsx";
+import { isAnonSaleName } from "./anonSale.js";
 import NewsletterUndelivered from "./NewsletterUndelivered.jsx";
 import OtherSalonComputers from "./OtherSalonComputers.jsx";
 import { salonPcKey, salonPcRead, useOtherSalonComputers } from "./salonComputers.js";
@@ -5187,7 +5190,7 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         const email = mailKeyOf(a.client_email) || mailKeyOf(a.clients?.email);
         // Zonder adres: op nummer, anders op naam — behalve een Kassa-verkoop
         // zonder klant ("Losse verkoop"): die hoort bij niemand.
-        const anonSale = ["losse verkoop", "venta directa", "walk-in sale"].includes(String(a.client_name || "").trim().toLowerCase());
+        const anonSale = isAnonSaleName(a.client_name);
         let key = email || telKeyOf(a.clients?.phone || a.client_phone);
         if (!key && !anonSale) {
           const nk = nameKeyOf(a.client_name);
@@ -5196,10 +5199,13 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
         if (!key) continue;
         let agg = byEmail.get(key);
         if (!agg) {
-          const fullName = (a.client_name || `${a.clients?.first_name || ""} ${a.clients?.last_name || ""}`.trim() || email || "—");
+          const fullName = ((!anonSale && a.client_name) || `${a.clients?.first_name || ""} ${a.clients?.last_name || ""}`.trim() || email || "—");
           agg = { key, email, name: fullName, phone: a.clients?.phone || a.client_phone || "", notes: "", manualId: null, manualIds: [], clientId: null, birthday: null, loyaltyOptIn: false, loyaltyStaffOff: [], isBusiness: false, contactName: "", outstanding: 0, openItems: [], appts: [], totalSpent: 0, visitCount: 0, lastVisit: null, next: null };
+          agg.noName = anonSale;
           byEmail.set(key, agg);
         }
+        // Nieuwste rij was een losse verkoop: de naam komt van een oudere.
+        else if (agg.noName && a.client_name && !anonSale) { agg.name = a.client_name; agg.noName = false; }
         if (!agg.phone && (a.clients?.phone || a.client_phone)) agg.phone = a.clients?.phone || a.client_phone;
         // Verjaardag + id van de gedeelde clients-rij: die vult de klant zelf in
         // bij het boeken. Niet elke afspraak heeft een client_id (handmatig
@@ -8599,11 +8605,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [editProductForm, setEditProductForm] = useState({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", purchase_price: "", stock: "", min_stock: "", supplier: "", barcode: "" });
   const [productPhotoUploading, setProductPhotoUploading] = useState(null);
   const [productSearch, setProductSearch] = useState("");
+  const [onlyInStock, setOnlyInStock] = useState(false);
   // Productenlijst: eerst 5 rijen, de rest achter "Toon meer" (21-09-2026).
   // Stapsgewijs (+25), want een salon kan honderden producten importeren
   // (Tammy Taylor Bonaire: 762) en die allemaal tegelijk tekenen is traag.
   const PRODUCTS_FOLD = 5, PRODUCTS_STEP = 25;
   const [productsShown, setProductsShown] = useState(PRODUCTS_FOLD);
+  const productsMin = onlyInStock ? PRODUCTS_STEP : PRODUCTS_FOLD; // ingeklapt: zoveel regels
   // Kassa (21-09-2026, Faisal: "here do six and then show more at the
   // bottom"): het productraster toont eerst 6 producten. Met honderden
   // geïmporteerde producten was de kassa één eindeloze pagina en stonden
@@ -8622,7 +8630,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [kassaGiftOpen, setKassaGiftOpen] = useState(false);
   const [kassaRedeemOpen, setKassaRedeemOpen] = useState(false);
   const [kassaDiscOpen, setKassaDiscOpen] = useState(false);
-  const [kassaEmailOpen, setKassaEmailOpen] = useState(false);
   const [kassaCashbookOpen, setKassaCashbookOpen] = useState(false);
   // Telefoon: de afrekenbalk onderaan verdwijnt zodra het mandje zelf in
   // beeld is (IntersectionObserver via een callback-ref: het mandje
@@ -8676,9 +8683,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     );
   };
   const [lastAddedProduct, setLastAddedProduct] = useState(null);
-  // Producten die nu in de lijst horen (zoekveld toegepast). Gedeeld door de
-  // lijst zelf en het oogje in de kop.
+  // Producten die nu in de lijst horen (zoekveld en "Met voorraad" toegepast).
+  // Gedeeld door de lijst zelf en het oogje in de kop.
   const productMatchesNow = () => (salonData.products || []).filter(p => {
+    if (onlyInStock && !(p.stock > 0) && p.id !== editingProduct && p.id !== lastAddedProduct) return false;
     if (!productSearch.trim()) return true;
     if (p.barcode && normCode(p.barcode) === normCode(productSearch)) return true;
     const hay = `${p.name_nl || ""} ${p.name_en || ""} ${p.name_es || ""} ${p.supplier || ""} ${p.barcode || ""}`.toLowerCase();
@@ -8695,7 +8703,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const list = productMatchesNow();
     if (list.length === 0) return;
     const next = !list.some(p => p.visible_online !== false);
-    const filtered = !!productSearch.trim();
+    const filtered = !!productSearch.trim() || onlyInStock;
     const n = list.length;
     const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
     const wie = filtered ? L(`de ${n} gevonden producten`, `the ${n} products found`, `los ${n} productos encontrados`) : L(`alle ${n} producten`, `all ${n} products`, `los ${n} productos`);
@@ -8736,6 +8744,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // product op in de verkoop-modal, "new"/"edit" vullen het barcode-veld.
   const [scanTarget, setScanTarget] = useState(null);
   const [stockCountOpen, setStockCountOpen] = useState(false); // Voorraad tellen (StockCount.jsx)
+  const [stockZeroUndo, setStockZeroUndo] = useState(null); // aantallen van vóór "Alles op 0" (StockValue.jsx)
   const [kassaSearch, setKassaSearch] = useState("");
   // Kadobon in de kassa: bedrag-invoer; bij afrekenen wordt een code
   // gegenereerd en een gift_vouchers-rij aangemaakt.
@@ -10321,6 +10330,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     ++voucherReqRef.current;
     setShowVouchers((v) => (v === true ? false : v));
     setSaleDetail(null);
+    setPayFor(null);
+    setPayMethodFor(null);
+    setInvoicePickerFor(null);
     setSaleDeleteArm(false);
     setVoucherRedeem({});
     setKassaCashbookOpen(false);
@@ -10347,6 +10359,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (settingsDirtyRef.current) revertSettings();
     setLeaveAsk(null);
     setInvDesk(null);
+    setPayFor(null);
+    setPayMethodFor(null);
+    setInvoicePickerFor(null);
     closeInvoicePreview();
     setCropEditor(null);
     setViewRaw("agenda");
@@ -11520,7 +11535,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         const e = String(a.client_email || "").toLowerCase();
         if (!e) continue;
         const k = `mail:${e}`;
-        if (!byKey.has(k)) byKey.set(k, { key: k, name: a.client_name || e, email: e, phone: a.client_phone || "", isBusiness: false, contactName: "" });
+        const name = isAnonSaleName(a.client_name) ? "" : a.client_name;
+        const had = byKey.get(k);
+        if (!had) byKey.set(k, { key: k, name: name || e, email: e, phone: a.client_phone || "", isBusiness: false, contactName: "" });
+        else if (name && had.name === e) had.name = name; // nieuwste was een losse verkoop
       }
       // Zakelijke klanten bovenaan, daarna op naam.
       setKassaClients([...byKey.values()].sort((x, y) => (Number(y.isBusiness) - Number(x.isBusiness)) || x.name.localeCompare(y.name)));
@@ -13933,6 +13951,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       }));
       const got = results.filter(Boolean);
       if (got.length) update(d => { d.products = d.products.map(x => { const u = got.find(y => y.id === x.id); return u ? { ...x, stock: u.stock } : x; }); return d; });
+      // Na "Alles op 0": ook van de bewaarde aantallen af (of erbij), anders
+      // kwam met "Zet terug" terug wat intussen verkocht is.
+      if (got.length) setStockZeroUndo(u => (u ? { ...u, rows: u.rows.map(r => { const g = got.find(y => y.id === r.id), ch = g && changes.find(y => y.id === r.id); return g ? { ...r, stock: Math.max(0, r.stock + ch.delta), at: g.stock } : r; }) } : u));
     } catch (e) { console.error("voorraad bijstellen:", e); /* sale already recorded; stock can be corrected manually */ }
   };
   const decrementStock = (items) => adjustStock(items, -1);
@@ -13960,6 +13981,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       }));
     }
     update(d => { d.products = (d.products || []).map(x => done.has(x.id) ? { ...x, ...done.get(x.id) } : x); d.stock_count_started_at = since; return d; });
+    // Zelf ingevuld na "Alles op 0": dat blijft staan bij "Zet terug", ook een 0.
+    setStockZeroUndo(u => (u ? { ...u, rows: u.rows.filter(r => !done.has(r.id)) } : u));
     return { failed, kept };
   };
   const notCountedMsg = (n) => lang === "nl" ? `Toegevoegd, maar ${n === 1 ? "het aantal telt" : `${n} aantallen tellen`} nog niet mee in de telling. Vul ${n === 1 ? "het" : "ze"} in bij Voorraad tellen.` : lang === "es" ? `Añadido, pero ${n === 1 ? "la cantidad aún no cuenta" : `${n} cantidades aún no cuentan`} en el recuento. Indícala${n === 1 ? "" : "s"} en Contar existencias.` : `Added, but ${n === 1 ? "the amount doesn't" : `${n} amounts don't`} count yet. Enter ${n === 1 ? "it" : "them"} in Count stock.`;
@@ -14019,7 +14042,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       toast.show(msg, "error");
       return msg;
     }
-    setProductSearch(normCode(hits[0].barcode) === normCode(code) ? code : hits[0].barcode.trim()); setProductsShown(Math.max(PRODUCTS_FOLD, n)); setScanTarget(null);
+    setProductSearch(normCode(hits[0].barcode) === normCode(code) ? code : hits[0].barcode.trim()); setOnlyInStock(false); setProductsShown(Math.max(PRODUCTS_FOLD, n)); setScanTarget(null);
   };
   useScannerKeys({
     enabled: !scanTarget && !stockCountOpen && !confirmState && salonData?.plan === "professional" && view === "instellingen" && settingsTab === "diensten",
@@ -14368,7 +14391,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       if (isOpenReceivable(data)) setReceivables(r => [...r.filter(x => x.id !== data.id), data]);
       if (onAccount) toast.show(`${lang === "nl" ? "Op rekening gezet" : lang === "es" ? "Puesto a cuenta" : "Put on account"} · ${fmtAmt(cur, netTotal)}`);
       setProductSaleFor(null); setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaVoucher(""); setRedeemVoucher(null); setRedeemCode(""); setKassaDiscount(""); setKassaDiscountPct(false);
-      setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false);
+      setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false);
       // Bevestiging in beeld houden: bedrag, betaalwijze en knoppen voor de bon.
       setLastSale(data);
       // Met auto-print aan rolt de bon direct uit de printer terwijl de
@@ -14924,12 +14947,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       const nowOf = new Map(fresh.data.map(x => [x.id, x.stock]));
       const todo = idIdx === -1 ? updates : updates.filter(u => nowOf.get(u.id) !== u.stock);
       const { failed: notSaved, kept } = todo.length ? await saveStock(todo, { mode: "first" }) : { failed: [], kept: [] };
-      const failed = notSaved.length, okN = updates.length - failed - kept.length;
+      const failed = notSaved.length, okN = todo.length - failed - kept.length, same = updates.length - todo.length;
+      const sameMsg = same ? (lang === "nl" ? ` — ${same} ongewijzigd` : lang === "es" ? ` — ${same} sin cambios` : ` — ${same} unchanged`) : "";
       const keptMsg = kept.length ? (lang === "nl" ? ` — ${kept.length} al geteld, niet aangepast` : lang === "es" ? ` — ${kept.length} ya contados, sin cambios` : ` — ${kept.length} already counted, left as is`) : "";
       const failMsg = failed ? (lang === "nl" ? ` — ${failed} niet gelukt, importeer het bestand nog een keer` : lang === "es" ? ` — ${failed} con error, vuelve a importar el archivo` : ` — ${failed} failed, import the file again`) : "";
       const okMsg = lang === "nl" ? `Voorraad bijgewerkt voor ${okN} product(en)` : lang === "es" ? `Existencias actualizadas para ${okN} producto(s)` : `Stock updated for ${okN} product(s)`;
       const missMsg = misses > 0 ? (lang === "nl" ? ` — ${misses} regel(s) niet gevonden` : lang === "es" ? ` — ${misses} fila(s) no encontradas` : ` — ${misses} row(s) not found`) : "";
-      toast.show(okMsg + keptMsg + missMsg + failMsg, failed > 0 ? "error" : undefined);
+      toast.show(okMsg + sameMsg + keptMsg + missMsg + failMsg, failed > 0 ? "error" : undefined);
     } catch {
       toast.show(t.somethingWrong, "error");
     } finally { setStockImporting(false); }
@@ -15038,6 +15062,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     const settledViaPayments = cpSum > 0.005 && Math.abs(openNow) <= 0.005;
     const prepaidPart = settledViaPayments && a.payment_method === "prepaid"
       ? Math.max(0, Math.round((paidNow - cpSum) * 100) / 100) : 0;
+    // Gemarkeerd als betaald terwijl de wijze "Betaalverzoek" of "Later" bleef:
+    // dan is er niets meer te vragen als de factuur opnieuw wordt gemaild.
+    const paidSince = !!a.paid_at && paidNow > 0.005 && Math.abs(openNow) <= 0.005;
     const sendPaid = a.payment_method === "prepaid"
       || cpRows.length > 0
       || (paidNow > 0 && Math.abs(openNow) > 0.005);
@@ -15069,7 +15096,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // heeft z'n EIGEN tenaamstelling + betaallink, zodat het verzoek van
       // een tweede medewerker naar haar eigen rekening loopt. Een post op
       // rekening die inmiddels via betalingen is voldaan vraagt niets meer.
-      payment_request: !settledViaPayments && OPEN_PAY_METHODS.has(a.payment_method ?? null),
+      payment_request: !settledViaPayments && !paidSince && OPEN_PAY_METHODS.has(a.payment_method ?? null),
       // Al (vooruit)betaald bedrag: de factuur trekt het af ("Vooruitbetaald
       // -€45 / Te betalen €30") en het betaalblok vraagt alleen het restant.
       // Zie sendPaid hierboven: alleen bij een echte vooruitbetaling/deel-
@@ -15077,7 +15104,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // geregistreerde betalingen: alleen het vooruitbetaalde deel +
       // paid_in_full (de mail zet het restant er als "Betaald" onder).
       amount_paid: settledViaPayments ? prepaidPart : (sendPaid ? paidNow : 0),
-      paid_in_full: settledViaPayments || (!sendPaid && !OPEN_PAY_METHODS.has(a.payment_method ?? null) && openNow <= 0.005),
+      paid_in_full: settledViaPayments || (!sendPaid && (paidSince || !OPEN_PAY_METHODS.has(a.payment_method ?? null)) && openNow <= 0.005),
       iban_holder: p ? (p.iban_holder || p.label || "") : (pd.ibanHolder || ""),
       // bunq.me/PayPal.Me links get the exact OPEN amount appended, so the
       // client never has to type it (other providers pass through).
@@ -15124,7 +15151,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setInvoicePickerFor(null);
     invoicePickerRowRef.current = null;
     try {
-      const a = findApptRow(id) || (apptOverride && !apptOverride._isSubSlot ? apptOverride : null);
+      const a = (opts?.fresh && apptOverride && { ...(findApptRow(id) || apptOverride), client_email: apptOverride.client_email }) || findApptRow(id) || (apptOverride && !apptOverride._isSubSlot ? apptOverride : null);
       if (!a) {
         // Nooit meer "Factuur verstuurd" zonder dat er iets verstuurd is.
         toast.show(lang === "nl" ? "Afspraak niet gevonden — factuur niet verstuurd" : lang === "es" ? "Cita no encontrada — factura no enviada" : "Appointment not found — invoice not sent", "error");
@@ -15256,9 +15283,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     return undefined;
   };
   // opts.corrected: "Gecorrigeerde factuur" (zelfde nummer, ander bedrag).
+  // opts.fresh: het e-mailadres in `row` is nieuwer dan wat het scherm nu kent.
   const sendInvoice = async (id, row, opts) => {
     if (processingApptId) return;
-    const a = findApptRow(id) || (row && !row._isSubSlot ? row : null);
+    const a = (opts?.fresh && row && { ...(findApptRow(id) || row), client_email: row.client_email }) || findApptRow(id) || (row && !row._isSubSlot ? row : null);
     // With no extras there's only one profile — send instantly. With extras,
     // open the picker so the right person invoices the right client.
     const idx = invoiceProfileOf(a);
@@ -15266,6 +15294,34 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     invoicePickerRowRef.current = a;
     invoicePickerOptsRef.current = opts || null;
     setInvoicePickerFor(id);
+  };
+
+  // Kassaverkoop alsnog mailen. Is er bij het afrekenen geen adres ingevuld, dan
+  // komt het eerst bij de verkoop te staan (daar leest "opnieuw mailen" het ook).
+  // Het slot zit om het geheel: bij dubbelklikken ging er anders een
+  // factuurnummer verloren en kon de klant twee mails krijgen.
+  const saleMailLock = useRef(false);
+  const [saleMailBusy, setSaleMailBusy] = useState(false);
+  const emailSaleInvoice = async (sale, address) => {
+    if (saleMailLock.current || processingApptId) return false;
+    saleMailLock.current = true; setSaleMailBusy(true);
+    try { return await emailSaleInvoiceInner(sale, address); }
+    finally { saleMailLock.current = false; setSaleMailBusy(false); }
+  };
+  const emailSaleInvoiceInner = async (sale, address) => {
+    const mail = String(address || "").trim().toLowerCase();
+    if (!mail) return false;
+    if (mail !== (sale.client_email || "")) {
+      const { data: hit, error } = await supabase.from("appointments").update({ client_email: mail, invoice_sent: false }).eq("id", sale.id).eq("owner_id", salonData.owner_id).select("id");
+      if (error || !hit?.length) {
+        toast.show(lang === "nl" ? "Het e-mailadres is niet opgeslagen. Probeer het opnieuw." : lang === "es" ? "El correo no se guardó. Inténtalo de nuevo." : "The email address wasn't saved. Please try again.", "error");
+        return false;
+      }
+      // invoice_sent: naar dit adres is nog niets gemaild. Mislukt de mail, dan
+      // stond er anders "Factuur gemaild naar" met het nieuwe adres.
+      patchApptLocal(sale.id, { client_email: mail, invoice_sent: false });
+    }
+    return sendInvoice(sale.id, { ...sale, client_email: mail }, { fresh: true });
   };
 
   // Set invoice_view_state for a single appointment. Used by the Facturen view
@@ -15399,6 +15455,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         : (lang === "nl" ? `Betaalwijze gewijzigd · ${payMethodLabel(pick, lang)}` : lang === "es" ? `Forma de pago cambiada · ${payMethodLabel(pick, lang)}` : `Payment method changed · ${payMethodLabel(pick, lang)}`));
     } finally { setPayMethodBusy(false); }
   };
+
+  // "Wijzig" naast de betaalwijze van een kassaverkoop: direct na het afrekenen
+  // en in de verkoopdetails. Kon eerst alleen onder Facturen, en daar komt het
+  // team niet bij op een vergrendelde saloncomputer (01-01-2027).
+  const salePayFix = (sale) => canChangePayMethod(sale) && (parseFloat(sale.service_price) || 0) > 0 && (
+    <button type="button" data-sale-pay-change onClick={() => openPayMethodModal(sale)} style={{ background: "none", border: "none", padding: "4px 2px", fontFamily: "inherit", fontSize: 11, color: c.textSub, textDecoration: "underline", textUnderlineOffset: 3, cursor: "pointer" }}>
+      {lang === "nl" ? "Betaalwijze wijzigen" : lang === "es" ? "Cambiar forma de pago" : "Change payment method"}
+    </button>
+  );
 
   // ── Bedrag corrigeren + factuur bekijken / opnieuw versturen (30-11-2026) ──
   // TTNB: "if I put the wrong amount I need to be able to change it and send
@@ -17140,8 +17205,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       ), document.body)}
 
       {invoicePickerFor && createPortal((
-        <div onClick={() => setInvoicePickerFor(null)}
-             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 320, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
+        <div data-invoice-picker onClick={() => setInvoicePickerFor(null)}
+             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 415, fontFamily: "var(--body-font, 'Jost', sans-serif)", color: c.text }}>
           <div onClick={e => e.stopPropagation()}
                style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 14, padding: 24, maxWidth: 440, width: "100%", color: c.text }}>
             <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>
@@ -17373,7 +17438,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         const payTxt = sale.payment_method === "cash" ? (lang === "nl" ? "Contant" : lang === "es" ? "Efectivo" : "Cash")
           : sale.payment_method === "online" ? (lang === "nl" ? "Betaalverzoek" : lang === "es" ? "Solicitud de pago" : "Payment request")
           : sale.payment_method === "account" ? (lang === "nl" ? "Op rekening" : lang === "es" ? "A cuenta" : "On account")
-          : (lang === "es" ? "Tarjeta" : "Pin");
+          : sale.payment_method === "transfer" ? payMethodLabel("transfer", lang)
+          : (lang === "nl" ? "Pin" : lang === "es" ? "Tarjeta" : "Card");
         const close = () => { setSaleDetail(null); setSaleDeleteArm(false); };
         const Row = ({ label, value, tone }) => (
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 11, padding: "4px 0", color: tone || c.textSub }}>
@@ -17433,6 +17499,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 11, color: c.textSub }}>{payTxt}</span>
+                {salePayFix(sale)}
                 {sale.staff_name && <span style={{ fontSize: 11, color: c.textMuted }}>{"·"} {String(sale.staff_name).split(",")[0].trim()}</span>}
                 {/* Betaalstatus is handmatig: Vellu ziet geen pinautomaat, dus
                     dit vinkje is de administratie van de salon zelf. */}
@@ -17449,12 +17516,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 <button className="btn-ghost" style={{ flex: 1, minWidth: 130, padding: "11px 12px", fontSize: 11, opacity: receiptBusy ? 0.5 : 1 }} disabled={receiptBusy} onClick={() => downloadReceipt(sale, "save")}>
                   <NavIcon name="download" size={12} color="currentColor" /> {lang === "nl" ? "Bon als PDF" : lang === "es" ? "Recibo en PDF" : "Receipt as PDF"}
                 </button>
-                <button className="btn-ghost" style={{ flex: 1, minWidth: 130, padding: "11px 12px", fontSize: 11, opacity: (!sale.client_email || !!processingApptId) ? 0.45 : 1 }}
-                  disabled={!sale.client_email || !!processingApptId}
-                  title={!sale.client_email ? (lang === "nl" ? "Geen e-mailadres bij deze verkoop" : lang === "es" ? "Esta venta no tiene correo electrónico" : "No email on this sale") : ""}
-                  onClick={() => sendInvoice(sale.id, sale)}>
-                  <NavIcon name="mail" size={12} color="currentColor" /> {sale.invoice_sent ? (lang === "nl" ? "Factuur opnieuw" : lang === "es" ? "Reenviar factura" : "Resend invoice") : (lang === "nl" ? "Factuur mailen" : lang === "es" ? "Enviar factura" : "Email invoice")}
-                </button>
+              </div>
+              <div style={{ marginTop: 7 }}>
+                <SaleInvoice key={sale.id} sale={sale} lang={lang} c={c} accent={accent} busy={saleMailBusy || processingApptId === sale.id} onSend={mail => emailSaleInvoice(sale, mail)} />
               </div>
 
               {/* Terugdraaien in twee stappen — dit haalt ook de voorraad en
@@ -18354,7 +18418,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       // Verse verkoop: ook korting, een gekoppelde kadobon en de
                       // bevestiging van de vorige klant weg — anders betaalde
                       // klant B met de kadobon van een afgebroken verkoop van A.
-                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false); setView("kassa"); } }] : []),
+                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setView("kassa"); } }] : []),
                     { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open je boekingspagina in een nieuw tabblad", "Open your booking page in a new tab", "Abre tu página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer") },
                     { key: "copy", icon: copied ? "check" : "link", label: copied ? t.copied : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar je boekingspagina", "Copy the link to your booking page", "Copiar el enlace a tu página de reservas"), onClick: copyLink },
                     // Live telefoon-agenda: springt naar de abonnements-kaart in
@@ -18563,6 +18627,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     const payTxt = sale.payment_method === "cash" ? L("Contant", "Cash", "Efectivo")
                       : sale.payment_method === "online" ? L("Betaalverzoek", "Payment request", "Solicitud de pago")
                       : sale.payment_method === "account" ? L("Op rekening", "On account", "A cuenta")
+                      : sale.payment_method === "transfer" ? payMethodLabel("transfer", lang)
                       : L("Pin", "Card", "Tarjeta");
                     return (
                       <div>
@@ -18574,6 +18639,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           <div style={{ fontSize: 11, color: sale.paid_at ? c.success : c.warning, marginTop: 3 }}>
                             {sale.paid_at ? `${L("Betaald", "Paid", "Pagado")} · ${payTxt} · ${fmtTime(sale.time)}` : `${L("Nog niet betaald", "Not paid yet", "Pendiente de pago")} · ${payTxt}`}
                           </div>
+                          {salePayFix(sale)}
                           {sale.invoice_sent && sale.client_email && (
                             <div style={{ fontSize: 10, color: c.textMuted, marginTop: 3 }}>{L("Factuur gemaild naar", "Invoice emailed to", "Factura enviada a")} {sale.client_email}</div>
                           )}
@@ -18603,6 +18669,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           ))}
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 14 }}>
+                          <SaleInvoice key={sale.id} sale={sale} lang={lang} c={c} accent={accent} busy={saleMailBusy || processingApptId === sale.id} onSend={mail => emailSaleInvoice(sale, mail)} />
                           <div style={{ display: "flex", gap: 7 }}>
                             <button className="btn-ghost" style={{ flex: 2, padding: "11px 12px", fontSize: 11, color: accent, borderColor: `${accent}55`, opacity: receiptBusy ? 0.5 : 1 }} disabled={receiptBusy} onClick={() => downloadReceipt(sale, "print")}>
                               <NavIcon name="printer" size={13} color="currentColor" /> {L("Bon printen", "Print receipt", "Imprimir recibo")}
@@ -18612,7 +18679,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             </button>
                           </div>
                           <button className="btn-ghost" style={{ padding: "11px 14px", fontSize: 11 }} onClick={() => { setSaleDeleteArm(false); setSaleDetail(sale); }}>
-                            <NavIcon name="note" size={12} color="currentColor" /> {L("Details, factuur of corrigeren", "Details, invoice or fix", "Detalles, factura o corregir")}
+                            <NavIcon name="note" size={12} color="currentColor" /> {L("Details of verwijderen", "Details or delete", "Detalles o eliminar")}
                           </button>
                           <button className="btn-primary" style={{ padding: "12px 14px", fontSize: 12 }} onClick={() => setLastSale(null)}>
                             {L("Volgende klant", "Next customer", "Siguiente cliente")}
@@ -18622,7 +18689,6 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     );
                   }
                   const needsEmail = walkinPay === "request" || walkinPay === "account";
-                  const showEmail = needsEmail || kassaEmailOpen || !!walkinEmail.trim();
                   const showRedeem = kassaRedeemOpen || !!redeemVoucher;
                   const showDisc = kassaDiscOpen || rawK > 0;
                   return (<>
@@ -18737,12 +18803,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           );
                         })()}
                       </div>
-                      {showEmail ? (<>
-                        <input className="input-field" type="email" placeholder={L("E-mail — de factuur gaat direct mee", "Email — the invoice goes out right away", "Correo — la factura sale al momento")} value={walkinEmail} onChange={e => setWalkinEmail(e.target.value)} style={{ fontSize: 12 }} />
-                        <EmailTypoHint value={walkinEmail} onFix={v => setWalkinEmail(v)} lang={lang} c={c} accent={accent} style={{ margin: "-2px 0 0" }} />
-                      </>) : (
-                        <button type="button" style={{ ...linkBtn, alignSelf: "flex-start" }} onClick={() => setKassaEmailOpen(true)}>{plusIco}{L("Factuur mailen", "Email the invoice", "Enviar factura")}</button>
-                      )}
+                      {/* Altijd in beeld: als linkje zag het team deze mogelijkheid niet (01-01-2027). */}
+                      <input className="input-field" type="email" data-kassa-email autoComplete="off" aria-label={L("E-mailadres voor de factuur", "Email address for the invoice", "Correo para la factura")}
+                        placeholder={needsEmail ? L("E-mail voor de factuur", "Email for the invoice", "Correo para la factura") : L("Factuur mailen naar (optioneel)", "Email the invoice to (optional)", "Enviar la factura a (opcional)")} value={walkinEmail} onChange={e => setWalkinEmail(e.target.value)} style={{ fontSize: 12 }} />
+                      <EmailTypoHint value={walkinEmail} onFix={v => setWalkinEmail(v)} lang={lang} c={c} accent={accent} style={{ margin: "-2px 0 0" }} />
                       {(salonData.staff || []).filter(s => s.active !== false).length > 0 && (
                         <div data-kassa-staff style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <span style={{ fontSize: 10, color: c.textMuted, marginRight: 2 }}>{L("Verkocht door", "Sold by", "Vendido por")}</span>
@@ -18751,10 +18815,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           ))}
                         </div>
                       )}
-                      <div style={{ display: "flex", gap: 6 }}>
+                      <div id="vl-kassa-pay" style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, marginTop: 4 }}>{L("Hoe betaalt de klant?", "How does the client pay?", "¿Cómo paga el cliente?")}</div>
+                      <div role="group" aria-labelledby="vl-kassa-pay" style={{ display: "flex", gap: 6 }}>
                         {[["pin", L("Pin", "Card", "Tarjeta")], ["cash", L("Contant", "Cash", "Efectivo")], ["request", L("Betaalverzoek", "Pay request", "Sol. de pago")], ["account", L("Op rekening", "On account", "A cuenta")]].map(([val, label]) => (
                           <button key={val} type="button" data-kassa-pay={val} aria-pressed={walkinPay === val} onClick={() => { setWalkinPay(val); if (val !== "cash") setKassaCashIn(""); }}
-                            style={{ flex: 1, padding: "9px 6px", borderRadius: 10, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${walkinPay === val ? accent : c.inputBorder}`, background: walkinPay === val ? `${accent}14` : "transparent", color: walkinPay === val ? accent : c.textSub }}>
+                            style={{ flex: 1, padding: "10px 4px", borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", border: `1px solid ${walkinPay === val ? accent : c.inputBorder}`, background: walkinPay === val ? accent : "transparent", color: walkinPay === val ? c.btnOnDark : c.textSub, boxShadow: walkinPay === val ? selRing(accent, c.bg) : "none" }}>
                             {label}
                           </button>
                         ))}
@@ -18812,7 +18877,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         onClick={() => { setProductSaleFor(null); completeWalkinSale(); }}>
                         {kassaCheckoutBusy
                           ? L("Bezig…", "Working…", "Procesando…")
-                          : <>{walkinPay === "account" ? L("Op rekening zetten", "Put on account", "Poner a cuenta") : L("Afrekenen", "Check out", "Cobrar")}{tot > 0 ? ` · ${fmtAmt(cur, tot)}` : ""}</>}
+                          : <>{walkinPay === "account" ? L("Op rekening zetten", "Put on account", "Poner a cuenta") : L("Afrekenen", "Check out", "Cobrar")}{tot > 0 && walkinPay === "pin" ? ` · ${L("Pin", "Card", "Tarjeta")}` : tot > 0 && walkinPay === "cash" ? ` · ${L("Contant", "Cash", "Efectivo")}` : ""}{tot > 0 ? ` · ${fmtAmt(cur, tot)}` : ""}</>}
                       </button>
                       <div onClick={toggleKassaAutoPrint} role="switch" aria-checked={kassaAutoPrint} tabIndex={0}
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleKassaAutoPrint(); } }}
@@ -20451,7 +20516,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {salonData.plan === "professional" && (salonData.products || []).some(p => p.active) && (
                     <button className="btn-ghost" style={{ flexShrink: 0, padding: "12px 16px", borderStyle: "dashed", borderColor: `${accent}44`, color: accent, display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center" }}
                       title={lang === "nl" ? "Product verkopen zonder afspraak (walk-in)" : lang === "es" ? "Vender producto sin cita (walk-in)" : "Sell a product without an appointment (walk-in)"}
-                      onClick={() => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setKassaEmailOpen(false); setView("kassa"); }}>
+                      onClick={() => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setView("kassa"); }}>
                       <NavIcon name="kassa" size={13} color="currentColor" /> {lang === "nl" ? "Verkoop" : lang === "es" ? "Venta" : "Sale"}
                     </button>
                   )}
@@ -24558,7 +24623,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           aria-label={T3("Zoek een product", "Search products", "Buscar productos")}
                           value={productSearch} onChange={e => setProductSearch(e.target.value)} style={{ width: "100%", fontSize: 12, padding: productSearch ? "9px 38px 9px 32px" : "9px 12px 9px 32px" }} />
                         {productSearch && (
-                          <button type="button" data-products-clear onClick={() => { setProductSearch(""); setProductsShown(PRODUCTS_FOLD); }} aria-label={T3("Zoekveld leegmaken", "Clear search", "Borrar búsqueda")}
+                          <button type="button" data-products-clear onClick={() => { setProductSearch(""); setProductsShown(productsMin); }} aria-label={T3("Zoekveld leegmaken", "Clear search", "Borrar búsqueda")}
                             style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 38, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", padding: 0, color: c.textMuted, cursor: "pointer" }}>
                             <NavIcon name="xmark" size={12} color="currentColor" />
                           </button>
@@ -24577,6 +24642,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         );
                       })()}
                     </div>
+                  )}
+                  {(onlyInStock || ((salonData.products || []).length > 1 && (salonData.products || []).some(p => p.stock > 0))) && (
+                    <SetChips size="sm" ariaLabel={T3("Welke producten", "Which products", "Qué productos")} style={{ marginBottom: 12 }}
+                      value={onlyInStock} onChange={v => { setOnlyInStock(v); setProductsShown(v ? PRODUCTS_STEP : PRODUCTS_FOLD); setLastAddedProduct(null); }}
+                      options={[
+                        { value: false, label: T3("Alle producten", "All products", "Todos"), attrs: { "data-products-filter": "all" } },
+                        { value: true, label: T3("Met voorraad", "In stock", "Con existencias") + ` (${(salonData.products || []).filter(p => p.stock > 0).length})`, attrs: { "data-products-filter": "stock" } },
+                      ]} />
                   )}
                   <datalist id="vellu-suppliers">
                     {[...new Set((salonData.products || []).map(p => p.supplier).filter(Boolean))].map(s => <option key={s} value={s} />)}
@@ -24624,6 +24697,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       // Eén lijst met haarlijnen tussen de rijen (zelfde vorm als SetRow).
                       const lijn = (i) => (i > 0 ? `1px solid ${c.border}` : "none");
                       return (<>
+                    {onlyInStock && matches.length === 0 && (
+                      <div data-products-none style={{ fontSize: 12, color: c.textMuted, padding: "6px 0 10px" }}>
+                        {productSearch.trim()
+                          ? T3("Geen product met voorraad gevonden. Kies Alle producten om overal te zoeken.", "No product in stock found. Choose All products to search everywhere.", "Ningún producto con existencias. Elige Todos para buscar en toda la lista.")
+                          : T3("Er zijn geen producten met voorraad.", "There are no products in stock.", "No hay productos con existencias.")}
+                      </div>
+                    )}
                     {shown.length > 0 && (
                     <div data-products-list style={{ border: `1px solid ${c.border}`, borderRadius: 10, overflow: "hidden" }}>
                     {shown.map((p, pi) => (
@@ -24722,7 +24802,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               if (error) { toast.show(t.somethingWrong, "error"); return; }
                               update(d => { d.products = d.products.map(x => x.id === p.id ? { ...x, ...upd, ...(saved?.[0] || {}) } : x); return d; });
                               // Niet gelukt: het formulier blijft open, Opslaan probeert het opnieuw.
+                              // Met de teksten die al bewaard zijn: anders schreef die tweede keer na
+                              // een nieuwe naam de oude vertalingen terug.
                               if (typed != null && (await saveStock([{ id: p.id, stock: typed }])).failed.length) {
+                                setEditProductForm(f => ({ ...f, ...Object.fromEntries(["name_nl", "name_en", "name_es", "description_nl", "description_en", "description_es"].map(k => [k, upd[k] || ""])) }));
                                 toast.show(T3("De voorraad is niet opgeslagen. Probeer het opnieuw.", "The stock wasn't saved. Please try again.", "Las existencias no se guardaron. Inténtalo de nuevo."), "error");
                                 return;
                               }
@@ -24837,7 +24920,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     ))}
                     </div>
                     )}
-                    {(hidden > 0 || productsShown > PRODUCTS_FOLD) && (
+                    {(hidden > 0 || productsShown > productsMin) && (
                       <div data-products-more-row style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                         {hidden > 0 && (
                           <button type="button" className="btn-ghost" data-products-more onClick={() => setProductsShown(v => v + PRODUCTS_STEP)}
@@ -24852,8 +24935,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             {lang === "nl" ? "Toon alles" : lang === "es" ? "Mostrar todo" : "Show all"}
                           </button>
                         )}
-                        {productsShown > PRODUCTS_FOLD && (
-                          <button type="button" className="btn-ghost" data-products-less onClick={() => { setProductsShown(PRODUCTS_FOLD); setLastAddedProduct(null); }}
+                        {productsShown > productsMin && (
+                          <button type="button" className="btn-ghost" data-products-less onClick={() => { setProductsShown(productsMin); setLastAddedProduct(null); }}
                             style={{ flex: "0 1 auto", fontSize: 11, padding: "11px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15" /></svg>
                             {lang === "nl" ? "Toon minder" : lang === "es" ? "Mostrar menos" : "Show less"}
@@ -25025,7 +25108,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                                 verschil dat je eraan overhoudt. */}
                             {buyVal > 0 && bedrag(lang === "nl" ? "Potentiële winst" : lang === "es" ? "Ganancia" : "Potential profit", saleVal - buyVal, accent)}
                           </div>
-                        } />
+                        }>
+                        {tracked.some(p => p.stock > 0) && <StockValueList products={tracked} cur={cur} since={salonData.stock_count_started_at} nameOf={p => prodName(p) || p.name_nl} />}
+                      </SetRow>
+                    )}
+                    {tracked.length > 0 && (
+                      <StockZeroRow ownerId={salonData.owner_id} products={tracked} since={salonData.stock_count_started_at || null} confirm={showConfirm} toast={toast} undo={stockZeroUndo} setUndo={setStockZeroUndo}
+                        onChanged={(fn, since) => update(d => { d.products = (d.products || []).map(fn); d.stock_count_started_at = since; return d; })} />
                     )}
                     {/* importStockCsv wil een kolom Voorraad plus id of Naam; een
                         kolom Barcode helpt alleen extra bij het koppelen. */}

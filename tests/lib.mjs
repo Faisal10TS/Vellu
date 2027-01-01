@@ -80,6 +80,7 @@ function antwoord(S, q, u) {
   if (u.pathname.startsWith("/auth/v1/token")) return [200, S.sessie]; // inloggen lukt altijd
   if (u.pathname.startsWith("/rest/v1/rpc/")) {
     const a = q.postData() ? JSON.parse(q.postData()) : {}; (S.vragen ||= []).push({ naam: tabel, wat: a });
+    if (S.faalt?.[tabel] > 0) { S.faalt[tabel]--; return [500, { message: "storing" }]; } // zo vaak mislukt deze functie
     if (typeof S.rpc?.[tabel] === "function") return [200, S.rpc[tabel](a)]; // de test rekent het antwoord zelf uit
     if (tabel === "start_stock_count") { profiel.stock_count_started_at ||= new Date().toISOString(); return [200, profiel.stock_count_started_at]; }
     if (tabel === "count_product_stock") {
@@ -123,10 +124,12 @@ function antwoord(S, q, u) {
     }
     if (q.method() === "PATCH" && tabel === "profiles") { Object.assign(profiel, JSON.parse(q.postData())); return [200, een ? profiel : [profiel]]; }
   }
-  if (q.method() === "PATCH" && tabel === "products") { const r = P.find((x) => x.id === u.searchParams.get("id")?.slice(3)); Object.assign(r, JSON.parse(q.postData())); const k = u.searchParams.get("select")?.split(","); return [200, k ? [Object.fromEntries(k.map((x) => [x, r[x]]))] : []]; }
+  const voldoet = (r) => [...u.searchParams].every(([k, v]) => !["id", "stock", "stock_counted_at"].includes(k) || (v === "is.null" ? r[k] == null : v === "not.is.null" ? r[k] != null : !v.startsWith("eq.") || String(r[k]) === v.slice(3)));
+  if (q.method() === "PATCH" && tabel === "products") { if (S.modus === "geen net" && !u.searchParams.get("id")) return null; const rijen = P.filter(voldoet); rijen.forEach((r) => Object.assign(r, JSON.parse(q.postData()))); if (S.modus === "antwoord kwijt" || (S.modus === "elk antwoord kwijt" && u.searchParams.get("id"))) { if (S.modus === "antwoord kwijt") S.modus = ""; return null; } const k = u.searchParams.get("select")?.split(","); return [200, k ? rijen.map((r) => Object.fromEntries(k.map((x) => [x, r[x]]))) : []]; }
   if (q.method() === "POST" && tabel === "products") { const erbij = [].concat(JSON.parse(q.postData())).map((r, i) => ({ id: "x" + P.length + i, stock_counted_at: null, visible_online: true, created_at: new Date().toISOString(), ...r })); P.push(...erbij); return [201, een ? erbij[0] : erbij]; }
   if (q.method() === "DELETE" && tabel === "appointments") { S.afspraken = S.afspraken?.filter((r) => "eq." + r.id !== u.searchParams.get("id")); return [200, []]; }
   if (q.method() !== "GET" && q.method() !== "HEAD") return [201, []];
+  if (S.leesfout?.(tabel, u)) return [500, { message: "storing" }]; // lezen mislukt, als de test dat zegt
   let rijen = [];
   if (tabel === "profiles") rijen = [{ ...profiel, services: S.diensten, products: P }];
   if (tabel === "public_salons") rijen = [{ ...profiel, services: S.diensten }];
@@ -144,7 +147,7 @@ function antwoord(S, q, u) {
   if (tabel === "products") {
     S.vragenProducten = (S.vragenProducten || 0) + 1;
     const id = u.searchParams.get("id"), sinds = u.searchParams.get("stock_counted_at");
-    rijen = id ? P.filter((r) => "eq." + r.id === id) : sinds ? P.filter((r) => r.stock_counted_at >= sinds.replace(/^gte?\./, "")) : P;
+    rijen = id ? P.filter((r) => "eq." + r.id === id) : sinds ? P.filter((r) => r.stock_counted_at >= sinds.replace(/^gte?\./, "")) : P.filter(voldoet);
   }
   if (!een) return [200, rijen];
   return rijen.length ? [200, rijen[0]] : [406, { code: "PGRST116" }];
