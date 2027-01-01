@@ -9722,6 +9722,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const catalogUiRef = useRef(null);
   catalogUiRef.current = { toast, lang, editing: { service: editingService, variant: editingVariant, extra: editingExtra } };
   const resyncCatalogRef = useRef(null);
+  const resyncStockRef = useRef(null);
+  const stockCountOpenRef = useRef(false);
+  stockCountOpenRef.current = stockCountOpen;
   useEffect(() => {
     const ownerId = salonData.owner_id;
     if (!ownerId) return;
@@ -9859,12 +9862,47 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       }
     };
     resyncCatalogRef.current = resync;
-    const onVisible = () => { if (document.visibilityState === "visible") resync(); };
-    const onFocus = () => resync();
+    // Voorraad (01-01-2027): een scherm dat al openstond kende een telling of
+    // verkoop van een ander apparaat pas na herladen. Alleen de velden die ook
+    // buiten het bewerkscherm om veranderen (niet de hele producten: met alle
+    // teksten is dat bij honderden producten te veel), en net als hierboven
+    // nooit over een eigen wijziging heen. Het telscherm haalt ze zelf op.
+    let stockBusy = false, lastStock = Date.now();
+    const resyncStock = async () => {
+      const snap = salonNowRef.current?.products;
+      if (!alive || stockBusy || document.visibilityState !== "visible" || stockCountOpenRef.current || !snap?.length || Date.now() - lastStock < 10000) return;
+      stockBusy = true;
+      try {
+        if (!(await sessionUserId())) return;
+        const [prof, rows] = await Promise.all([
+          timed(supabase.from("profiles").select("stock_count_started_at").eq("id", ownerId)).maybeSingle(),
+          fetchAllRows(() => timed(supabase.from("products").select("id, stock, stock_counted_at, barcode").eq("owner_id", ownerId).order("id"))),
+        ]);
+        if (!alive || stockCountOpenRef.current || rows.error || prof.error || !prof.data) return;
+        lastStock = Date.now();
+        const byId = new Map(rows.data.map(r => [r.id, r]));
+        const changed = (p) => { const r = byId.get(p.id); return !!r && ["stock", "stock_counted_at", "barcode"].some(k => (r[k] ?? null) !== (p[k] ?? null)); };
+        const since = prof.data.stock_count_started_at || null;
+        if (since === (salonNowRef.current?.stock_count_started_at || null) && !snap.some(changed)) return;
+        update(d => {
+          if (d.products !== snap) return d;
+          d.products = snap.map(p => (changed(p) ? { ...p, ...byId.get(p.id) } : p));
+          d.stock_count_started_at = since;
+          return d;
+        });
+      } catch {
+        // De volgende aanleiding probeert het opnieuw.
+      } finally {
+        stockBusy = false;
+      }
+    };
+    resyncStockRef.current = resyncStock;
+    const onVisible = () => { if (document.visibilityState === "visible") { resync(); resyncStock(); } };
+    const onFocus = () => { resync(); resyncStock(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
     document.addEventListener("focusout", onTeamFieldOut);
-    const every = setInterval(() => resync(), 10 * 60 * 1000);
+    const every = setInterval(() => { resync(); resyncStock(); }, 10 * 60 * 1000);
     // Sessie weer terug na een mislukte verversing (saloncomputer die nooit
     // de focus verliest): dan meteen de prijslijst inhalen, maar alleen als
     // die zonder sessie is overgeslagen (auth-js meldt SIGNED_IN ook bij elke
@@ -9879,6 +9917,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     return () => {
       alive = false;
       resyncCatalogRef.current = null;
+      resyncStockRef.current = null;
       clearInterval(every);
       authSub?.subscription?.unsubscribe();
       document.removeEventListener("visibilitychange", onVisible);
@@ -9888,6 +9927,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // `update` bestaat pas verderop in de component (zie hierboven).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [salonData.owner_id]);
+  // Ook bij het openen van de schermen waar de voorraad staat.
+  useEffect(() => {
+    if (view === "kassa" || (view === "instellingen" && settingsTab === "diensten")) resyncStockRef.current?.();
+  }, [view, settingsTab]);
 
   // Wit accent in licht thema (of zwart in donker) is onleesbaar in het eigen
   // dashboard — render het dan als neutrale inkt (zie readableAccent), en op
@@ -13862,13 +13905,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // bij de stand van DAT moment en geeft de nieuwe stand terug. Vroeger
   // schreven we een absolute waarde uit de lokale kopie (producten hebben geen
   // realtime), waarmee een online bestelling of een verkoop op een tweede
-  // apparaat ongedaan werd gemaakt. Alleen producten die voorraad bijhouden
-  // (stock != null); een mislukte wijziging blokkeert de verkoop nooit.
+  // apparaat ongedaan werd gemaakt. Of een product voorraad bijhoudt bepaalt
+  // ook de database (anders komt er null terug): de lokale kopie weet niet wat
+  // er intussen elders geteld is. Een mislukte wijziging blokkeert de verkoop
+  // nooit.
   const adjustStock = async (items, sign) => {
     const changes = [];
     for (const it of items || []) {
       const p = (salonData.products || []).find(x => x.id === it.id);
-      if (!p || p.stock == null) continue;
+      if (!p) continue;
       changes.push({ id: p.id, delta: sign * (parseInt(it.qty) || 1), local: p.stock });
     }
     if (!changes.length) return;
@@ -13878,6 +13923,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         if (error && error.code === "PGRST202") {
           // Overgang: de RPC staat nog niet in de database (migratie nog niet
           // toegepast). Dan het oude gedrag, zodat de voorraad blijft lopen.
+          if (ch.local == null) return null;
           const stock = Math.max(0, ch.local + ch.delta);
           const { error: e2 } = await supabase.from("products").update({ stock }).eq("id", ch.id);
           return e2 ? null : { id: ch.id, stock };
@@ -13890,6 +13936,40 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     } catch (e) { console.error("voorraad bijstellen:", e); /* sale already recorded; stock can be corrected manually */ }
   };
   const decrementStock = (items) => adjustStock(items, -1);
+  // Voorraad opslaan die buiten het telscherm is ingevuld (product bewerken,
+  // nieuw product, import). Loopt er een telling, dan via de RPC van het
+  // telscherm: dan is het ook geteld (anders zette "Zet ze op 0" het bij het
+  // afronden op 0) en komt de tijd van de database. mode "first" laat staan wat
+  // in deze telling al geteld is. stored: het aantal staat al in de database.
+  // Geeft terug wat niet lukte (failed) en wat bleef staan (kept).
+  const saveStock = async (rows, { mode = "replace", stored = false } = {}) => {
+    const failed = [], kept = [], done = new Map();
+    const { data: prof, error: profErr } = await supabase.from("profiles").select("stock_count_started_at").eq("id", salonData.owner_id).maybeSingle();
+    if (profErr || !prof) return { failed: rows, kept };
+    const since = prof.stock_count_started_at || null;
+    if (!since && stored) return { failed, kept };
+    for (let i = 0; i < rows.length; i += 25) {
+      await Promise.all(rows.slice(i, i + 25).map(async r => {
+        const { data: res, error } = since
+          ? await supabase.rpc("count_product_stock", { p_product_id: r.id, p_amount: r.stock, p_mode: mode })
+          : await supabase.from("products").update({ stock: r.stock }).eq("id", r.id).select("stock, stock_counted_at");
+        const x = res?.[0];
+        if (error || !x) { console.error("voorraad opslaan:", r.id, error); failed.push(r); return; }
+        if (since && !x.applied && x.stock !== r.stock) kept.push(r);
+        done.set(r.id, { stock: x.stock, stock_counted_at: since ? x.counted_at : x.stock_counted_at });
+      }));
+    }
+    update(d => { d.products = (d.products || []).map(x => done.has(x.id) ? { ...x, ...done.get(x.id) } : x); d.stock_count_started_at = since; return d; });
+    return { failed, kept };
+  };
+  const notCountedMsg = (n) => lang === "nl" ? `Toegevoegd, maar ${n === 1 ? "het aantal telt" : `${n} aantallen tellen`} nog niet mee in de telling. Vul ${n === 1 ? "het" : "ze"} in bij Voorraad tellen.` : lang === "es" ? `Añadido, pero ${n === 1 ? "la cantidad aún no cuenta" : `${n} cantidades aún no cuentan`} en el recuento. Indícala${n === 1 ? "" : "s"} en Contar existencias.` : `Added, but ${n === 1 ? "the amount doesn't" : `${n} amounts don't`} count yet. Enter ${n === 1 ? "it" : "them"} in Count stock.`;
+  // "-1" intikken om er één af te halen maakte de voorraad stil leeg. Iets dat
+  // geen getal is ("5-1") geeft een numeriek veld door als leeg: badInput.
+  const stockBelowZero = (v, field) => {
+    if (!(parseInt(v) < 0) && !document.querySelector(`[data-product-stock=${field}]`)?.validity?.badInput) return false;
+    toast.show(lang === "nl" ? "Vul bij Voorraad 0 of een hoger getal in" : lang === "es" ? "En Existencias, indica 0 o un número mayor" : "Enter 0 or a higher number for Stock", "error");
+    return true;
+  };
   // Kassa-invoer via barcode: camera en vaste scanner komen hier samen
   // (scanInput.js). Match op de barcode van een actief product → +1 in het
   // mandje. Staat een code bij meer producten (elke kleur dezelfde barcode),
@@ -14752,6 +14832,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       const { data, error } = await supabase.from("products").insert(toInsert).select();
       if (error) { toast.show(t.somethingWrong, "error"); return; }
       update(d => { d.products = [...(d.products || []), ...(data || [])]; return d; });
+      const withStock = (data || []).filter(x => x.stock != null);
+      const late = withStock.length ? (await saveStock(withStock, { mode: "first", stored: true })).failed.length : 0;
+      if (late) toast.show(notCountedMsg(late), "error");
       toast.show(lang === "nl" ? `${data.length} product(en) geïmporteerd${skipped ? ` · ${skipped} overgeslagen` : ""}` : lang === "es" ? `${data.length} producto(s) importado(s)` : `${data.length} product(s) imported${skipped ? ` · ${skipped} skipped` : ""}`);
     } catch (e) {
       console.error("product import:", e);
@@ -14817,7 +14900,9 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         let p = idIdx !== -1 ? prods.find(x => x.id === (cells[idIdx] || "").trim()) : null;
         if (!p && barcodeIdx !== -1) {
           const bc = (cells[barcodeIdx] || "").trim();
-          if (bc) p = prods.find(x => (x.barcode || "").trim() === bc);
+          // Meer producten met dezelfde barcode (kleuren): dan op naam.
+          const same = bc ? prods.filter(x => (x.barcode || "").trim() === bc) : [];
+          if (same.length === 1) p = same[0];
         }
         if (!p && nameIdx !== -1) {
           const nm = (cells[nameIdx] || "").trim().toLowerCase();
@@ -14830,13 +14915,21 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         toast.show(lang === "nl" ? "Geen producten gevonden die matchen" : lang === "es" ? "No se encontraron productos coincidentes" : "No matching products found", "error");
         return;
       }
-      const results = await Promise.all(updates.map(u => supabase.from("products").update({ stock: u.stock }).eq("id", u.id)));
-      const failed = results.filter(r => r.error).length;
-      const applied = updates.filter((u, i) => !results[i].error);
-      update(d => { d.products = d.products.map(x => { const u = applied.find(y => y.id === x.id); return u ? { ...x, stock: u.stock } : x; }); return d; });
-      const okMsg = lang === "nl" ? `Voorraad bijgewerkt voor ${applied.length} product(en)` : lang === "es" ? `Existencias actualizadas para ${applied.length} producto(s)` : `Stock updated for ${applied.length} product(s)`;
+      // Een eigen export bevat ook alles waar niemand iets aan veranderde, en
+      // intussen kan er geteld of verkocht zijn: alleen wegschrijven wat echt
+      // anders is dan de verse stand. Een eigen tellijst (zonder kolom id) telt
+      // wel helemaal mee. Wat in deze telling al geteld is, blijft staan.
+      const fresh = await fetchAllRows(() => supabase.from("products").select("id, stock").eq("owner_id", salonData.owner_id).order("id"));
+      if (fresh.error) { toast.show(t.somethingWrong, "error"); return; }
+      const nowOf = new Map(fresh.data.map(x => [x.id, x.stock]));
+      const todo = idIdx === -1 ? updates : updates.filter(u => nowOf.get(u.id) !== u.stock);
+      const { failed: notSaved, kept } = todo.length ? await saveStock(todo, { mode: "first" }) : { failed: [], kept: [] };
+      const failed = notSaved.length, okN = updates.length - failed - kept.length;
+      const keptMsg = kept.length ? (lang === "nl" ? ` — ${kept.length} al geteld, niet aangepast` : lang === "es" ? ` — ${kept.length} ya contados, sin cambios` : ` — ${kept.length} already counted, left as is`) : "";
+      const failMsg = failed ? (lang === "nl" ? ` — ${failed} niet gelukt, importeer het bestand nog een keer` : lang === "es" ? ` — ${failed} con error, vuelve a importar el archivo` : ` — ${failed} failed, import the file again`) : "";
+      const okMsg = lang === "nl" ? `Voorraad bijgewerkt voor ${okN} product(en)` : lang === "es" ? `Existencias actualizadas para ${okN} producto(s)` : `Stock updated for ${okN} product(s)`;
       const missMsg = misses > 0 ? (lang === "nl" ? ` — ${misses} regel(s) niet gevonden` : lang === "es" ? ` — ${misses} fila(s) no encontradas` : ` — ${misses} row(s) not found`) : "";
-      toast.show(okMsg + missMsg, failed > 0 ? "error" : undefined);
+      toast.show(okMsg + keptMsg + missMsg + failMsg, failed > 0 ? "error" : undefined);
     } catch {
       toast.show(t.somethingWrong, "error");
     } finally { setStockImporting(false); }
@@ -24584,7 +24677,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                             </div>
                             <div>
                               <label style={veldLabel}>{lang === "nl" ? "Voorraad" : lang === "es" ? "Existencias" : "Stock"}</label>
-                              <input className="input-field" type="number" value={editProductForm.stock} onChange={ev => setEditProductForm(f => ({...f, stock: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "leeg = niet bijhouden" : lang === "es" ? "vacío = no se controla" : "empty = not tracked"} />
+                              <input className="input-field" data-product-stock="edit" type="number" value={editProductForm.stock} onChange={ev => setEditProductForm(f => ({...f, stock: ev.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "leeg = niet bijhouden" : lang === "es" ? "vacío = no se controla" : "empty = not tracked"} />
                             </div>
                             <div>
                               <label style={veldLabel}>{lang === "nl" ? "Min. voorraad" : lang === "es" ? "Existencias mín." : "Min. stock"}</label>
@@ -24611,6 +24704,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               if (naamOntbreekt(editProductForm, p) || !Number.isFinite(price) || price < 0) { toast.show(lang === "nl" ? "Vul naam en prijs in" : lang === "es" ? "Completa nombre y precio" : "Fill in name and price", "error"); return; }
                               const numOrNull = (v) => { if (v === "" || v == null) return null; const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? n : null; };
                               const intOrNull = (v) => { if (v === "" || v == null) return null; const n = parseInt(v); return Number.isFinite(n) && n >= 0 ? n : null; };
+                              if (stockBelowZero(editProductForm.stock, "edit")) return;
                               // Hernoemd in de eigen taal: verouderde vertalingen eerst leeg.
                               const prodPairs = [{ nl: "name_nl", en: "name_en" }, { nl: "description_nl", en: "description_en" }];
                               const filled = await autoFillTranslations(verouderdeVertalingenLeeg(editProductForm, p, prodPairs), prodPairs, lang);
@@ -24620,11 +24714,18 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               // ander apparaat); de stand van bij het openen zou een verse
                               // telling stil wissen (gebeurde 01-01-2027).
                               const was = editProductForm.was || {};
-                              if (editProductForm.stock !== was.stock) upd.stock = intOrNull(editProductForm.stock);
+                              const typed = editProductForm.stock !== was.stock ? intOrNull(editProductForm.stock) : undefined;
+                              // Leeggemaakt: dan is het ook niet meer geteld.
+                              if (typed === null) { upd.stock = null; upd.stock_counted_at = null; }
                               if (editProductForm.barcode !== was.barcode) upd.barcode = editProductForm.barcode.trim() || null;
                               const { data: saved, error } = await supabase.from("products").update(upd).eq("id", p.id).select("stock, stock_counted_at, barcode");
                               if (error) { toast.show(t.somethingWrong, "error"); return; }
                               update(d => { d.products = d.products.map(x => x.id === p.id ? { ...x, ...upd, ...(saved?.[0] || {}) } : x); return d; });
+                              // Niet gelukt: het formulier blijft open, Opslaan probeert het opnieuw.
+                              if (typed != null && (await saveStock([{ id: p.id, stock: typed }])).failed.length) {
+                                toast.show(T3("De voorraad is niet opgeslagen. Probeer het opnieuw.", "The stock wasn't saved. Please try again.", "Las existencias no se guardaron. Inténtalo de nuevo."), "error");
+                                return;
+                              }
                               setEditingProduct(null);
                             }}><NavIcon name="check" size={12} color="currentColor" /> {t.saveChanges}</button>
                             <button className="btn-ghost" style={{ padding: "9px 14px", width: "auto" }} aria-label={T3("Annuleren", "Cancel", "Cancelar")} onClick={() => setEditingProduct(null)}><NavIcon name="xmark" size={12} color="currentColor" /></button>
@@ -24789,7 +24890,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         </div>
                         <div>
                           <label style={veldLabel}>{lang === "nl" ? "Voorraad" : lang === "es" ? "Existencias" : "Stock"}</label>
-                          <input className="input-field" type="number" value={newProduct.stock} onChange={e => setNewProduct(f => ({...f, stock: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "leeg = niet bijhouden" : lang === "es" ? "vacío = no se controla" : "empty = not tracked"} />
+                          <input className="input-field" data-product-stock="new" type="number" value={newProduct.stock} onChange={e => setNewProduct(f => ({...f, stock: e.target.value}))} style={{ fontSize: 12, padding: "9px 11px", width: "100%" }} placeholder={lang === "nl" ? "leeg = niet bijhouden" : lang === "es" ? "vacío = no se controla" : "empty = not tracked"} />
                         </div>
                         <div>
                           <label style={veldLabel}>{lang === "nl" ? "Min. voorraad" : lang === "es" ? "Existencias mín." : "Min. stock"}</label>
@@ -24816,6 +24917,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           if (naamOntbreekt(newProduct) || !Number.isFinite(price) || price < 0) { toast.show(lang === "nl" ? "Vul naam en prijs in" : lang === "es" ? "Completa nombre y precio" : "Fill in name and price", "error"); return; }
                           const numOrNull = (v) => { if (v === "" || v == null) return null; const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? n : null; };
                           const intOrNull = (v) => { if (v === "" || v == null) return null; const n = parseInt(v); return Number.isFinite(n) && n >= 0 ? n : null; };
+                          if (stockBelowZero(newProduct.stock, "new")) return;
                           const filled = await autoFillTranslations(newProduct, [{ nl: "name_nl", en: "name_en" }, { nl: "description_nl", en: "description_en" }], lang);
                           const { data, error } = await supabase.from("products").insert({
                             owner_id: salonData.owner_id,
@@ -24833,6 +24935,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           setLastAddedProduct(data.id);
                           setNewProduct({ name_nl: "", name_en: "", description_nl: "", description_en: "", price: "", purchase_price: "", stock: "", min_stock: "", supplier: "", barcode: "" });
                           setShowNewProductForm(false);
+                          if (data.stock != null && (await saveStock([data], { mode: "first", stored: true })).failed.length) toast.show(notCountedMsg(1), "error");
                         }}><NavIcon name="plus" size={12} color={c.btnOnDark} /> {lang === "nl" ? "Product toevoegen" : lang === "es" ? "Añadir producto" : "Add product"}</button>
                         <button className="btn-ghost" style={{ padding: "11px 14px" }} onClick={() => setShowNewProductForm(false)}><NavIcon name="xmark" size={12} color="currentColor" /></button>
                       </div>

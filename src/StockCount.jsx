@@ -110,6 +110,12 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     return cur.map(p => (m.has(p.id) ? { ...p, ...m.get(p.id) } : p));
   }), []);
 
+  // Tot welk moment we tellingen van andere apparaten binnen hebben. Niet uit
+  // de eigen rijen afleiden: een eigen telling is vaak nieuwer dan een die nog
+  // niet is opgehaald, en die werd dan nooit meer gezien.
+  const seenRef = useRef("");
+  const seenFrom = (list) => { for (const p of list) if (p.stock_counted_at && (!seenRef.current || Date.parse(p.stock_counted_at) > Date.parse(seenRef.current))) seenRef.current = p.stock_counted_at; };
+
   // ── Laden: altijd vers uit de database (de app kan al dagen openstaan) ──
   const load = useCallback(async () => {
     setLoadErr(false);
@@ -119,6 +125,7 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     ]);
     if (prof.error || prods.error) { setLoadErr(true); return null; }
     const list = (prods.data || []).filter(p => p.active !== false);
+    seenFrom(list);
     setRows(list);
     setSince(prof.data?.stock_count_started_at || null);
     return list;
@@ -132,12 +139,18 @@ export default function StockCount({ ownerId, products, onSync, onClose, lang, c
     if (!since) return;
     const tick = async () => {
       if (document.visibilityState !== "visible") return;
-      const newest = rowsRef.current.reduce((m, p) => (p.stock_counted_at && p.stock_counted_at > m ? p.stock_counted_at : m), since);
+      // 10 s overlap: twee tellingen tegelijk komen niet altijd op volgorde binnen.
+      const from = new Date(Math.max(Date.parse(since), (Date.parse(seenRef.current) || 0) - 10000)).toISOString();
       const [prof, res] = await Promise.all([
         supabase.from("profiles").select("stock_count_started_at").eq("id", ownerId).maybeSingle(),
-        supabase.from("products").select("id, stock, stock_counted_at, barcode").eq("owner_id", ownerId).gt("stock_counted_at", newest).limit(1000),
+        supabase.from("products").select("id, stock, stock_counted_at, barcode").eq("owner_id", ownerId).gte("stock_counted_at", from).order("stock_counted_at").limit(1000),
       ]);
-      if (!res.error && res.data?.length) merge(res.data);
+      if (!res.error && res.data?.length) {
+        seenFrom(res.data);
+        // Een traag antwoord zet een verser aantal op dit scherm niet terug.
+        const mine = new Map(rowsRef.current.map(p => [p.id, Date.parse(p.stock_counted_at) || 0]));
+        merge(res.data.filter(r => Date.parse(r.stock_counted_at) >= (mine.get(r.id) || 0)));
+      }
       if (!prof.error && prof.data && !prof.data.stock_count_started_at) { setOpen(null); setScanning(false); setFinish(""); setSince(null); }
     };
     const iv = setInterval(tick, 30000);

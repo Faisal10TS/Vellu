@@ -83,6 +83,7 @@ function antwoord(S, q, u) {
     if (typeof S.rpc?.[tabel] === "function") return [200, S.rpc[tabel](a)]; // de test rekent het antwoord zelf uit
     if (tabel === "start_stock_count") { profiel.stock_count_started_at ||= new Date().toISOString(); return [200, profiel.stock_count_started_at]; }
     if (tabel === "count_product_stock") {
+      if (!profiel.stock_count_started_at) return [400, { message: "no_stock_count" }];
       const x = P.find((r) => r.id === a.p_product_id), geteld = x.stock_counted_at && x.stock_counted_at >= profiel.stock_count_started_at;
       if (S.modus === "geen net") return null;
       if (a.p_mode === "first" && geteld) return [200, [{ stock: x.stock, counted_at: x.stock_counted_at, applied: false }]];
@@ -90,6 +91,7 @@ function antwoord(S, q, u) {
       if (S.modus === "antwoord kwijt") { S.modus = ""; return null; }
       return [200, [{ stock: x.stock, counted_at: x.stock_counted_at, applied: true }]];
     }
+    if (tabel === "adjust_product_stock") { const x = P.find((r) => r.id === a.p_product_id); if (x?.stock == null) return [200, null]; x.stock = Math.max(0, x.stock + a.p_delta); return [200, x.stock]; }
     if (tabel === "finish_stock_count") {
       let n = 0;
       if (a.p_zero_rest) for (const x of P) if (x.active && !(x.stock_counted_at >= profiel.stock_count_started_at)) { x.stock = 0; x.stock_counted_at = new Date().toISOString(); n++; }
@@ -121,7 +123,8 @@ function antwoord(S, q, u) {
     }
     if (q.method() === "PATCH" && tabel === "profiles") { Object.assign(profiel, JSON.parse(q.postData())); return [200, een ? profiel : [profiel]]; }
   }
-  if (q.method() === "PATCH" && tabel === "products") { const r = P.find((x) => x.id === u.searchParams.get("id")?.slice(3)); Object.assign(r, JSON.parse(q.postData())); return [200, u.searchParams.get("select") ? [r] : []]; }
+  if (q.method() === "PATCH" && tabel === "products") { const r = P.find((x) => x.id === u.searchParams.get("id")?.slice(3)); Object.assign(r, JSON.parse(q.postData())); const k = u.searchParams.get("select")?.split(","); return [200, k ? [Object.fromEntries(k.map((x) => [x, r[x]]))] : []]; }
+  if (q.method() === "POST" && tabel === "products") { const erbij = [].concat(JSON.parse(q.postData())).map((r, i) => ({ id: "x" + P.length + i, stock_counted_at: null, visible_online: true, created_at: new Date().toISOString(), ...r })); P.push(...erbij); return [201, een ? erbij[0] : erbij]; }
   if (q.method() === "DELETE" && tabel === "appointments") { S.afspraken = S.afspraken?.filter((r) => "eq." + r.id !== u.searchParams.get("id")); return [200, []]; }
   if (q.method() !== "GET" && q.method() !== "HEAD") return [201, []];
   let rijen = [];
@@ -139,8 +142,9 @@ function antwoord(S, q, u) {
   if (tabel === "newsletter_campaigns") rijen = S.nieuwsbrief ? [S.nieuwsbrief] : [];
   if (S.rijen?.[tabel]) rijen = S.rijen[tabel];
   if (tabel === "products") {
+    S.vragenProducten = (S.vragenProducten || 0) + 1;
     const id = u.searchParams.get("id"), sinds = u.searchParams.get("stock_counted_at");
-    rijen = id ? P.filter((r) => "eq." + r.id === id) : sinds ? P.filter((r) => r.stock_counted_at > sinds.slice(3)) : P;
+    rijen = id ? P.filter((r) => "eq." + r.id === id) : sinds ? P.filter((r) => r.stock_counted_at >= sinds.replace(/^gte?\./, "")) : P;
   }
   if (!een) return [200, rijen];
   return rijen.length ? [200, rijen[0]] : [406, { code: "PGRST116" }];
@@ -239,7 +243,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
 
   const klik = (sel) => p.$eval(sel, (e) => e.click());
   const h = {
-    p, S, P: S.producten, klik, ruimte,
+    p, S, P: S.producten, profiel: S.profiel, klik, ruimte,
     dicht: () => ruimte.close(),
     // Een tweede venster van dezelfde browser ernaast: zelfde inlog en opslag, allebei in beeld.
     venster: async () => {
