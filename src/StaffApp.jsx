@@ -20,6 +20,8 @@ import {
 } from "./shared.jsx";
 import { useAppFonts } from "./appFonts.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
+import GreetingModal from "./GreetingModal.jsx";
+import { greetingDue, greetingSeen } from "./greeting.js";
 import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import { VariantAdder, ExtraAdder, RevenueReportBlock, hertaalNaBewerken } from "./OwnerApp.jsx";
 import InstallAppPrompt from "./InstallAppPrompt.jsx";
@@ -102,8 +104,13 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
   // de punten voor medewerkers. Sleutel per account, per apparaat.
   const [whatsNew, setWhatsNew] = useState(null);
   const whatsNewId = staffMember?.user_id || staffMember?.id;
+  const [greeting, setGreeting] = useState(false);
   useEffect(() => {
     if (!whatsNewId) return;
+    if (greetingDue(whatsNewId, staffMember?.created_at)) { // groet eerst, zie OwnerApp
+      const t = setTimeout(() => setGreeting(true), 800);
+      return () => clearTimeout(t);
+    }
     let lastSeen = null;
     try { lastSeen = localStorage.getItem(seenKey(whatsNewId)); } catch { /* private mode */ }
     const unseen = unseenReleases({ lastSeenId: lastSeen, userCreatedAt: staffMember?.created_at, audience: "staff" });
@@ -2342,6 +2349,7 @@ function StaffApp({ staffUser, lang, setLang, onLogout }) {
 
       <ToastContainer toasts={toast.toasts} />
       <ConfirmModal state={confirmState} onYes={confirmYes} onNo={confirmNo} lang={lang} ring />
+      {greeting && <GreetingModal lang={lang} c={c} accent={accent} country={salonProfile.country_code} region={salonProfile.tax_region} onClose={() => { setGreeting(false); greetingSeen(whatsNewId); }} />}
       {whatsNew && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
       {/* Mobile-only PWA install banner — staff are Vellu users just like
           owners (they open their agenda daily), so they get the same install

@@ -214,6 +214,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     if (o.sessie) localStorage.setItem(`sb-${o.ref}-auth-token`, JSON.stringify(o.sessie));
     localStorage.setItem("vellu_lang", o.taal); localStorage.setItem("vellu-theme", o.donker ? "dark" : "light");
     localStorage.setItem("vellu_release_seen_" + o.uid, o.nieuwste);
+    if (!localStorage.getItem("groet_testen")) localStorage.setItem("vellu_greeting_seen_" + o.uid, "2027"); // de nieuwjaarsgroet ook niet, zie groet.mjs
     for (const k of [o.uid, o.slug]) localStorage.setItem("vellu_tour_v1_" + k, "1");
     Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }); // een gewone bezoeker, geen testprogramma
     if (o.D.ooitCamera) localStorage.setItem("vellu_scan_camera", "1");

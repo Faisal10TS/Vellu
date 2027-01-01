@@ -37,6 +37,8 @@ import { readTableBytes, findHeaderRow, ImportError } from "./afsprakenImport.js
 import { AUTOPAY_MONTHLY, autopayChargeYmd, autopayChargeDayReached, autopayOffDeadline, autopayPhase } from "./autopay.js";
 import { paymentsAsCashRows, withPaymentsDeducted } from "./reportData.js";
 import WhatsNewModal from "./WhatsNewModal.jsx";
+import GreetingModal from "./GreetingModal.jsx";
+import { greetingDue, greetingSeen } from "./greeting.js";
 import WeekTimeGrid, { buildWeekDays } from "./WeekTimeGrid.jsx";
 import { tapTimeOf, nearestHalfHour } from "./dayTap.js";
 import { onApptLink, clearApptLink } from "./pushLink.js";
@@ -9193,11 +9195,20 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // als het dashboard staat en er geen wizard of rondleiding open is — die
   // gaan voor. Zie releaseNotes.js voor de inhoud en de regels.
   const [whatsNew, setWhatsNew] = useState(null);
+  const [greeting, setGreeting] = useState(false);
   useEffect(() => {
     if (!dataLoaded || showOnboarding || tourOpen || !user?.id) return;
+    // Nieuwjaarsgroet eerst; "Wat is er nieuw" komt dan bij de volgende keer
+    // openen, zodat er nooit twee vensters achter elkaar staan.
+    if (greetingDue(user.id, salonData.created_at)) {
+      const t = setTimeout(() => setGreeting(true), 600);
+      return () => clearTimeout(t);
+    }
     let lastSeen = null;
     try { lastSeen = localStorage.getItem(seenKey(user.id)); } catch { /* private mode */ }
-    const unseen = unseenReleases({ lastSeenId: lastSeen, userCreatedAt: user.created_at, audience: "owner" });
+    // Datum van het profiel: `user` heeft geen created_at, waardoor een nieuwe
+    // salon na de rondleiding alle releasenotes van het afgelopen jaar kreeg.
+    const unseen = unseenReleases({ lastSeenId: lastSeen, userCreatedAt: salonData.created_at, audience: "owner" });
     if (unseen.length === 0) {
       // Niets te tonen (alles gezien, of account jonger dan de releases):
       // wel de stand vastleggen, anders komt een oude release later alsnog.
@@ -9336,6 +9347,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           name: data.business_name || prev.name,
           city: data.city || "",
           country_code: data.country_code || "NL",
+          created_at: data.created_at || null,
           // Eigen tijdzone (alleen VS, 15-11-2026); leeg = landregel, zie tzFor.
           timezone: data.timezone || null,
           // Zelf gekozen salontaal (12-11-2026); leeg = landregel, zie salonLangOf.
@@ -16948,6 +16960,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
 
       {tourOpen && <AppTour key={tourRun} steps={tourSteps} lang={lang} c={c} accent={accent} onFinish={endTour} />}
       {/* Niet over een afspraak heen die net geopend is (tik op een melding): eerst die. */}
+      {greeting && !tourOpen && !apptLink && !findApptRow(apptDetail?.id) && <GreetingModal lang={lang} c={c} accent={accent} country={salonData.country_code} region={salonData.tax_region} onClose={() => { setGreeting(false); greetingSeen(user?.id); }} />}
       {whatsNew && !tourOpen && !apptLink && !findApptRow(apptDetail?.id) && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
 
       {/* Floating AI help assistant — knowledge-only support for the owner.
@@ -16955,7 +16968,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       {/* Chatknop weg zolang de rondleiding of "Wat is er nieuw" open is — hij
           zweefde anders over de feedbackregel van dat venster (Faisal, 07-09). */}
       {/* Niet tijdens het prijslijstvenster: de chatknop lag dan over "Voeg … toe". */}
-      {!tourOpen && !whatsNew && !showPriceImport && !showApptImport && !copyExtrasFrom && !stockCountOpen && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
+      {!tourOpen && !whatsNew && !greeting && !showPriceImport && !showApptImport && !copyExtrasFrom && !stockCountOpen && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
 
       {showApptImport && (
         <AfsprakenImport
