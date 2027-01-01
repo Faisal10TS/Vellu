@@ -16,7 +16,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `schermen.mjs` | elk scherm en elk tabblad van Instellingen gaat open, laptop en telefoon |
 | `boeken.mjs` | een klant boekt een afspraak; de website en losse pagina's |
 | `scanner.mjs` | barcodescanner en camera, op alle plekken en in alle bekende standen |
-| `tellen.mjs` | voorraad tellen |
+| `tellen.mjs` | voorraad tellen, en dat een product bewerken een telling niet wist |
 | `nieuweversie.mjs` | Vellu openen terwijl er net een nieuwe versie live gaat: een onderdeel ontbreekt even, blijft weg, of de browser onthoudt dat het weg was. Ook iets kleins (scanner, Excel) dat niet laadt terwijl iemand werkt |
 | `medewerker.mjs` | de app van een teamlid: elk scherm gaat open, taal en licht of donker op telefoon en laptop |
 | `team.mjs` | medewerker bewerken: één Opslaan-knop, en niets gaat stil verloren |

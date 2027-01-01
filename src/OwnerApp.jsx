@@ -24614,10 +24614,17 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               // Hernoemd in de eigen taal: verouderde vertalingen eerst leeg.
                               const prodPairs = [{ nl: "name_nl", en: "name_en" }, { nl: "description_nl", en: "description_en" }];
                               const filled = await autoFillTranslations(verouderdeVertalingenLeeg(editProductForm, p, prodPairs), prodPairs, lang);
-                              const upd = { name_nl: filled.name_nl || filled.name_en || filled.name_es, name_en: filled.name_en || null, name_es: filled.name_es || null, description_nl: filled.description_nl || null, description_en: filled.description_en || null, description_es: filled.description_es || null, price, purchase_price: numOrNull(editProductForm.purchase_price), stock: intOrNull(editProductForm.stock), min_stock: intOrNull(editProductForm.min_stock), supplier: editProductForm.supplier.trim() || null, barcode: editProductForm.barcode.trim() || null };
-                              const { error } = await supabase.from("products").update(upd).eq("id", p.id);
+                              const upd = { name_nl: filled.name_nl || filled.name_en || filled.name_es, name_en: filled.name_en || null, name_es: filled.name_es || null, description_nl: filled.description_nl || null, description_en: filled.description_en || null, description_es: filled.description_es || null, price, purchase_price: numOrNull(editProductForm.purchase_price), min_stock: intOrNull(editProductForm.min_stock), supplier: editProductForm.supplier.trim() || null };
+                              // Voorraad en barcode alleen meesturen als ze HIER zijn aangepast.
+                              // Ze veranderen ook buiten dit formulier (tellen, verkopen, een
+                              // ander apparaat); de stand van bij het openen zou een verse
+                              // telling stil wissen (gebeurde 01-01-2027).
+                              const was = editProductForm.was || {};
+                              if (editProductForm.stock !== was.stock) upd.stock = intOrNull(editProductForm.stock);
+                              if (editProductForm.barcode !== was.barcode) upd.barcode = editProductForm.barcode.trim() || null;
+                              const { data: saved, error } = await supabase.from("products").update(upd).eq("id", p.id).select("stock, stock_counted_at, barcode");
                               if (error) { toast.show(t.somethingWrong, "error"); return; }
-                              update(d => { d.products = d.products.map(x => x.id === p.id ? { ...x, ...upd } : x); return d; });
+                              update(d => { d.products = d.products.map(x => x.id === p.id ? { ...x, ...upd, ...(saved?.[0] || {}) } : x); return d; });
                               setEditingProduct(null);
                             }}><NavIcon name="check" size={12} color="currentColor" /> {t.saveChanges}</button>
                             <button className="btn-ghost" style={{ padding: "9px 14px", width: "auto" }} aria-label={T3("Annuleren", "Cancel", "Cancelar")} onClick={() => setEditingProduct(null)}><NavIcon name="xmark" size={12} color="currentColor" /></button>
@@ -24708,7 +24715,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                               : lang === "es" ? "No activo — tampoco en Caja"
                               : "Not active — not in Sales either")} />
                           <div style={{ display: "flex", gap: 4, width: 64, flexShrink: 0, justifyContent: "flex-end" }}>
-                            <button type="button" aria-label={T3("Bewerk product", "Edit product", "Editar producto")} onClick={() => { setEditingProduct(p.id); setEditProductForm({ name_nl: p.name_nl || "", name_en: p.name_en || "", name_es: p.name_es || "", description_nl: p.description_nl || "", description_en: p.description_en || "", description_es: p.description_es || "", price: p.price, purchase_price: p.purchase_price == null ? "" : String(p.purchase_price), stock: p.stock == null ? "" : String(p.stock), min_stock: p.min_stock == null ? "" : String(p.min_stock), supplier: p.supplier || "", barcode: p.barcode || "" }); }}
+                            <button type="button" aria-label={T3("Bewerk product", "Edit product", "Editar producto")} onClick={() => { setEditingProduct(p.id); setEditProductForm({ name_nl: p.name_nl || "", name_en: p.name_en || "", name_es: p.name_es || "", description_nl: p.description_nl || "", description_en: p.description_en || "", description_es: p.description_es || "", price: p.price, purchase_price: p.purchase_price == null ? "" : String(p.purchase_price), stock: p.stock == null ? "" : String(p.stock), min_stock: p.min_stock == null ? "" : String(p.min_stock), supplier: p.supplier || "", barcode: p.barcode || "", was: { stock: p.stock == null ? "" : String(p.stock), barcode: p.barcode || "" } }); }}
                               style={{ ...iconKnop, border: `1px solid ${c.inputBorder}`, color: c.textSub }}>
                               <NavIcon name="edit" size={11} color="currentColor" />
                             </button>

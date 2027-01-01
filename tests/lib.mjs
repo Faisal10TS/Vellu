@@ -121,7 +121,7 @@ function antwoord(S, q, u) {
     }
     if (q.method() === "PATCH" && tabel === "profiles") { Object.assign(profiel, JSON.parse(q.postData())); return [200, een ? profiel : [profiel]]; }
   }
-  if (q.method() === "PATCH" && tabel === "products") { Object.assign(P.find((r) => r.id === u.searchParams.get("id")?.slice(3)), JSON.parse(q.postData())); return [200, []]; }
+  if (q.method() === "PATCH" && tabel === "products") { const r = P.find((x) => x.id === u.searchParams.get("id")?.slice(3)); Object.assign(r, JSON.parse(q.postData())); return [200, u.searchParams.get("select") ? [r] : []]; }
   if (q.method() === "DELETE" && tabel === "appointments") { S.afspraken = S.afspraken?.filter((r) => "eq." + r.id !== u.searchParams.get("id")); return [200, []]; }
   if (q.method() !== "GET" && q.method() !== "HEAD") return [201, []];
   let rijen = [];

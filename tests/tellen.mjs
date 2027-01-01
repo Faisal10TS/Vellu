@@ -55,4 +55,22 @@ export const delen = {
     await p.keyboard.type("12", { delay: 300 }); await wacht(400); await h.scan(ZEEP, { tempo: 70, na: 600 }); t.goed("aantal 12 blijft staan", (await h.aantal()) === "12" && /ander product/.test(await h.tekst()), await h.aantal()); await p.keyboard.press("Enter"); await wacht(600); t.goed("12 opgeslagen", P[1].stock === 12);
     await altScan(p, ZEEP); t.goed("Alt-stand opent het product", (await h.kaart()) && /Handzeep/.test(await h.tekst())); await p.keyboard.type("7", { delay: 100 }); await wacht(400); await altScan(p, OLIE); t.goed("Alt-stand: aantal 7 blijft staan", (await h.aantal()) === "7", await h.aantal()); await p.keyboard.press("Enter"); await wacht(600); t.goed("7 opgeslagen", P[6].stock === 7, String(P[6].stock)); await h.dicht();
   } },
+
+  // Een ander apparaat telt terwijl hier de productenlijst al openstond: deze
+  // app kent dat aantal niet. Opslaan mag het dan niet wissen (01-01-2027).
+  "product bewerken wist een telling niet": { doe: async (t) => {
+    const h = await open(t, { scherm: "lijst" }), p = h.p, P = h.P, naam = P[0].name_nl;
+    const rij = () => p.$eval("[data-products-list]", (e) => e.innerText.replace(/\s+/g, " ").slice(0, 160)), veld = (wat) => p.evaluateHandle((w) => w === "Barcode" ? document.querySelector("[data-product-barcode=edit]") : [...document.querySelectorAll("[data-products-list] label")].find((l) => l.textContent.startsWith(w))?.parentElement.querySelector("input"), wat);
+    const typ = async (wat, tekst) => { const e = await veld(wat); await e.click({ clickCount: 3 }); await p.keyboard.press("Backspace"); if (tekst) await p.keyboard.type(tekst, { delay: 60 }); };
+    const staat = async (wat) => (await veld(wat)).evaluate((e) => e.value), bewerk = async () => { await h.zie("button[aria-label='Bewerk product']"); await wacht(400); };
+    const bewaar = async () => { await p.evaluate(() => [...document.querySelectorAll("[data-products-list] button")].find((b) => /opslaan/i.test(b.textContent)).click()); await wacht(900); t.goed("formulier dicht na Opslaan", !(await p.$("[data-product-barcode=edit]"))); };
+    const tel = (n, code) => Object.assign(P[0], { stock: n, stock_counted_at: new Date().toISOString(), ...(code ? { barcode: code } : {}) });
+
+    tel(24, VREEMD); await bewerk(); t.goed("deze app kent de telling nog niet", (await staat("Voorraad")) === ""); await typ("Verkoopprijs", "33"); await bewaar();
+    t.goed("prijs opgeslagen", +P[0].price === 33, String(P[0].price)); t.goed("geteld aantal blijft staan", P[0].stock === 24, String(P[0].stock)); t.goed("gekoppelde barcode blijft staan", P[0].barcode === VREEMD, String(P[0].barcode)); t.goed("de lijst toont het nu ook", /\b24\b/.test(await rij()), await rij());
+
+    await bewerk(); t.goed("formulier kent nu de telling", (await staat("Voorraad")) === "24" && (await staat("Barcode")) === VREEMD); tel(30); await typ("Verkoopprijs", "34"); await bewaar(); t.goed("geteld terwijl het formulier openstond: blijft", P[0].stock === 30 && +P[0].price === 34, `${P[0].stock} ${P[0].price}`);
+    await bewerk(); await typ("Voorraad", "9"); await typ("Barcode", VREEMD2); await bewaar(); t.goed("zelf aangepast: wel opgeslagen", P[0].stock === 9 && P[0].barcode === VREEMD2, `${P[0].stock} ${P[0].barcode}`);
+    await bewerk(); await typ("Voorraad", ""); await bewaar(); t.goed("zelf leeggemaakt: niet meer bijhouden", P[0].stock === null && P[0].name_nl === naam, String(P[0].stock)); await h.dicht();
+  } },
 };
