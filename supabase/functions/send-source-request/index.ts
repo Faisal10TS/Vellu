@@ -2,10 +2,13 @@
 // WELKOMSTMAIL van Team Vellu aan elke nieuwe salon (Faisal 24-09-2026).
 // Sinds 07-12-2026 in de nieuwe mailopmaak (../_shared/teamMail.ts, Faisal:
 // "nowadays people dont really like to read"): kop "Welcome to Vellu", de
-// boekingslink groot met knop, "Your first booking in 3 steps" (behandelingen
-// erop met een foto van de prijslijst, link delen, boekingen ontvangen), een
+// boekingslink groot, "Get started in 3 steps" (behandelingen erop met een foto
+// van de prijslijst, de eigen afspraken van de komende dagen, link delen), een
 // kaart "Invite a salon" met de echte beloning (zie promoSpan/render) en de
-// eigen uitnodigingscode, afsluiting Team Vellu. Tot 07-12 was het het sjabloon
+// eigen uitnodigingscode, afsluiting Team Vellu. De hoofdknop opent sinds
+// 01-01-2027 Prijslijst inlezen: de boekingspagina is op dat moment nog leeg,
+// dus die openen hielp haar niet. Taal: wat de salon zelf koos
+// (profiles.salon_lang), anders de landregel (langOf). Tot 07-12 was het het sjabloon
 // van 24-09 10:37 (drie tips + P.S.). Geen vraag hoe ze Vellu vonden
 // (dat was de eerste opzet, "dat vraag stukje kan weg"). Afzender altijd
 // "Vellu", ondertekening "Team Vellu" — nooit een persoonsnaam
@@ -25,7 +28,7 @@
 //      geheim wordt uitgevoerd.
 // Modi:
 //   test    → één voorbeeldmail (demo-salon als voorbeeld) naar test_to
-//             (meerdere adressen met komma) in test_lang (nl of en)
+//             (meerdere adressen met komma) in test_lang (nl, en of es)
 //   dry_run → alleen de ontvangerslijst
 //   send    → echt versturen; zonder only_owners alle actieve niet-demo salons
 //             die de mail nog niet kregen, met only_owners precies die salons.
@@ -92,13 +95,17 @@ const ALLOWED_ORIGINS = ["https://vellu.cc", "https://www.vellu.cc", "http://loc
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Faisal 24-09-2026: álle salons krijgen de Engelse mail ("stuur de emails in
-// het engels"), net als bij de beoordelingsmail. De landentabel blijft staan
-// voor als dat ooit weer per land moet.
-const MAIL_LANG: "nl" | "en" = "en";
+// Taal van de salon: zelf gekozen bij het aanmelden (profiles.salon_lang), anders
+// het land; zelfde regel als send-renewal-reminder en send-activation-nudges. Van
+// 24-09-2026 tot 01-01-2027 kreeg iedereen Engels.
+type Lang = "nl" | "en" | "es";
 const DUTCH = new Set(["NL", "BE", "AW", "CW", "BQ", "SX"]);
-const langOf = (_cc: unknown): "nl" | "en" => MAIL_LANG;
-void DUTCH;
+const langOf = (s: { salon_lang?: string | null; country_code?: string | null }): Lang => {
+  const own = String(s?.salon_lang || "").toLowerCase();
+  if (own === "nl" || own === "en" || own === "es") return own;
+  return DUTCH.has(String(s?.country_code || "NL").toUpperCase()) ? "nl" : "en";
+};
+const testLangOf = (v: unknown): Lang => v === "en" || v === "es" ? v : "nl";
 
 function cors(origin: string | null) {
   const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "https://vellu.cc";
@@ -124,10 +131,11 @@ type Salon = { salon: string; slug: string; code: string; promo: Promo; cc?: str
 //     (grant_referral_credit vanuit mollie-webhook).
 // Zelfde regels in src/shared.jsx (referralNewSalonDays/referralReferrerDays).
 // Verandert een van die regels, dan deze zinnen mee.
-const promoSpan = (days: number, lang: "nl" | "en") =>
-  days >= 28 && days <= 31 ? (lang === "nl" ? "een maand" : "a month")
-  : days % 7 === 0 ? (lang === "nl" ? `${days / 7} weken` : `${days / 7} weeks`)
-  : (lang === "nl" ? `${days} dagen` : `${days} days`);
+const promoSpan = (days: number, lang: Lang) =>
+  days >= 28 && days <= 31 ? { nl: "een maand", en: "a month", es: "un mes" }[lang]
+  : days === 7 ? { nl: "een week", en: "a week", es: "una semana" }[lang]
+  : days % 7 === 0 ? { nl: `${days / 7} weken`, en: `${days / 7} weeks`, es: `${days / 7} semanas` }[lang]
+  : { nl: `${days} dagen`, en: `${days} days`, es: `${days} días` }[lang];
 
 // Opmaak sinds 07-12-2026 (Faisal: "nowadays people dont really like to read"):
 // zelfde bouwstenen als de klant- en salonmails (../_shared/teamMail.ts), de
@@ -135,34 +143,36 @@ const promoSpan = (days: number, lang: "nl" | "en") =>
 // (Faisal 07-12: "something about them going ahead and personalizing their
 // booking site"; icoon image, link ?tab=salon&look=1) en de uitnodiging, en een
 // eigen voorvertoningsregel voor de inbox. Geen persoonsnaam, alleen Team Vellu.
-function render(lang: "nl" | "en", o: Salon) {
+function render(lang: Lang, o: Salon) {
   const eCode = esc(o.code);
   const pageUrl = `${SITE}/${o.slug}`;
   const pageLabel = pageUrl.replace("https://", "");
   const refLink = `${SITE}/?ref=${encodeURIComponent(o.code)}`;
   const refLabel = refLink.replace("https://", "");
   const importUrl = `${SITE}/owner?tab=services&pricelist=1`;
+  // Opent het venster Afspraak toevoegen (OwnerApp, ?tab=addappt, 01-01-2027).
+  const addUrl = `${SITE}/owner?tab=addappt`;
   // Opent Instellingen → Salon bij merkkleur, stijl, logo en cover (OwnerApp, ?tab=salon&look=1).
   const lookUrl = `${SITE}/owner?tab=salon&look=1`;
   // VS: maand eerst ("November 30"); elk ander land zoals het was.
-  const promoDate = o.promo ? new Intl.DateTimeFormat(isUsCc(o.cc) ? usDateLoc(lang, o.cc) : (lang === "nl" ? "nl-NL" : "en-GB"), { timeZone: "Europe/Amsterdam", day: "numeric", month: "long" }).format(o.promo.until) : "";
+  const promoDate = o.promo ? new Intl.DateTimeFormat(usDateLoc(lang, o.cc), { timeZone: "Europe/Amsterdam", day: "numeric", month: "long" }).format(o.promo.until) : "";
   const span = o.promo ? promoSpan(o.promo.days, lang) : "";
   // Nieuwe salon: 1e maand gratis, of de actieduur als die langer is.
   const newLong = o.promo && o.promo.days > 30 ? promoSpan(Math.min(90, o.promo.days), lang) : ""; // max 90: zie redeem_referral_code
-  const nl = lang === "nl";
-  const t = nl ? {
+  // steps = [titel, linktekst (leeg = geen link), adres, rest van de zin].
+  const t = lang === "nl" ? {
     subject: `Welkom bij Vellu, ${o.salon}`,
-    pre: "Zet je behandelingen erop, deel je link en ontvang boekingen.",
+    pre: "Begin met een foto van je prijslijst. Daarna je eigen afspraken.",
     title: "Welkom bij Vellu",
     intro: "Je boekingspagina staat klaar. Zet je behandelingen erop en klanten kunnen dag en nacht bij je boeken.",
     kick: "Je boekingspagina",
-    caption: "Zet je behandelingen erop en deel dan deze link.",
-    open: "Open mijn boekingspagina",
-    stepsTitle: "In 3 stappen naar je eerste boeking",
+    caption: "Deze link deel je straks met je klanten.",
+    start: "Zet je behandelingen erop",
+    stepsTitle: "In 3 stappen aan de slag",
     steps: [
-      ["Zet je behandelingen erop", "Upload een foto van je prijslijst", ", of voeg ze toe onder Instellingen."],
-      ["Deel je link", "", "Instagram-bio, WhatsApp-status, overal waar klanten je vinden."],
-      ["Ontvang boekingen", "", "Boekingen komen meteen in je Vellu-agenda."],
+      ["Zet je behandelingen erop", "Upload een foto van je prijslijst", importUrl, ", of voeg ze toe onder Instellingen."],
+      ["Zet je eigen afspraken erin", "Begin met die van de komende dagen", addUrl, ", dan klopt je agenda meteen."],
+      ["Deel je link", "", "", "Instagram-bio, WhatsApp-status, overal waar klanten je vinden."],
     ],
     look: "Maak hem van jou",
     lookTitle: "Je logo, merkkleur en een coverafbeelding",
@@ -177,19 +187,46 @@ function render(lang: "nl" | "en", o: Salon) {
     loginLab: "Je Vellu-login",
     loginSub: "Log altijd in met precies dit adres.",
     questions: "Vragen? Reageer gewoon op deze mail, of vraag het de helpchat.",
+  } : lang === "es" ? {
+    subject: `Te damos la bienvenida a Vellu, ${o.salon}`,
+    pre: "Empieza con una foto de tu lista de precios. Después, tus propias citas.",
+    title: "Te damos la bienvenida a Vellu",
+    intro: "Tu página de reservas está lista. Agrega tus tratamientos y tus clientes reservan día y noche.",
+    kick: "Tu página de reservas",
+    caption: "Pronto compartirás este enlace con tus clientes.",
+    start: "Agrega tus tratamientos",
+    stepsTitle: "Empieza en 3 pasos",
+    steps: [
+      ["Agrega tus tratamientos", "Sube una foto de tu lista de precios", importUrl, ", o agrégalos en Ajustes."],
+      ["Agrega tus propias citas", "Empieza con las de los próximos días", addUrl, " y tu agenda estará al día enseguida."],
+      ["Comparte tu enlace", "", "", "Bio de Instagram, estado de WhatsApp, donde te encuentren tus clientes."],
+    ],
+    look: "Hazla tuya",
+    lookTitle: "Tu logo, tu color de marca y una imagen de portada",
+    lookSub: "Dale a tu página de reservas el estilo de tu salón.",
+    lookLink: "Personalizar mi página de reservas",
+    invite: "Invita a un salón",
+    reward: o.promo
+      ? `${newLong ? `Ellos reciben ${newLong} gratis` : "Ellos reciben su primer mes gratis"} y tú ${span} gratis por cada salón que se registre con tu enlace de invitación hasta el ${promoDate}`
+      : "Ellos reciben su primer mes gratis y tú 2 semanas gratis por cada salón que se registre con tu enlace de invitación",
+    rewardWhen: o.promo ? "Tú recibes lo tuyo después del primer pago de cada salón." : "Tus 2 semanas se suman después de su primer pago.",
+    codeLine: (c: string, l: string) => `Código ${c} o ${l}`,
+    loginLab: "Tu acceso a Vellu",
+    loginSub: "Inicia sesión siempre con exactamente esta dirección.",
+    questions: "¿Preguntas? Responde a este correo o pregunta en el chat de ayuda.",
   } : {
     subject: `Welcome to Vellu, ${o.salon}`,
-    pre: "Add your treatments, share your link, get booked.",
+    pre: "Start with a photo of your price list. Then your own appointments.",
     title: "Welcome to Vellu",
     intro: "Your booking page is ready. Add your treatments and clients can book with you day and night.",
     kick: "Your booking page",
-    caption: "Add your treatments, then share this link.",
-    open: "Open my booking page",
-    stepsTitle: "Your first booking in 3 steps",
+    caption: "You'll share this link with your clients soon.",
+    start: "Add your treatments",
+    stepsTitle: "Get started in 3 steps",
     steps: [
-      ["Add your treatments", "Upload a photo of your price list", ", or add them under Settings."],
-      ["Share your link", "", "Instagram bio, WhatsApp status, anywhere clients find you."],
-      ["Get booked", "", "Bookings land straight in your Vellu calendar."],
+      ["Add your treatments", "Upload a photo of your price list", importUrl, ", or add them under Settings."],
+      ["Add your own appointments", "Start with the next few days", addUrl, ", so your calendar is correct right away."],
+      ["Share your link", "", "", "Instagram bio, WhatsApp status, anywhere clients find you."],
     ],
     look: "Make it yours",
     lookTitle: "Your logo, brand color and a cover image",
@@ -205,12 +242,11 @@ function render(lang: "nl" | "en", o: Salon) {
     loginSub: "Always sign in with exactly this address.",
     questions: "Questions? Just reply to this email, or ask the help chat.",
   };
-  // Stap = [titel, linktekst (leeg = geen link), rest van de zin].
-  const stepSub = (s: string[]) => s[1] ? subLink(importUrl, esc(s[1])) + esc(s[2]) : esc(s[2]);
+  const stepSub = (s: string[]) => (s[1] ? subLink(s[2], esc(s[1])) : "") + esc(s[3]);
   const inner =
     head("check", esc(t.title), esc(t.intro)) +
     linkBox(pageUrl, esc(pageLabel), esc(t.kick), esc(t.caption)) +
-    btn(pageUrl, esc(t.open)) +
+    btn(importUrl, esc(t.start)) +
     `<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>` +
     kicker(esc(t.stepsTitle)) +
     card(t.steps.map((s, i) => [tileNum(i + 1), val(esc(s[0])) + sub(stepSub(s))] as [string, string])) +
@@ -224,8 +260,8 @@ function render(lang: "nl" | "en", o: Salon) {
   const html = teamMail(t.pre, inner);
   // Link op een eigen regel: ") ," direct achter een URL nemen sommige
   // mailprogramma's mee in de link.
-  const steps = t.steps.map((s, i) => `${i + 1}. ${s[0]}: ${s[1] ? `${s[1]}${s[2]}\n   ${importUrl}` : s[2]}`).join("\n");
-  const text = `${t.title}!\n\n${t.intro}\n${pageUrl}\n\n${t.stepsTitle}:\n${steps}\n\n${t.look}: ${t.lookTitle}. ${t.lookSub}\n${lookUrl}\n\n${t.invite}: ${t.reward}. ${t.rewardWhen} ${t.codeLine(o.code, refLink)}\n\n${o.login ? `${t.loginLab}: ${o.login}. ${t.loginSub}\n\n` : ""}${t.questions}\n\nTeam Vellu\nvellu.cc`;
+  const steps = t.steps.map((s, i) => `${i + 1}. ${s[0]}: ${s[1]}${s[3]}${s[1] ? `\n   ${s[2]}` : ""}`).join("\n");
+  const text = `${lang === "es" ? "¡" : ""}${t.title}!\n\n${t.intro}\n${pageUrl}\n\n${t.stepsTitle}:\n${steps}\n\n${t.look}: ${t.lookTitle}. ${t.lookSub}\n${lookUrl}\n\n${t.invite}: ${t.reward}. ${t.rewardWhen} ${t.codeLine(o.code, refLink)}\n\n${o.login ? `${t.loginLab}: ${o.login}. ${t.loginSub}\n\n` : ""}${t.questions}\n\nTeam Vellu\nvellu.cc`;
   return { subject: t.subject, fromName: "Vellu", html, text };
 }
 
@@ -278,12 +314,12 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
   if (job.mode === "test") {
     const to = String(job.test_to || "delivered@resend.dev").split(",").map((x) => x.trim().toLowerCase()).filter((x) => EMAIL_RE.test(x));
     if (!to.length) return { result: { error: "invalid_test_to" }, status: 400 };
-    const lang: "nl" | "en" = job.test_lang === "en" ? "en" : "nl";
+    const lang = testLangOf(job.test_lang);
     // Tijd in het onderwerp: elke testmail een eigen conversatie in Gmail.
     const stamp = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }).format(new Date());
     // Voorbeeldsalon = de demo-salon, zodat naam, link en code echt zijn maar
     // niemands klantgegevens in een testmail belanden.
-    let sample: Salon = { salon: lang === "nl" ? "Jouw Salon" : "Your Salon", slug: "jouw-salon", code: "VOORBEELD", promo };
+    let sample: Salon = { salon: { nl: "Jouw Salon", en: "Your Salon", es: "Tu Salón" }[lang], slug: "jouw-salon", code: "VOORBEELD", promo };
     const { data: demo } = await supabase.from("profiles").select("business_name, slug, referral_code").eq("is_demo", true).order("created_at").limit(1).maybeSingle();
     if (demo?.business_name) sample = { salon: String(demo.business_name).trim(), slug: String(demo.slug || "jouw-salon"), code: String(demo.referral_code || "VOORBEELD"), promo };
     // Voorbeeld van de loginregel: het (eerste) testadres, zoals bij een echte salon.
@@ -296,7 +332,7 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
   const only: string[] = Array.isArray(job.only_owners) ? job.only_owners.map((x: unknown) => String(x)) : [];
   const { data: salons, error } = await supabase
     .from("profiles")
-    .select("id, business_name, slug, email, salon_email, country_code, referral_code, subscription_status, is_demo")
+    .select("id, business_name, slug, email, salon_email, country_code, salon_lang, referral_code, subscription_status, is_demo")
     .eq("is_demo", false)
     .in("subscription_status", ["active", "trialing"]);
   if (error) return { result: { error: error.message }, status: 500 };
@@ -309,7 +345,7 @@ async function runJob(job: any): Promise<{ result: any; status: number }> {
     if (!s.slug) { skipped.push({ id: s.id, salon: s.business_name || "", reason: "geen slug (boekingspagina)" }); continue; }
     const st = await stateFor(s.id);
     if (job.mode === "send" && only.length === 0 && st.sent_at) { skipped.push({ id: s.id, salon: s.business_name || "", reason: "al verstuurd", sent_at: st.sent_at }); continue; }
-    list.push({ id: s.id, salon: String(s.business_name || "").trim(), slug: String(s.slug), code: String(s.referral_code || ""), to, lang: langOf(s.country_code), cc: s.country_code || null, sent_count: st.sent_count || 0 });
+    list.push({ id: s.id, salon: String(s.business_name || "").trim(), slug: String(s.slug), code: String(s.referral_code || ""), to, lang: langOf(s), cc: s.country_code || null, sent_count: st.sent_count || 0 });
   }
 
   if (job.mode === "dry_run") return { result: { mode: "dry_run", count: list.length, recipients: list, skipped }, status: 200 };
@@ -351,7 +387,7 @@ serve(async (req) => {
     const testTo = mode === "test" ? String(body?.test_to || "").trim().toLowerCase() : null;
     if (mode === "test" && !testTo!.split(",").every((x) => EMAIL_RE.test(x.trim()))) return json({ error: "invalid_test_to" }, 400);
     const only = Array.isArray(body?.only_owners) ? body.only_owners.map((x: unknown) => String(x)).filter((x: string) => UUID_RE.test(x)) : [];
-    const testLang = body?.test_lang === "en" ? "en" : "nl";
+    const testLang = testLangOf(body?.test_lang);
     const { data: made, error } = await supabase.from("app_source_send_jobs")
       .insert({ mode, test_to: testTo, test_lang: testLang, only_owners: only.length ? only : null, started_at: new Date().toISOString() })
       .select("*").single();

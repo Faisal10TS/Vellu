@@ -15,6 +15,11 @@
 //    aflopen een mail + push + kopie aan de beheerder (trial_expired). De
 //    boekingspagina blijft na afloop gewoon werken (book-appointment kijkt niet
 //    naar het abonnement); alleen het dashboard staat op pauze.
+//    Sinds 01-01-2027: wie nog niet begonnen is (geen zichtbare dienst, of
+//    hooguit 1 echte afspraak) krijgt 3 dagen vooraf niet "zet automatisch
+//    betalen aan" maar wat er nog ontbreekt (start_missing, zie startMissing).
+//    En een proef die tussen 08:00 en 09:05 UTC eindigt krijgt de dag erna
+//    alsnog trial_expired (zie gemisteProeven).
 //
 // 2b/3b. PROEF MET AUTOMATISCH BETALEN (sinds 10-10-2026): trialing + een
 //    Mollie-abonnement dat pas na het einde van de proef voor het eerst
@@ -64,13 +69,14 @@ const PROEF_VENSTER_NA_DAGEN = 7; // proef afgelopen: tot een week terug (gemist
 
 const DUTCH = new Set(["NL", "BE", "AW", "CW", "BQ", "SX"]);
 // Taal van de salon: zelf gekozen (profiles.salon_lang, sinds 12-11-2026),
-// anders het land. Mails kennen ook Spaans; de pushteksten hieronder zijn NL of
-// EN en geven een Spaanstalige salon Engels.
+// anders het land. Mails en pushteksten kennen nl, en en es (push sinds
+// 01-01-2027; daarvoor kreeg een Spaanstalige salon Engels).
 const langOf = (s: any): string => {
   const own = String(s?.salon_lang || "").toLowerCase();
   if (own === "nl" || own === "en" || own === "es") return own;
   return DUTCH.has(String(s?.country_code || "NL").toUpperCase()) ? "nl" : "en";
 };
+const txt3 = (lang: string, nl: string, en: string, es: string) => lang === "nl" ? nl : lang === "es" ? es : en;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Maandprijzen, kopie van PLAN_PRICES in create-subscription: het bedrag van de
@@ -196,20 +202,20 @@ const usNumDate = (ymd: unknown, cc?: unknown) => {
 };
 // Uiterste uitzetmoment (begin van de afschrijvingsdag in Amsterdam) op de klok
 // van de salon, voor de push: "vóór 25 oktober" in Nederland, "vóór 24 oktober
-// 18:00" op Bonaire. Zelfde regel als offByTxt in send-emails.
+// 18:00" op Bonaire, "antes del 24 de octubre a las 18:00" in het Spaans. Zelfde regel als offByTxt in send-emails.
 const pushOffBy = (deadline: Date, cc: unknown, lang: string, ownTz?: string | null) => {
   const tz = tzFor(cc, ownTz);
   const hm = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(deadline);
-  const dag = new Intl.DateTimeFormat(isUsCc(cc) ? (lang === "nl" ? "nl-NL" : "en-US") : (lang === "nl" ? "nl-NL" : "en-GB"), { day: "numeric", month: "long", timeZone: tz }).format(deadline);
-  if (hm === "00:00") return lang === "nl" ? `vóór ${dag}` : `before ${dag}`;
+  const dag = new Intl.DateTimeFormat(usDateLoc(lang, cc), { day: "numeric", month: "long", timeZone: tz }).format(deadline);
+  if (hm === "00:00") return txt3(lang, `vóór ${dag}`, `before ${dag}`, `antes del ${dag}`);
   // VS: 12-uursklok ("before 6:00 PM on October 24").
   const hmTxt = usTime(hm, cc);
-  return lang === "nl" ? `vóór ${dag} ${hmTxt}` : `before ${hmTxt} on ${dag}`;
+  return txt3(lang, `vóór ${dag} ${hmTxt}`, `before ${hmTxt} on ${dag}`, `antes del ${dag} a las ${hmTxt}`);
 };
-// Kale datum (YYYY-MM-DD) als "23 oktober" / "23 October" voor de push.
+// Kale datum (YYYY-MM-DD) als "23 oktober" / "23 October" / "23 de octubre" voor de push.
 // VS: maand eerst ("October 23").
 const pushDate = (ymd: string, lang: string, cc?: unknown) =>
-  new Intl.DateTimeFormat(isUsCc(cc) ? (lang === "nl" ? "nl-NL" : "en-US") : (lang === "nl" ? "nl-NL" : "en-GB"), { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(ymd + "T12:00:00Z"));
+  new Intl.DateTimeFormat(usDateLoc(lang, cc), { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(ymd + "T12:00:00Z"));
 
 async function push(userId: string, title: string, body: string, url: string, tag: string) {
   const r = await fetch(`${SUPABASE_URL}/functions/v1/send-push-notification`, {
@@ -236,6 +242,77 @@ async function claim(ownerId: string, key: string, kind: string): Promise<boolea
   const { error } = await supabase.from("renewal_reminder_log").insert({ owner_id: ownerId, plan_expires_at: key, kind });
   return !error;
 }
+
+// Is de salon al begonnen? (01-01-2027) Hooguit 1 echte afspraak (vaak een eigen
+// test; geen verkoop, niet geannuleerd) = nog niet; zonder zichtbare dienst pas
+// vanaf 4 afspraken wel (geïmporteerd of diensten verborgen: zij werkt ermee). Lukt tellen niet, dan
+// null: de gewone proefmail is altijd waar, "je agenda is leeg" misschien niet.
+// appts gaat mee: met hooguit een eigen test erin laat de mail ook haar link zien.
+async function startMissing(ownerId: string): Promise<{ what: "services" | "appointments"; appts: number } | null> {
+  const sv = await supabase.from("services").select("id", { count: "exact", head: true }).eq("owner_id", ownerId).eq("visible", true);
+  const ap = await supabase.from("appointments").select("id", { count: "exact", head: true }).eq("owner_id", ownerId).neq("status", "cancelled").or("is_sale.is.null,is_sale.eq.false");
+  if (sv.error || ap.error || typeof sv.count !== "number" || typeof ap.count !== "number") {
+    console.error("startMissing tellen mislukt voor", ownerId, sv.error || ap.error);
+    return null;
+  }
+  const what = sv.count === 0 && ap.count < 4 ? "services" : ap.count <= 1 ? "appointments" : null;
+  return what && { what, appts: ap.count };
+}
+
+// HET GAT VAN 08:00 TOT 09:05 (01-01-2027). Deze taak draait om 08:00 UTC en
+// sectie 3 zoekt alleen "trialing"; api/check-trials zet om 09:05 UTC elke
+// afgelopen proef op past_due. Een proef die daartussen eindigde was om 08:00 nog
+// niet voorbij en de volgende dag al past_due: die salon kreeg nooit bericht.
+// Daarom ook past_due zonder Mollie-abonnement, proef hooguit 26 uur voorbij
+// (24 uur plus speling voor een late run; claim() houdt dubbele mails tegen).
+//
+// past_due kan ook betekenen dat automatisch betalen MISLUKTE: mollie-webhook zet
+// haar dan op past_due, haalt het abonnement weg en mailt payment_failed. "Je
+// proef is afgelopen, kies een plan" zou daar tegenin gaan. Dus niet als:
+//   - na het einde van de proef een automatische afschrijving mislukte, verliep of
+//     werd afgebroken (payment_events recurring.*, door de webhook geschreven vóór
+//     past_due; de eerste afschrijving valt altijd na het einde van de proef);
+//   - zij ooit betaalde: een factuur, of een betaling van minstens een euro (de
+//     machtiging zelf is €0,00 of €0,01 en telt niet).
+// Wat juist NIET uitsluit:
+//   - een betaling die zij zelf begon (first.*, oneoff.*). Breekt ze die via de
+//     betaallink af of verloopt hij, dan mailt de webhook haar bewust niet; zij
+//     wilde betalen en hoorde anders niets. Sectie 3 let daar ook niet op;
+//   - een trial_autopay_*-rij in renewal_reminder_log: die blijft staan als ze
+//     automatisch betalen daarna weer uitzette, en dan is er niets mislukt.
+// Lukt een van die controles niet, dan geen mail: liever één te weinig.
+const GAT_UUR = 26;
+const INCASSO_MISLUKT = ["recurring.failed", "recurring.expired", "recurring.canceled"];
+async function gemisteProeven(nu: Date): Promise<any[]> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, business_name, email, country_code, timezone, salon_lang, plan, trial_ends_at, subscription_status, mollie_subscription_id")
+    .eq("subscription_status", "past_due")
+    .is("mollie_subscription_id", null)
+    .not("trial_ends_at", "is", null)
+    .lte("trial_ends_at", nu.toISOString())
+    .gte("trial_ends_at", new Date(nu.getTime() - GAT_UUR * 60 * 60 * 1000).toISOString())
+    .is("deactivated_at", null);
+  if (error) throw error;
+  const uit: any[] = [];
+  for (const s of data || []) {
+    const mislukt = await supabase.from("payment_events").select("id").eq("owner_id", s.id).in("event_type", INCASSO_MISLUKT).gte("created_at", s.trial_ends_at).limit(1);
+    const betaald = await supabase.from("payment_events").select("id").eq("owner_id", s.id).eq("status", "paid").gte("amount_eur", 1).limit(1);
+    const factuur = await supabase.from("payment_invoices").select("id").eq("owner_id", s.id).limit(1);
+    const fout = [mislukt, betaald, factuur].find((q) => q.error)?.error;
+    if (fout) { console.error("gemiste proef niet te controleren:", s.id, fout); continue; }
+    if ([mislukt, betaald, factuur].some((q) => (q.data || []).length > 0)) continue;
+    uit.push(s);
+  }
+  return uit;
+}
+
+// Dagen tot de EINDDATUM van de proef in kalenderdagen op de klok van de salon;
+// 0 = vandaag. Zo klopt "nog 2 dagen" met de datum die in dezelfde mail staat.
+const proefDagen = (s: any, nu: Date) => {
+  const tz = tzFor(s.country_code, s.timezone);
+  return Math.max(0, Math.round((Date.parse(ymdIn(tz, new Date(String(s.trial_ends_at))) + "T12:00:00Z") - Date.parse(ymdIn(tz, nu) + "T12:00:00Z")) / DAY_MS));
+};
 
 async function mail(type: string, booking: Record<string, unknown>) {
   const r = await fetch(`${SUPABASE_URL}/functions/v1/send-emails`, {
@@ -287,7 +364,7 @@ serve(async (req) => {
     const proefGrens = new Date(nu.getTime() + PROEF_DAGEN_VOORAF * DAY_MS);
     const { data: bijna, error: e2 } = await supabase
       .from("profiles")
-      .select("id, business_name, email, country_code, timezone, salon_lang, plan, trial_ends_at, subscription_status, mollie_subscription_id")
+      .select("id, business_name, slug, email, country_code, timezone, salon_lang, plan, trial_ends_at, subscription_status, mollie_subscription_id")
       .eq("subscription_status", "trialing")
       .is("mollie_subscription_id", null)
       .not("trial_ends_at", "is", null)
@@ -300,10 +377,14 @@ serve(async (req) => {
       if (!(await claim(s.id, s.trial_ends_at, "trial_ending"))) continue;
       const daysLeft = Math.max(1, Math.ceil((new Date(s.trial_ends_at).getTime() - nu.getTime()) / DAY_MS));
       try {
+        // Nog niet begonnen: send-emails schrijft dan wat er ontbreekt. Die versie
+        // telt in kalenderdagen (start_days_left); days_left blijft voor de gewone mail.
+        const mist = await startMissing(s.id);
         await mail("trial_ending", {
           owner_email: s.email, owner_id: s.id, owner_lang: langOf(s), country_code: s.country_code || "NL", timezone: s.timezone || null,
           business_name: s.business_name, salon_name: s.business_name,
           plan: s.plan || "starter", trial_ends_at: s.trial_ends_at, days_left: daysLeft,
+          ...(mist ? { start_missing: mist.what, start_days_left: proefDagen(s, nu), start_appts: mist.appts, salon_slug: s.slug || "" } : {}),
         });
         verstuurd++;
       } catch (e) { console.error("trial_ending email error for", s.id, e); }
@@ -336,8 +417,7 @@ serve(async (req) => {
       // in de mail, en die staat ook op haar klok. 0 = vandaag. De klok-
       // berekening van sectie 2 zei "over 2 dagen" bij een proef die morgen om
       // 21:00 afloopt.
-      const tz = tzFor(s.country_code, s.timezone);
-      const daysLeft = Math.max(0, Math.round((Date.parse(ymdIn(tz, new Date(String(s.trial_ends_at))) + "T12:00:00Z") - Date.parse(ymdIn(tz, nu) + "T12:00:00Z")) / DAY_MS));
+      const daysLeft = proefDagen(s, nu);
       try {
         await mail("trial_autopay_ending", {
           owner_email: s.email, owner_id: s.id, owner_lang: lang, country_code: s.country_code || "NL", timezone: s.timezone || null,
@@ -356,8 +436,8 @@ serve(async (req) => {
         const uiterlijk = pushOffBy(offDeadline, s.country_code, lang, s.timezone);
         await push(
           s.id,
-          lang === "nl" ? "Je proefperiode eindigt bijna" : "Your trial is almost over",
-          lang === "nl" ? `Op ${datum} schrijven we ${bedrag} af. Uitzetten kan ${uiterlijk}, bij Abonnement.` : `On ${datum} we will charge ${bedrag}. You can turn this off ${uiterlijk} under Subscription.`,
+          txt3(lang, "Je proefperiode eindigt bijna", "Your trial is almost over", "Tu prueba está por terminar"),
+          txt3(lang, `Op ${datum} schrijven we ${bedrag} af. Uitzetten kan ${uiterlijk}, bij Abonnement.`, `On ${datum} we will charge ${bedrag}. You can turn this off ${uiterlijk} under Subscription.`, `El ${datum} cobraremos ${bedrag}. Puedes desactivarlo ${uiterlijk}, en Suscripción.`),
           "/owner?tab=billing", `trial-autopay-ending-${s.id}`,
         );
       } catch (e) { console.error("trial_autopay_ending push error for", s.id, e); }
@@ -375,7 +455,7 @@ serve(async (req) => {
       .gte("trial_ends_at", proefTerug.toISOString())
       .is("deactivated_at", null); // gedeactiveerde salon (23-10-2026)
     if (e3) throw e3;
-    for (const s of voorbij || []) {
+    for (const s of [...(voorbij || []), ...await gemisteProeven(nu)]) {
       if (!s.email) continue;
       if (!(await claim(s.id, s.trial_ends_at, "trial_expired"))) continue;
       const lang = langOf(s);
@@ -394,8 +474,8 @@ serve(async (req) => {
           headers: { "x-internal-secret": SUPABASE_SERVICE_KEY, "Content-Type": "application/json" },
           body: JSON.stringify({
             user_id: s.id,
-            title: lang === "nl" ? "Je proefperiode is afgelopen" : "Your trial has ended",
-            body: lang === "nl" ? "Kies een plan om je dashboard weer te openen. Je boekingspagina blijft werken." : "Choose a plan to reopen your dashboard. Your booking page keeps working.",
+            title: txt3(lang, "Je proefperiode is afgelopen", "Your trial has ended", "Tu prueba ha terminado"),
+            body: txt3(lang, "Kies een plan om je dashboard weer te openen. Je boekingspagina blijft werken.", "Choose a plan to reopen your dashboard. Your booking page keeps working.", "Elige un plan para volver a abrir tu panel. Tu página de reservas sigue funcionando."),
             url: "/owner", tag: `trial-expired-${s.id}`,
           }),
         });
@@ -464,8 +544,8 @@ serve(async (req) => {
         const bedrag = usAmt("€", amount, s.country_code);
         await push(
           s.id,
-          lang === "nl" ? "Je abonnement gaat vandaag in" : "Your subscription starts today",
-          lang === "nl" ? `Vandaag schrijven we ${bedrag} af. Je dashboard blijft gewoon open.` : `Today we charge ${bedrag}. Your dashboard stays open.`,
+          txt3(lang, "Je abonnement gaat vandaag in", "Your subscription starts today", "Tu suscripción empieza hoy"),
+          txt3(lang, `Vandaag schrijven we ${bedrag} af. Je dashboard blijft gewoon open.`, `Today we charge ${bedrag}. Your dashboard stays open.`, `Hoy cobramos ${bedrag}. Tu panel sigue abierto.`),
           "/owner?tab=billing", `trial-autopay-today-${s.id}`,
         );
       } catch (e) { console.error("trial_autopay_today push error for", s.id, e); }

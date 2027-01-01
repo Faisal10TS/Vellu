@@ -140,6 +140,8 @@ function antwoord(S, q, u) {
     const past = (r) => [...u.searchParams].every(([k, v]) => !["id", "owner_id", "date"].includes(k) || (v.startsWith("eq.") ? r[k] === v.slice(3) : v.startsWith("gte.") ? r[k] >= v.slice(4) : v.startsWith("lte.") ? r[k] <= v.slice(4) : true));
     rijen = q.headers().authorization?.includes(S.sleutel) ? (S.afspraken ||= [afspraak()]).filter(past) : [];
   }
+  // Alleen tellen (HEAD): zonder geannuleerde afspraken en verkopen, als de app dat vraagt.
+  if (tabel === "appointments" && q.method() === "HEAD") { const f = (k) => u.searchParams.get(k); rijen = rijen.filter((r) => (f("is_sale") !== "eq.false" || !r.is_sale) && (!f("status")?.startsWith("neq.") || r.status !== f("status").slice(4))); }
   if (tabel === "staff_members") rijen = (S.team || []).filter((r) => !/^eq\./.test(u.searchParams.get("id") || "") || u.searchParams.get("id") === "eq." + r.id);
   if (tabel === "manual_clients") rijen = S.klanten || [];
   if (tabel === "newsletter_campaigns") rijen = S.nieuwsbrief ? [S.nieuwsbrief] : [];
@@ -197,7 +199,7 @@ export const enter = (p) => p.keyboard.press("Enter");
 
 // ── De app openen ─────────────────────────────────────────────────────
 // t = { goed(naam, ok, uitleg), platen, basis, chrome }
-export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "nl", donker = false, adres = "/owner", ingelogd = true, vooraf } = {}) {
+export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "nl", donker = false, adres = "/owner", ingelogd = true, vooraf, opstart } = {}) {
   const D = APPARAAT[apparaat], S = { ...maakSalon(), modus: "", uid: UID }, nu = Math.floor(Date.now() / 1000);
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   S.gebruiker = { id: UID, aud: "authenticated", role: "authenticated", email: "eigenaar@example.test", created_at: dag(-90), app_metadata: {}, user_metadata: {} };
@@ -227,6 +229,7 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     const vraag = M.getUserMedia.bind(M); M.getUserMedia = async (c) => { window.__cam++; const s = await vraag(c); window.__sporen.push(...s.getTracks()); return s; };
   }, { sessie: ingelogd ? sessie : null, ref, taal, donker, uid: UID, slug: SLUG, nieuwste, D });
 
+  if (opstart) await p.evaluateOnNewDocument(opstart); // bijvoorbeeld: deze browser kan delen
   p.on("pageerror", (e) => t.goed(`${wie}: geen fout in de pagina`, false, String(e?.stack || e).slice(0, 300)));
   await p.setRequestInterception(true);
   p.on("request", (q) => {
@@ -242,7 +245,10 @@ export async function open(t, { scherm = "kassa", apparaat = "laptop", taal = "n
     if (q.method() === "OPTIONS") return q.respond({ status: 204, headers: cors });
     const a = antwoord(S, q, u);
     if (S.traag && q.method() !== "GET" && (!S.traagBij || u.pathname.endsWith(S.traagBij))) return wacht(S.traag).then(() => q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) })).catch(() => {}); // traag internet
-    return a ? q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) }) : q.abort();
+    // Een telling staat bij de echte in Content-Range.
+    if (a && a[0] === 200 && Array.isArray(a[1]) && /count=exact/.test(q.headers().prefer || "")) cors["Content-Range"] = `*/${a[1].length}`;
+    const klaar = () => (a ? q.respond({ status: a[0], headers: { ...cors, "Content-Type": "application/json" }, body: JSON.stringify(a[1]) }) : q.abort()), later2 = S.leesTraag?.(u.pathname.split("/").pop(), u); // zo lang (ms) doet deze vraag erover
+    return later2 ? wacht(later2).then(klaar).catch(() => {}) : klaar();
   });
   };
   const p = await ruimte.newPage(); t.pagina = p; await kleedAan(p);

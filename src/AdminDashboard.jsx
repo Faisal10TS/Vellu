@@ -11,7 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { placeOf, useTabHistory } from "./tabHistory.js";
 import { supabase } from "./supabase.js";
 import { useTheme, ACCENT, AT, Layout, NavIcon, useDashboardScrollbars, currencyForCountry, onAccentInk, selRing,
-  setFormatRegion,
+  setFormatRegion, tzFor,
 } from "./shared.jsx";
 import { useAppFonts } from "./appFonts.js";
 import { SetProvider, SetSection, SetRow, SetMore, SetSwitch, SetChips, SetNote, SetButton, useSetUI } from "./settingsUI.jsx";
@@ -35,8 +35,16 @@ function totalsByCurrency(rows, amountOf) {
   return [...m.values()].sort((a, b) => (b.code === "EUR") - (a.code === "EUR") || b.total - a.total);
 }
 const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-// Spiegel van NO_BOOKINGS_AFTER_DAYS in supabase/functions/send-activation-nudges.
-const NO_BOOKINGS_AFTER_DAYS = 4;
+// Spiegel van NO_BOOKINGS_AFTER_DAYS in supabase/functions/send-activation-nudges
+// (samen wijzigen; stond hier tot 01-01-2027 nog op 4). Zelfde telling ook:
+// kalenderdagen op de klok van de salon, niet blokken van 24 uur. De eigen
+// tijdzone van een salon in de VS zit niet in deze gegevens, dan geldt Eastern.
+const NO_BOOKINGS_AFTER_DAYS = 3;
+const daysSinceSignup = (o, now) => {
+  if (!o.created_at) return 0;
+  const day = (x) => Date.parse(new Date(x).toLocaleDateString("en-CA", { timeZone: tzFor(o.country_code), year: "numeric", month: "2-digit", day: "2-digit" }) + "T12:00:00Z");
+  return Math.round((day(now) - day(o.created_at)) / 864e5);
+};
 
 // Cron health: na hoeveel uur zonder hartslag een job als "gestopt" telt.
 // Spiegel van MONITORED in supabase/functions/cron-watchdog/index.ts (daar
@@ -201,6 +209,7 @@ const statusText = (status, everPaid) => status === "past_due" ? (everPaid ? "pa
 const EMAIL_KIND_LABEL = {
   no_services: "Activation: add your services",
   no_bookings: "Activation: get your first bookings",
+  halfway: "Activation: halfway through the trial",
   trial_ending: "Trial ends in 3 days",
   trial_expired: "Trial has ended",
   trial_autopay_ending: "Auto-pay starts in 3 days",
@@ -227,7 +236,7 @@ const PAY_LINK_OF_KIND = { renewal: "renewal_reminder", trial_ending: "trial_end
 // Salons-tab: eerste klik op een kolom sorteert tekst/status oplopend, getallen en datums aflopend.
 const SORT_DEFAULT_DIR = { name: 1, status: 1, staff: -1, appts: -1, revenue: -1, seen: -1, booking: -1, created: -1 };
 const EMAIL_KIND_SHORT = {
-  no_services: "Add services", no_bookings: "First bookings", trial_ending: "Trial ends soon", trial_expired: "Trial ended",
+  no_services: "Add services", no_bookings: "First bookings", halfway: "Halfway", trial_ending: "Trial ends soon", trial_expired: "Trial ended",
   trial_autopay_ending: "Auto-pay soon", trial_autopay_today: "Auto-pay today", renewal: "Renew (yearly)",
 };
 // Mollie-gebeurtenis → { label, tone } in gewone woorden.
@@ -308,7 +317,7 @@ const CRON_LABEL = {
   "send-followups-early": ["Review requests at a chosen time", "For salons that picked their own moment"],
   "send-rebook-nudge": ["We miss you emails", "For clients who have not been back for a while"],
   "send-birthday-emails": ["Birthday emails", "A birthday wish with a discount code"],
-  "send-activation-nudges": ["Getting started emails", "Helps new salons without services or bookings"],
+  "send-activation-nudges": ["Getting started emails", "Helps new salons that have not really started"],
   "send-renewal-reminder": ["Trial and renewal emails", "Warns salons before their trial or yearly plan ends"],
   "check-pending-payments": ["Payment check", "Catches payments Mollie did not report"],
   "prepay-watch": ["Prepayments", "Reminds clients and frees unpaid reservations"],
@@ -818,14 +827,14 @@ export default function AdminDashboard({ onLogout }) {
     : salons;
 
   // Onboarding: wie loopt vast? Geen zichtbare diensten (boekingspagina leeg),
-  // of vier dagen na aanmelden hooguit één afspraak: dezelfde regel als de
+  // of drie dagen na aanmelden hooguit één afspraak: dezelfde regel als de
   // activatiemail (send-activation-nudges, NO_BOOKINGS_AFTER_DAYS). Tot
   // 12-11-2026 stond hier "0 afspraken na drie dagen", zodat Aura Glow Nails
   // en Bee Bare de mail kregen maar hier niet als vastgelopen stonden.
   // Verschil dat blijft: de mail telt kassaverkopen niet mee, appts wel (op
   // 12-11 scheelde dat voor geen enkele salon onder de grens).
   const stuck = onboarding
-    .map(o => ({ ...o, why: !o.visible_services ? "no_services" : ((o.appts || 0) <= 1 && now - new Date(o.created_at).getTime() >= NO_BOOKINGS_AFTER_DAYS * 864e5) ? "no_bookings" : null }))
+    .map(o => ({ ...o, why: !o.visible_services ? "no_services" : ((o.appts || 0) <= 1 && daysSinceSignup(o, now) >= NO_BOOKINGS_AFTER_DAYS) ? "no_bookings" : null }))
     .filter(o => o.why);
   // Getekende link (10 min) naar een geüploade prijslijst in de privébucket.
   const openPriceFile = async (path) => {
@@ -959,7 +968,7 @@ export default function AdminDashboard({ onLogout }) {
   // Automatische mails per salon, nieuwste eerst (zo komen ze uit de RPC).
   const emailsByOwner = new Map();
   for (const m of lifeEmails) { const a = emailsByOwner.get(m.owner_id) || []; a.push(m); emailsByOwner.set(m.owner_id, a); }
-  const lastNudge = (id) => (emailsByOwner.get(id) || []).find(m => m.kind === "no_services" || m.kind === "no_bookings");
+  const lastNudge = (id) => (emailsByOwner.get(id) || []).find(m => m.kind === "no_services" || m.kind === "no_bookings" || m.kind === "halfway");
 
   // Elke regel: items { id, name, extra }; met id opent de naam het detailpaneel.
   const unfinishedIds = new Set(unfinished.map(e => e.owner_id));
@@ -1815,7 +1824,7 @@ export default function AdminDashboard({ onLogout }) {
         {tabNow === "onboarding" && (
           <>
             {trialSection()}
-            <SetSection data-onboarding-stuck icon="target" title="Needs a nudge" sub={stuck.length ? `${stuck.length} salon${stuck.length === 1 ? "" : "s"} with an empty booking page, or at most one booking four days after signing up.` : undefined}>
+            <SetSection data-onboarding-stuck icon="target" title="Needs a nudge" sub={stuck.length ? `${stuck.length} salon${stuck.length === 1 ? "" : "s"} with an empty booking page, or at most one booking three days after signing up.` : undefined}>
               {stuck.length === 0 && empty(loaded ? "Everyone is up and running." : "Loading…")}
               {stuck.map(o => {
                 const st = signupStatus(o.id), mails = emailsByOwner.get(o.id) || [], badImport = o.last_import_status === "failed" || o.last_import_status === "empty";
@@ -1840,7 +1849,7 @@ export default function AdminDashboard({ onLogout }) {
               })}
             </SetSection>
 
-            <div style={{ margin: `-4px 4px 16px` }}><SetMore label="Who is listed here?">Salons with an empty booking page, or at most one booking four days after signing up: the same rule as the activation email. Deactivated salons and the demo are left out.</SetMore></div>
+            <div style={{ margin: `-4px 4px 16px` }}><SetMore label="Who is listed here?">Salons with an empty booking page, or at most one booking three days after signing up: the same rule as the activation email. Deactivated salons and the demo are left out.</SetMore></div>
 
             {foundSection()}
             <SetSection data-price-imports icon="upload" title="Uploaded price lists" sub="When reading failed, open the photo and help the salon.">

@@ -35,6 +35,7 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   const [cardH, setCardH] = useState(190);
   const cardRef = useRef(null);
   const step = steps[i] || steps[0];
+  const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const last = i === steps.length - 1;
 
   const finish = (completed) => { if (onFinish) onFinish(completed); };
@@ -171,10 +172,10 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
             color: accent, background: `${accent}14`, border: `1px solid ${accent}2a`,
             borderRadius: 8, padding: "4px 10px"
           }}>
-            {lang === "nl" ? "Rondleiding" : "Tour"} · {i + 1}/{steps.length}
+            {L("Rondleiding", "Tour", "Visita guiada")} · {i + 1}/{steps.length}
           </div>
           <div onClick={() => finish(false)} style={{ fontSize: 11, color: c.textMuted, cursor: "pointer" }}>
-            {lang === "nl" ? "Overslaan" : "Skip"}
+            {L("Overslaan", "Skip", "Saltar")}
           </div>
         </div>
 
@@ -198,12 +199,12 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
           {i > 0 && (
             <div onClick={() => setI(v => Math.max(0, v - 1))}
                  style={{ ...btn, background: "transparent", borderColor: c.inputBorder, color: c.textSub }}>
-              {lang === "nl" ? "Terug" : "Back"}
+              {L("Terug", "Back", "Atrás")}
             </div>
           )}
           <div onClick={() => (last ? finish(true) : setI(v => v + 1))}
                style={{ ...btn, background: accent, borderColor: accent, color: c.btnOnDark, boxShadow: `inset 0 0 0 2px ${c.bg}` }}>
-            {last ? (lang === "nl" ? "Klaar" : "Done") : (lang === "nl" ? "Volgende" : "Next")}
+            {last ? L("Klaar", "Done", "Listo") : L("Volgende", "Next", "Siguiente")}
           </div>
         </div>
       </div>

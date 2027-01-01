@@ -280,7 +280,8 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
       }
       onUndone?.(ids);
       setUndone(true);
-      toast?.show(L(`Import ongedaan gemaakt: ${ids.length} afspraken verwijderd`, `Import undone: ${ids.length} appointments removed`, `Importación deshecha: ${ids.length} citas eliminadas`));
+      toast?.show(ids.length === 1 ? L("Import ongedaan gemaakt: 1 afspraak verwijderd", "Import undone: 1 appointment removed", "Importación deshecha: 1 cita eliminada")
+        : L(`Import ongedaan gemaakt: ${ids.length} afspraken verwijderd`, `Import undone: ${ids.length} appointments removed`, `Importación deshecha: ${ids.length} citas eliminadas`));
     } catch (ex) {
       console.error("afspraken-import ongedaan maken:", ex);
       toast?.show(L("Ongedaan maken is niet gelukt. Probeer het opnieuw.", "Undo didn't work. Please try again.", "No se pudo deshacer. Inténtalo de nuevo."), "error");
@@ -296,10 +297,11 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
   };
   const sample = (i) => { const r = dataRows.find((x) => String(x[i] ?? "").trim()); return r ? String(r[i]).slice(0, 28) : ""; };
   const sk = built.skipped || {};
+  const twice = (sk.duplicate || 0) + alreadyIn, lost = result ? result.total - result.rows.length : 0;
   const skipParts = [
-    sk.past ? L(`${sk.past} al voorbij`, `${sk.past} already past`, `${sk.past} ya pasadas`) : null,
-    sk.cancelled ? L(`${sk.cancelled} geannuleerd of no-show`, `${sk.cancelled} cancelled or no-show`, `${sk.cancelled} canceladas o no-show`) : null,
-    (sk.duplicate || 0) + alreadyIn ? L(`${(sk.duplicate || 0) + alreadyIn} dubbel of al in Vellu`, `${(sk.duplicate || 0) + alreadyIn} duplicate or already in Vellu`, `${(sk.duplicate || 0) + alreadyIn} duplicadas o ya en Vellu`) : null,
+    sk.past ? L(`${sk.past} al voorbij`, `${sk.past} already past`, `${sk.past} ya ${sk.past === 1 ? "pasada" : "pasadas"}`) : null,
+    sk.cancelled ? L(`${sk.cancelled} geannuleerd of no-show`, `${sk.cancelled} cancelled or no-show`, `${sk.cancelled} ${sk.cancelled === 1 ? "cancelada" : "canceladas"} o no-show`) : null,
+    twice ? L(`${twice} dubbel of al in Vellu`, `${twice} duplicate or already in Vellu`, `${twice} ${twice === 1 ? "duplicada" : "duplicadas"} o ya en Vellu`) : null,
     sk.unreadable ? L(`${sk.unreadable} zonder leesbare datum of tijd`, `${sk.unreadable} without a readable date or time`, `${sk.unreadable} sin fecha u hora legible`) : null,
     sk.noClient ? L(`${sk.noClient} zonder klant`, `${sk.noClient} without a client`, `${sk.noClient} sin cliente`) : null,
   ].filter(Boolean);
@@ -521,7 +523,7 @@ export default function AfsprakenImport({ supabase, ownerId, lang = "nl", c, acc
                   </div>
                   {result.failed && (
                     <div role="alert" style={{ fontSize: 12, color: c.danger, marginTop: 8, lineHeight: 1.5 }}>
-                      {L(`Daarna ging er iets mis: ${result.total - result.rows.length} afspraken zijn niet opgeslagen. Kies hetzelfde bestand nog eens; wat er al staat, wordt overgeslagen.`, `Then something went wrong: ${result.total - result.rows.length} appointments were not saved. Pick the same file again; what's already there is skipped.`, `Después algo falló: ${result.total - result.rows.length} citas no se guardaron. Elige el mismo archivo otra vez; lo que ya está se omite.`)}
+                      {L(`Daarna ging er iets mis: ${lost} ${lost === 1 ? "afspraak is" : "afspraken zijn"} niet opgeslagen. Kies hetzelfde bestand nog eens; wat er al staat, wordt overgeslagen.`, `Then something went wrong: ${lost} ${lost === 1 ? "appointment was" : "appointments were"} not saved. Pick the same file again; what's already there is skipped.`, `Después algo falló: ${lost} ${lost === 1 ? "cita no se guardó" : "citas no se guardaron"}. Elige el mismo archivo otra vez; lo que ya está se omite.`)}
                     </div>
                   )}
                   {result.rows.length > 0 && (

@@ -4395,7 +4395,7 @@ function ClientApp({ salon: salonProp, onBack, lang, setLang, reviewMode = false
               if (!isMobile && initialSalon.services?.length > 0) items.push(
                 <span key="services" className="profile-hero-meta-item">
                   <NavIcon name="scissors" size={13} color="rgba(255,255,255,0.92)" />
-                  <span>{initialSalon.services.length} {t.profileServices.toLowerCase()}</span>
+                  <span>{initialSalon.services.length === 1 ? (lang === "nl" ? "1 dienst" : lang === "es" ? "1 servicio" : "1 service") : `${initialSalon.services.length} ${t.profileServices.toLowerCase()}`}</span>
                 </span>
               );
               // Stempelkaart van de salon — de actie mag gezien worden.

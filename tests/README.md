@@ -25,6 +25,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `teamlogin.mjs` | een teamlid met een login: ander adres, nieuwe link, van wie het account is (de echte serverfunctie), weggaan tijdens Opslaan; en de wachtwoordregel |
 | `saloncomputer.mjs` | de eigenaar ziet op welke andere apparaten de saloncomputer aanstaat; aan- en uitzetten wordt gemeld |
 | `terug.mjs` | de terugpijl van de browser: vorige scherm in plaats van de homepage, eerst het open venster dicht, niet opgeslagen, saloncomputer, uitloggen, teamlid en beheer |
+| `start.mjs` | een nieuwe salon: de startlijst op het dashboard (wanneer hij er staat, elke knop, link delen, meldingen), het eind van de introductie, de links uit de mails (ook op een saloncomputer die op slot staat), de eerste afspraken toevoegen, en de uitleg om Vellu op de telefoon te zetten |
 | `melding.mjs` | tik op een melding op de telefoon opent die afspraak in de agenda |
 | `nieuwsbrief.mjs` | de salon ziet wie de nieuwsbrief niet kreeg, de beheerder hoeveel er terugkwamen |
 | `mail.mjs` | mails die niet aankomen: het nakijken bij Resend (nagebouwd), de melding bij de afspraak en op het dashboard |

@@ -210,7 +210,7 @@ function Stat({ label, value, delta, sub, c }) {
 export default function DashboardView({
   salonData, lang, c, accent, isMobile, cur, dashStaff, dashAppts, todayAppts, renderApptCard,
   receivables = [], bdayToday = [], isStarter, quickActions = [], mailMissed = [],
-  onOpenAgenda, onOpenClients, onOpenInvoices, onOpenAnalytics,
+  onOpenAgenda, onOpenClients, onOpenInvoices, onOpenAnalytics, startOpen = false,
 }) {
   const tx = TX[lang] || TX.en;
   const loc = dateLocale(lang);
@@ -390,10 +390,10 @@ export default function DashboardView({
   if (bdayToday.length) todos.push({ key: "bday", icon: "gift", tone: accent, title: tx.bday(bdayToday.join(", ")) });
   if (waitShown.length && onOpenClients) todos.push({ key: "wait", icon: "clock", title: tx.waitlist(waitShown.length), sub: tx.waitlistSub(fmtShortDate(waitFirst)), action: { label: tx.view, onClick: onOpenClients } });
   if (dueN > 0 && onOpenAnalytics) todos.push({ key: "due", icon: "repeat", title: tx.due(dueN), sub: tx.dueSub, action: { label: tx.view, onClick: () => onOpenAnalytics("clients") } });
-  // Nieuwe salon zonder één afspraak: de welkomstlijst staat erboven, dan
-  // zegt "Alles bij" niets.
+  // Nieuwe salon: de startlijst staat erboven of dat is nog niet zeker
+  // (startOpen), of er is nog geen enkele afspraak. Dan is "Alles bij" niet waar.
   const hasAny = (salonData.appointments || []).length > 0;
-  const todoCard = !hasAny && !todos.length ? null : (
+  const todoCard = (startOpen || !hasAny) && !todos.length ? null : (
     <div className="vl-card" data-dash-todo style={{ padding: isMobile ? "16px 14px" : "18px 20px" }}>
       <Label c={c} right={todos.length || null}>{tx.todo}</Label>
       {todos.length ? todos.map(({ key, ...p }, i) => <TodoRow key={key} {...p} c={c} first={i === 0} />) : (

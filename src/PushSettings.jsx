@@ -17,9 +17,9 @@
 //  - Abonnementen verlopen (OS-herinstallatie, browserdata gewist): de edge
 //    function ruimt 404/410 zelf op; deze kaart toont de browser-status en
 //    zet de DB-rij desnoods opnieuw (upsert op endpoint).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase.js";
-import { VAPID_PUBLIC_KEY, selRing } from "./shared.jsx";
+import { VAPID_PUBLIC_KEY, onAccentInk, selRing } from "./shared.jsx";
 
 function urlBase64ToUint8Array(base64) {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -41,8 +41,12 @@ const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || "");
 const isStandalone = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
 const pushSupported = () => typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-export default function PushSettingsCard({ userId, t, accent, c, toast }) {
+// onState: krijgt elke verandering van de stand te horen (startlijst, 01-01-2027).
+export default function PushSettingsCard({ userId, t, accent, c, toast, onState }) {
   const [state, setState] = useState("loading"); // loading | unsupported | ios-install | denied | off | on
+  const tell = useRef(onState);
+  useEffect(() => { tell.current = onState; });
+  useEffect(() => { tell.current?.(state); }, [state]);
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(null);
   const [endpoint, setEndpoint] = useState(null);
@@ -162,7 +166,7 @@ export default function PushSettingsCard({ userId, t, accent, c, toast }) {
   const btn = (primary) => ({
     padding: "9px 14px", borderRadius: 8, fontFamily: "inherit", fontSize: 12, fontWeight: 600, cursor: busy ? "wait" : "pointer",
     border: `1px solid ${primary ? accent : c.border}`, background: primary ? accent : "transparent",
-    color: primary ? "#fff" : c.text, opacity: busy ? 0.6 : 1, boxShadow: primary ? selRing(accent, c.bg) : "none",
+    color: primary ? onAccentInk(accent, c.btnOnDark) : c.text, opacity: busy ? 0.6 : 1, boxShadow: primary ? selRing(accent, c.bg) : "none",
   });
 
   // Geen eigen kaart, titel of uitleg: die staan in de SetRow eromheen.
@@ -183,7 +187,7 @@ export default function PushSettingsCard({ userId, t, accent, c, toast }) {
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: state === "on" ? "#2e7d32" : c.inputBorder, display: "inline-block" }} />
             {state === "on" ? t.pushOn : t.pushOff}
             {typeof count === "number" && count > 0 && (
-              <span style={{ color: c.textSub, fontWeight: 400 }}>· {t.pushDevices.replace("{n}", String(count))}</span>
+              <span style={{ color: c.textSub, fontWeight: 400 }}>· {count === 1 ? t.pushDevicesOne : t.pushDevices.replace("{n}", String(count))}</span>
             )}
           </div>
           {state === "off" && <button type="button" disabled={busy} onClick={enable} style={btn(true)}>{t.pushEnable}</button>}

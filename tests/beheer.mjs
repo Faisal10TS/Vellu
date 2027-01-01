@@ -92,6 +92,19 @@ export const delen = {
     const som = await h.p.$$eval("[data-trial-month]", (e) => e.reduce((a, x) => { const m = /(\d+) of (\d+) paid/.exec(x.innerText); return m ? [a[0] + +m[1], a[1] + +m[2]] : a; }, [0, 0])); t.goed("maanden tellen op tot het totaal", som.join() === "8,9", som.join());
     const bron = await h.p.$$eval("[data-found-row]", (e) => e.map((x) => `${x.dataset.foundRow}:${/\d+/.exec(x.innerText)[0]}`).join()); t.goed("bronnen, doorverwezen salon telt vanzelf", bron === "instagram:2,salon:1,outreach:1,none:10", bron); await h.dicht();
   } },
+  // Zelfde regel als de mail (send-activation-nudges): kalenderdagen, 3 dagen.
+  "beheer: wie loopt vast, en welke mail kreeg ze": { doe: async (t) => {
+    const g = beheerGegevens(), dagNl = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" });
+    // Laatste uur van de kalenderdag van `n` dagen terug: nog geen n x 24 uur geleden.
+    const laat = (n) => { let d = Date.now() - n * 864e5; while (dagNl(d + 36e5) === dagNl(d)) d += 36e5; return new Date(d).toISOString(); };
+    const zet = (i, o) => { const r = g.admin_onboarding.find((x) => x.slug === i); Object.assign(r, o); return r.business_name; };
+    const drie = zet("atelier-jasmijn", { created_at: laat(3), appts: 1 }), twee = zet("pure-skin-studio", { created_at: laat(2), appts: 0 });
+    const h = await begin(t, "laptop", g, "[data-needs-attention]"), lijst = await tekst(h, '[data-attention="stuck"]');
+    t.goed("derde dag wel, tweede dag nog niet", lijst.includes(drie) && !lijst.includes(twee), lijst);
+    t.goed("de laatste mail staat erbij, ook die van halverwege", new RegExp(`Bella Vista Spa ?no services, emailed ${new Date(Date.now() - 3 * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`).test(lijst), lijst);
+    await naar(h, "onboarding"); const blok = await tekst(h, "[data-onboarding-stuck]"); t.goed("zegt drie dagen", /three days after signing up/.test(blok) && !/four/.test(blok), blok.slice(0, 200));
+    t.goed("korte naam van de mail", /Halfway, \d+ \w+ ?Add services, \d+ \w+/.test(blok), blok.slice(0, 600)); await h.dicht();
+  } },
   "beheer: bezoeken en wie de afspraak maakte": { doe: async (t) => {
     const h = await begin(t, "laptop"), B = h.S.rpc.admin_booking_sources, som = (k) => B.reduce((a, r) => a + r[k], 0), getal = async (n) => +(await tekst(h, `[data-pages-total="${n}"]`)).replace(/\D/g, "");
     t.goed("totalen kloppen", (await getal("Page visits")) === som("visits_30d") && (await getal("Booked online")) === som("online_30d") && (await getal("Added by the salon")) === som("salon_30d"), await tekst(h, "[data-booking-pages]"));

@@ -349,12 +349,12 @@ function DashboardSkeleton() {
 let _toastId = 0;
 function useToast() {
   const [toasts, setToasts] = useState([]);
-  const show = (message, type = "success") => {
+  const show = (message, type = "success", ms = 3000) => {
     // Monotonic counter — Date.now() collides when two toasts fire in the same
     // millisecond (filter-by-id then wipes the wrong one).
     const id = ++_toastId;
     setToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), ms);
   };
   return { toasts, show };
 }
@@ -1577,8 +1577,8 @@ const _T_RAW = {
     pushTest:"Stuur testmelding", pushTestSent:"Testmelding verstuurd — kijk op je vergrendelscherm of in de meldingen.",
     pushDenied:"Meldingen zijn geblokkeerd in je browser. Zet ze aan via de site-instellingen van je browser en probeer opnieuw.",
     pushUnsupported:"Deze browser ondersteunt geen meldingen.",
-    pushIosHint:"Op iPhone werkt dit alleen vanuit de app op je beginscherm: tik in Safari op Delen en kies 'Zet op beginscherm', open Vellu daarna vanaf je beginscherm en zet meldingen hier aan.",
-    pushDevices:"Actief op {n} apparaat/apparaten", pushBusy:"Bezig…",
+    pushIosHint:"Op iPhone werkt dit alleen vanuit de app op je beginscherm. Tik in Safari onderaan op Delen (zie je die knop niet, tik dan eerst op de drie puntjes) en kies 'Zet op beginscherm'. Open Vellu daarna vanaf je beginscherm en zet meldingen hier aan.",
+    pushDevices:"Actief op {n} apparaten", pushDevicesOne:"Actief op 1 apparaat", pushBusy:"Bezig…",
     // New customization translations
     bookingPolicy:"Boekingsvoorwaarden", bookingPolicyDesc:"Voorwaarden waar klanten mee akkoord moeten gaan",
     salonContact:"Contactgegevens salon", salonContactDesc:"Zichtbaar op je salonpagina voor klanten",
@@ -1805,9 +1805,6 @@ const _T_RAW = {
     reviewRequestEmail:"Je e-mailadres", reviewRequestSend:"Stuur mijn reviewlink",
     reviewRequestSent:"Als we een afspraak op dat adres vinden, staat je link binnen een paar minuten in je inbox (kijk ook bij spam).",
     reviewRequestFailed:"Versturen mislukt — probeer het zo nog eens.",
-    welcomeVellu:"Welkom bij Vellu", followSteps:"Volg deze stappen om je eerste boeking te ontvangen:",
-    addServices:"Voeg je behandelingen toe", setHours:"Stel je openingstijden in",
-    uploadLogo:"Upload je logo", shareLink:"Deel je link: ",
     contactOwnerServices:"Neem contact op met de saloneigenaar om diensten toe te voegen of te verwijderen.",
     add:"Toevoegen", preview:"Preview", owner:"eigenaar", ownerDashboard:"EIGENAAR DASHBOARD",
     salonInsight:"Inzicht in je salon", vsLastWeek:"vs vorige week", previewPage:"Bekijk pagina",
@@ -1887,8 +1884,8 @@ const _T_RAW = {
     pushTest:"Send test notification", pushTestSent:"Test notification sent — check your lock screen or notification tray.",
     pushDenied:"Notifications are blocked in your browser. Allow them in your browser's site settings and try again.",
     pushUnsupported:"This browser doesn't support notifications.",
-    pushIosHint:"On iPhone this only works from the home-screen app: in Safari tap Share and choose 'Add to Home Screen', open Vellu from your home screen and enable notifications here.",
-    pushDevices:"Active on {n} device(s)", pushBusy:"Working…",
+    pushIosHint:"On iPhone this only works from the home-screen app. In Safari, tap Share at the bottom (don't see it? Tap the three dots first) and choose 'Add to Home Screen'. Then open Vellu from your home screen and enable notifications here.",
+    pushDevices:"Active on {n} devices", pushDevicesOne:"Active on 1 device", pushBusy:"Working…",
     // New customization translations
     bookingPolicy:"Booking Policy", bookingPolicyDesc:"Terms clients must agree to before booking",
     salonContact:"Salon contact details", salonContactDesc:"Visible on your salon page for clients",
@@ -2110,9 +2107,6 @@ const _T_RAW = {
     reviewRequestEmail:"Your email address", reviewRequestSend:"Send my review link",
     reviewRequestSent:"If we find an appointment on that address, your link will be in your inbox within a few minutes (check spam too).",
     reviewRequestFailed:"Sending failed — please try again in a moment.",
-    welcomeVellu:"Welcome to Vellu", followSteps:"Follow these steps to get your first booking:",
-    addServices:"Add your services", setHours:"Set your business hours",
-    uploadLogo:"Upload your logo", shareLink:"Share your link: ",
     contactOwnerServices:"Contact the salon owner to add or remove services.",
     add:"Add", preview:"Preview", owner:"owner", ownerDashboard:"OWNER DASHBOARD",
     salonInsight:"Insight into your salon", vsLastWeek:"vs last week", previewPage:"Preview page",
@@ -2192,8 +2186,8 @@ const _T_RAW = {
     pushTest:"Enviar notificación de prueba", pushTestSent:"Prueba enviada: mira la pantalla de bloqueo o el centro de notificaciones.",
     pushDenied:"Las notificaciones están bloqueadas en tu navegador. Actívalas en los ajustes del sitio e inténtalo de nuevo.",
     pushUnsupported:"Este navegador no admite notificaciones.",
-    pushIosHint:"En iPhone solo funciona desde la app de la pantalla de inicio: en Safari toca Compartir y elige 'Añadir a pantalla de inicio', abre Vellu desde ahí y activa las notificaciones aquí.",
-    pushDevices:"Activo en {n} dispositivo(s)", pushBusy:"Un momento…",
+    pushIosHint:"En iPhone solo funciona desde la app de la pantalla de inicio. En Safari toca Compartir, abajo (si no lo ves, toca primero los tres puntos), y elige 'Añadir a pantalla de inicio'. Después abre Vellu desde ahí y activa las notificaciones aquí.",
+    pushDevices:"Activo en {n} dispositivos", pushDevicesOne:"Activo en 1 dispositivo", pushBusy:"Un momento…",
     // New customization translations
     bookingPolicy:"Política de reservas", bookingPolicyDesc:"Condiciones que los clientes deben aceptar antes de reservar",
     salonContact:"Datos de contacto del salón", salonContactDesc:"Visibles en tu página para los clientes",
@@ -2415,9 +2409,6 @@ const _T_RAW = {
     reviewRequestEmail:"Tu correo electrónico", reviewRequestSend:"Enviar mi enlace",
     reviewRequestSent:"Si encontramos una cita con ese correo, tu enlace llegará a tu bandeja en unos minutos (mira también en spam).",
     reviewRequestFailed:"No se pudo enviar — inténtalo de nuevo en un momento.",
-    welcomeVellu:"Bienvenida a Vellu", followSteps:"Sigue estos pasos para conseguir tu primera reserva:",
-    addServices:"Agrega tus servicios", setHours:"Configura tu horario de atención",
-    uploadLogo:"Sube tu logo", shareLink:"Comparte tu enlace: ",
     contactOwnerServices:"Contacta al dueño del salón para agregar o quitar servicios.",
     add:"Agregar", preview:"Vista previa", owner:"dueño", ownerDashboard:"PANEL DEL DUEÑO",
     salonInsight:"Información sobre tu salón", vsLastWeek:"vs semana pasada", previewPage:"Vista previa de la página",

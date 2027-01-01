@@ -1073,7 +1073,47 @@ const prijsVal=exVat
 :txt(oLang,"Starter €19 of Professional €35 per maand (incl. btw)","Starter €19 or Professional €35 per month (incl. VAT)","Starter €19 o Professional €35 al mes (IVA incl.)");
 const prijsSub=txt(oLang,"Jaarlijks betaal je 10 maanden en krijg je er 2 gratis.","Pay yearly and you get 2 months free.","Pagando anual, 2 meses gratis.");
 const proefRij=(lab)=>[tmIcon("calendar"),tmLab(lab)+tmVal(esc(eindigtOp))+tmSub(esc(planName))];
-if(type==="trial_ending"){
+// Nog niet begonnen (01-01-2027): send-renewal-reminder geeft dan mee wat er mist,
+// "services" (geen zichtbare dienst) of "appointments" (hooguit 1 echte afspraak).
+// Haar vragen om automatisch te betalen voor iets wat ze nog niet geprobeerd heeft
+// werkt averechts: eerst de stap die ontbreekt, betalen alleen als tekstlink.
+// start_days_left = kalenderdagen op haar klok (0 = vandaag), zodat het aantal klopt
+// met de datum in de kaart; days_left telt blokken van 24 uur en hoort bij de gewone mail.
+// Zonder (geldige) start_missing de gewone mail eronder, ongewijzigd.
+const startMist=b.start_missing==="services"||b.start_missing==="appointments"?b.start_missing:"";
+if(type==="trial_ending"&&startMist){
+const sv=startMist==="services";
+const over=Number.isInteger(b.start_days_left)?b.start_days_left:dagen;
+const nog=over<=0
+?txt(oLang,"Vandaag is de laatste dag van je Vellu-proef","Today is the last day of your Vellu trial","Hoy es el último día de tu prueba de Vellu")
+:over===1
+?txt(oLang,"Je kunt Vellu nog tot morgen proberen","You can try Vellu until tomorrow","Puedes probar Vellu hasta mañana")
+:txt(oLang,`Je hebt nog ${over} dagen om Vellu te proberen`,`You have ${over} days left to try Vellu`,`Te quedan ${over} días para probar Vellu`);
+// Kop korter dan het onderwerp: past op een telefoon op één regel.
+const kop=over<=0?txt(oLang,"Je laatste proefdag","Your last trial day","Tu último día de prueba"):over===1?txt(oLang,"Nog tot morgen om te proberen","Yours to try until tomorrow","Puedes probar hasta mañana"):txt(oLang,`Nog ${over} dagen om te proberen`,`${over} days left to try Vellu`,`Te quedan ${over} días de prueba`);
+// Nog geen klanten (niets in de agenda, of alleen een eigen test): dan heeft ze niets
+// over te nemen en is haar link de stap die wel kan.
+const salonPad=String(b.salon_slug||"").trim();
+const ap=parseInt(String(b.start_appts??""),10)||0;
+const linkRij=!sv&&salonPad&&ap<=1?[tmIcon("link"),tmVal(txt(oLang,"Nog geen klanten? Deel dan je link","No clients yet? Share your link","¿Todavía no tienes clientes? Comparte tu enlace"))+tmSub(`<span style="word-break:break-word;overflow-wrap:anywhere;">${tmLink(`https://vellu.cc/${salonPad}`,esc(`vellu.cc/${salonPad}`))}</span>`)]:null;
+const rows=[
+  [tmIcon("clock"),tmLab(txt(oLang,"Je proef eindigt op","Your trial ends on","Tu prueba termina el"))+tmVal(esc(eindigtOp))],
+  linkRij,
+  [tmIcon("card"),tmLab(txt(oLang,"Doe je niets?","If you do nothing","¿Y si no haces nada?"))+tmVal(txt(oLang,"Er wordt niets afgeschreven","Nothing is charged","No se cobra nada"))+tmSub(txt(oLang,"Na je proef gaat je dashboard op pauze tot je een plan kiest. Je boekingspagina blijft online en je gegevens blijven bewaard.","After your trial, your dashboard is paused until you choose a plan. Your booking page stays online and your data is kept.","Después de la prueba, tu panel queda en pausa hasta que elijas un plan. Tu página de reservas sigue en línea y tus datos se conservan."))],
+  loginRow,
+].filter(Boolean);
+// Wat er mist staat één keer, in de zin onder de kop; onder de knop hoe het sneller kan
+// en dat de klant meteen een mail krijgt (zelfde opbouw als de mail halverwege).
+const wat=sv?txt(oLang,"Je boekingspagina is nog leeg. Maak een foto van je prijslijst, dan zet Vellu je behandelingen klaar.","Your booking page is still empty. Take a photo of your price list and Vellu sets up your treatments.","Tu página de reservas sigue vacía. Toma una foto de tu lista de precios y Vellu prepara tus tratamientos.")
+:ap===0?txt(oLang,"Je agenda is nog leeg. Zet je afspraken van de komende dagen erin en zie hoe Vellu werkt.","Your calendar is still empty. Add your appointments for the next few days and see how Vellu works for you.","Tu agenda sigue vacía. Agrega tus citas de los próximos días y verás cómo funciona Vellu para ti.")
+:txt(oLang,"Er staat pas 1 afspraak in je agenda. Zet die van de komende dagen erbij en zie hoe Vellu werkt.","There is only 1 appointment in your calendar. Add the ones for the next few days and see how Vellu works for you.","Solo hay 1 cita en tu agenda. Agrega las de los próximos días y verás cómo funciona Vellu para ti.");
+const onderKnop=sv?"":tmNote(`${txt(oLang,"Heb je ze in een ander boekingssysteem?","Are they in another booking system?","¿Las tienes en otro sistema de reservas?")} ${tmLink("https://vellu.cc/owner?tab=import",txt(oLang,"Importeer ze","Import them","Impórtalas"),true)}`)+tmNote(txt(oLang,"Vul je een e-mailadres in, dan krijgt je klant meteen een bevestiging. Die kun je uitvinken.","If you fill in an email address, your client gets a confirmation right away. You can untick that.","Si pones un correo, tu cliente recibe enseguida una confirmación. Puedes desmarcarla."));
+const prijzen=`${txt(oLang,"Na je proef","After your trial","Después de la prueba")}: ${prijsVal.replace(/\((\S+) (\S+)\)/,"($1&nbsp;$2)")}.`;
+const zelf=`${txt(oLang,"Weet je al dat je doorgaat?","Already know you want to continue?","¿Ya sabes que quieres seguir?")} ${tmLink(payUrl||"https://vellu.cc/owner?tab=billing",txt(oLang,"Zet automatisch betalen aan","Turn on automatic payment","Activa el pago automático"))}`;
+await send(plainText(b.owner_email),plainText(nog),
+tmMail(sv?txt(oLang,"Je behandelingen staan er met één foto op.","One photo puts your treatments on your page.","Con una foto, tus tratamientos quedan en tu página."):txt(oLang,"Begin met je eigen afspraken van de komende dagen.","Start with your own appointments for the next few days.","Empieza con tus propias citas de los próximos días."),
+`${tmHead(sv?"hreceipt":"hcalendar",kop,wat)}${tmBtn(sv?"https://vellu.cc/owner?tab=services&pricelist=1":"https://vellu.cc/owner?tab=addappt",sv?txt(oLang,"Prijslijst uploaden","Upload my price list","Subir lista de precios"):txt(oLang,"Afspraak toevoegen","Add an appointment","Agregar cita"))}${onderKnop}<div style="height:20px;line-height:20px;font-size:0;">&nbsp;</div>${tmCard(rows)}${tmNote(`${prijzen}<br>${zelf}`)}${tmFoot(txt(oLang,"Loop je ergens op vast? Antwoord op deze mail, dan helpen we je.","Stuck on something? Reply to this email and we'll help you.","¿Necesitas ayuda con algo? Responde a este correo y te ayudamos."))}`));}
+else if(type==="trial_ending"){
 // Sinds 10-10-2026 kan een salon tijdens de proef niet meer meteen betalen
 // (create-subscription weigert dat); zonder onderbreking doorgaan kan alleen met
 // automatisch betalen, dat pas na de proef afschrijft. De oude zin "kies vóór die

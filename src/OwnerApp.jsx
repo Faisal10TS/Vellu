@@ -61,6 +61,9 @@ import { BreakChip, BreakLine, BreakRow, dayWithValidBreak, overlapsBreak, break
 import ServicePickerByCategory from "./ServicePickerByCategory.jsx";
 import AnalyticsView from "./AnalyticsView.jsx";
 import DashboardView from "./DashboardView.jsx";
+import StartList, { StartListHidden } from "./StartList.jsx";
+import { useStartList } from "./useStartList.js";
+import { pageLinkOf, wasShared, markShared, copyText, copyFailedText, canShare, sharePage } from "./shareLink.js";
 import { useMailProblems, mailFails, mailKey } from "./mailProblems.js";
 import MailProblemNote from "./MailProblemNote.jsx";
 import { CLIENT_SORTS, factsOf, matchesFilter, filterCounts, sortClients, foldText, historyByYear, staffNamesOf, rebookSuggestion, allergiesOf, lastAdviceOf, priceOf as clientPriceOf, serviceLabelOf, BIRTHDAY_TAG_DAYS, upcomingByAltKey } from "./clientsData.js";
@@ -1480,7 +1483,7 @@ function ClientExportBlock({ ownerId, salonName, lang, accent, toast, countryCod
       if (result.count === 0) {
         toast.show(lang === "nl" ? "Nog geen klanten om te exporteren" : lang === "es" ? "Aún no hay clientes para exportar" : "No clients to export yet", "error");
       } else {
-        toast.show(lang === "nl" ? `${result.count} klanten geëxporteerd` : lang === "es" ? `${result.count} clientes exportados` : `Exported ${result.count} clients`);
+        toast.show(lang === "nl" ? `${result.count} ${result.count === 1 ? "klant" : "klanten"} geëxporteerd` : lang === "es" ? (result.count === 1 ? "1 cliente exportado" : `${result.count} clientes exportados`) : `Exported ${result.count} ${result.count === 1 ? "client" : "clients"}`);
       }
     } catch (e) {
       console.error("CSV export failed:", e);
@@ -1655,9 +1658,10 @@ function RevenueReportBlock({ salonData, completedAppts, lang, c, accent, toast,
   const reportCountText = (result) => {
     const sales = result?.saleCount || 0;
     const appts = sales > 0 ? (result?.apptCount ?? result?.count ?? 0) : (result?.count ?? 0);
-    if (lang === "nl") return sales > 0 ? `${appts} afspraken, ${sales} kassaverkopen` : `${appts} afspraken`;
-    if (lang === "es") return sales > 0 ? `${appts} citas, ${sales} ventas en caja` : `${appts} citas`;
-    return sales > 0 ? `${appts} appointments, ${sales} till sales` : `${appts} appointments`;
+    const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+    const a = lang === "nl" ? n(appts, "afspraak", "afspraken") : lang === "es" ? n(appts, "cita", "citas") : n(appts, "appointment", "appointments");
+    if (!(sales > 0)) return a;
+    return `${a}, ${lang === "nl" ? n(sales, "kassaverkoop", "kassaverkopen") : lang === "es" ? n(sales, "venta en caja", "ventas en caja") : n(sales, "till sale", "till sales")}`;
   };
 
   // "" | "pdf" | "xlsx": welk bestand er op dit moment gemaakt wordt.
@@ -3960,13 +3964,20 @@ function PriceListImport({ salonData, update, lang, c, accent, panelBg, onDone, 
   );
 }
 
+// Melding na het inlezen van een prijslijst, ook goed bij precies één.
+const addedTreatmentsText = (lang, n) => (lang === "nl" ? (n === 1 ? "1 behandeling toegevoegd" : `${n} behandelingen toegevoegd`)
+  : lang === "es" ? (n === 1 ? "1 tratamiento añadido" : `${n} tratamientos añadidos`)
+  : (n === 1 ? "1 treatment added" : `${n} treatments added`));
+
 // ─── ONBOARDING WIZARD ──────────────────────────────────────
 // Atelier-huid (21-09-2026, Faisal: "its in the old theme"): de wizard is de
 // laatste stap van de merk-funnel (bone homepage → bone login → bone
 // plankeuze → wizard → app). Hij stond nog in het donkere app-thema met goud
 // en een themaknop. Vaste lichte huid, espresso/earth, 8px hoeken; de kleur
 // van de salon speelt hier nog niet (die kiest ze pas in Instellingen).
-function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
+// startImport: binnengekomen via de link "prijslijst inlezen" uit een mail
+// (?tab=services&pricelist=1); dan begint de introductie daar meteen (01-01-2027).
+function OnboardingWizard({ salonData, update, lang, setLang, startImport = false, onShared, onFinish }) {
   const c = AT_COLORS;
   const accent = AT.EARTH;
   const INK = AT.ESPRESSO;
@@ -3978,7 +3989,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
   // er geen diensten zijn, dus na een verversing halverwege begon hij weer bij
   // het e-mailadres dat al was opgeslagen. Staat dat adres er al, dan opent hij
   // op de dienst-stap.
-  const [step, setStep] = useState(salonData.salon_email ? 1 : 0);
+  const [step, setStep] = useState(startImport || salonData.salon_email ? 1 : 0);
   // Salon name (and the optional city) are already collected at signup, so
   // onboarding doesn't re-ask them. Step 1 only collects the public-facing contact email (the one
   // thing not gathered yet) — optional.
@@ -3988,7 +3999,23 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
   const [svcDuration, setSvcDuration] = useState(""); // leeg = 60
   const [saving, setSaving] = useState(false);
   // Prijslijst inlezen in plaats van één dienst met de hand (24-10-2026).
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(startImport);
+  // Vanaf het laatste scherm alsnog de prijslijst: daarna weer terug naar het eind.
+  const [backToEnd, setBackToEnd] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [share] = useState(canShare);
+  const shared = () => { markShared(salonData.id); onShared?.(); };
+  const copyLink = async () => {
+    if (!(await copyText(pageLinkOf(salonData.id)))) { toast.show(copyFailedText(lang, salonData.id), "error", 9000); return; }
+    shared();
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  const shareLink = async () => {
+    const r = await sharePage(salonData.id, salonData.name);
+    if (r === "shared") shared();
+    else if (r === "failed") copyLink();
+  };
 
   const steps = [
     { title: t.onboardingStep1, sub: t.onboardingStep1Sub },
@@ -4035,7 +4062,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
     setSaving(false);
     if (error || !newSvc) { toast.show(lang === "nl" ? "Dienst toevoegen mislukt — probeer opnieuw" : lang === "es" ? "Error al añadir el servicio — inténtalo de nuevo" : "Failed to add service — try again", "error"); return; }
     update(d => { d.services = [...d.services, { ...newSvc, photos: [], variants: [], extras: [] }]; return d; });
-    setStep(2);
+    setStep(backToEnd ? 3 : 2);
   };
 
   // Afgerond óf overgeslagen: vastleggen op het account, zodat de wizard niet
@@ -4140,10 +4167,10 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
               onDone={({ added, staffOk }) => {
                 setImporting(false);
                 toast.show(staffOk
-                  ? (lang === "nl" ? `${added} behandelingen toegevoegd` : lang === "es" ? `${added} tratamientos añadidos` : `${added} treatments added`)
+                  ? addedTreatmentsText(lang, added)
                   : (lang === "nl" ? "Toegevoegd, maar niet aan je team gekoppeld; zet ze aan onder Team" : lang === "es" ? "Añadidos, pero no asignados a tu equipo; actívalos en Equipo" : "Added, but not assigned to your team; switch them on under Team"),
                   staffOk ? "success" : "error");
-                setStep(2);
+                setStep(backToEnd ? 3 : 2);
               }}
             />
           )}
@@ -4176,7 +4203,7 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
               <button className="btn-primary" style={{ width: "100%", padding: "15px 20px", fontSize: 12, marginBottom: 10, opacity: (!svcName.trim() || !svcPrice) ? 0.5 : 1 }} onClick={saveStep2} disabled={saving || !svcName.trim() || !svcPrice}>
                 {saving ? "..." : t.onboardingNext}
               </button>
-              <button className="btn-ghost" style={{ width: "100%", fontSize: 11, padding: "12px 20px" }} onClick={() => setStep(2)}>
+              <button className="btn-ghost" style={{ width: "100%", fontSize: 11, padding: "12px 20px" }} onClick={() => setStep(backToEnd ? 3 : 2)}>
                 {t.onboardingSkip}
               </button>
             </div>
@@ -4223,22 +4250,46 @@ function OnboardingWizard({ salonData, update, lang, setLang, onFinish }) {
               <button className="btn-primary" style={{ width: "100%", padding: "15px 20px", fontSize: 12, marginTop: 18, marginBottom: 10 }} onClick={saveStep3} disabled={saving}>
                 {saving ? "..." : t.onboardingNext}
               </button>
-              <button className="btn-ghost" data-onboarding-skip-all style={{ width: "100%", fontSize: 11, padding: "12px 20px" }} onClick={finish}>
+              {/* Ook wie alles overslaat ziet het slotscherm (01-01-2027): juist zij
+                  hebben nog geen behandelingen. Dat de introductie klaar is, ligt dan al vast. */}
+              <button className="btn-ghost" data-onboarding-skip-all style={{ width: "100%", fontSize: 11, padding: "12px 20px" }} onClick={() => { markDone(); setStep(3); }}>
                 {t.onboardingSkip}
               </button>
             </div>
           )}
 
-          {/* Done state — shown briefly before redirecting */}
-          {step === 3 && (
-            <div style={{ textAlign: "center", padding: "6px 0" }}>
-              <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 56, height: 56, borderRadius: 12, background: `${accent}1f`, marginBottom: 18 }}><NavIcon name="check" size={26} color={accent} /></div>
-              <div style={{ fontSize: "clamp(28px, 5vw, 34px)", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontWeight: 400, marginBottom: 8, color: INK, lineHeight: 1.12 }}>{t.onboardingDone}</div>
-              <div style={{ fontSize: 13.5, color: c.textSub, marginBottom: 10, lineHeight: 1.6 }}>{t.onboardingDoneSub}</div>
-              <div style={{ display: "inline-block", fontSize: 13, color: INK, marginBottom: 28, fontWeight: 500, padding: "8px 14px", borderRadius: R, background: c.bg, border: `1px solid ${AT.PUTTY}` }}>vellu.cc/{salonData.id}</div>
-              <button className="btn-primary" style={{ width: "100%", padding: "15px 20px", fontSize: 12 }} onClick={finish}>{t.onboardingFinish}</button>
+          {/* Slotscherm. Eerlijk (01-01-2027): zonder behandelingen kan er niemand
+              boeken, dus dan niet "je salon is klaar", maar wat er nog moet. */}
+          {step === 3 && (() => {
+            const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+            const ready = (salonData.services || []).some(s => s.visible !== false);
+            const small = { flex: "1 1 130px", fontSize: 11, padding: "12px 12px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7 };
+            return (
+            <div data-onboarding-end={ready ? "ready" : "services"} style={{ textAlign: "center", padding: "6px 0" }}>
+              <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 56, height: 56, borderRadius: 12, background: `${accent}1f`, marginBottom: 18 }}><NavIcon name={ready ? "check" : "scissors"} size={26} color={accent} /></div>
+              <div style={{ fontSize: "clamp(28px, 5vw, 34px)", fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontWeight: 400, marginBottom: 8, color: INK, lineHeight: 1.12 }}>
+                {ready ? t.onboardingDone : L("Je pagina is er, nu nog je behandelingen", "Your page is there, now your treatments", "Tu página ya está, ahora faltan tus tratamientos")}
+              </div>
+              <div style={{ fontSize: 13.5, color: c.textSub, marginBottom: ready ? 14 : 24, lineHeight: 1.6 }}>
+                {ready ? t.onboardingDoneSub : L("Klanten kunnen pas boeken als je behandelingen erop staan. Met een foto van je prijslijst is dat in een paar minuten klaar.", "Clients can only book once your treatments are on. With a photo of your price list that takes a few minutes.", "Tus clientes solo pueden reservar cuando tus tratamientos están puestos. Con una foto de tu lista de precios lo tienes en unos minutos.")}
+              </div>
+              {ready ? (<>
+                <div style={{ fontSize: 13, color: INK, marginBottom: 12, fontWeight: 500, padding: "10px 14px", borderRadius: R, background: c.bg, border: `1px solid ${AT.PUTTY}`, overflowWrap: "anywhere" }}>{pageLinkOf(salonData.id)}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 22 }}>
+                  {share && <button type="button" className="btn-ghost" data-onboarding-share onClick={shareLink} style={small}><NavIcon name="share" size={13} color="currentColor" /> {L("Delen", "Share", "Compartir")}</button>}
+                  <button type="button" className="btn-ghost" data-onboarding-copy onClick={copyLink} style={small}><NavIcon name={copied ? "check" : "copy"} size={13} color="currentColor" /> {copied ? t.copied : L("Kopieer link", "Copy link", "Copiar enlace")}</button>
+                  <button type="button" className="btn-ghost" data-onboarding-view onClick={() => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer")} style={small}><NavIcon name="eye" size={13} color="currentColor" /> {L("Bekijk pagina", "View page", "Ver página")}</button>
+                </div>
+                <button className="btn-primary" data-onboarding-finish style={{ width: "100%", padding: "15px 20px", fontSize: 12 }} onClick={finish}>{t.onboardingFinish}</button>
+              </>) : (<>
+                <button type="button" className="btn-primary" data-onboarding-end-pricelist onClick={() => { setBackToEnd(true); setImporting(true); setStep(1); }} style={{ width: "100%", padding: "15px 20px", fontSize: 12, marginBottom: 10, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  <NavIcon name="camera" size={14} color={c.btnOnDark} /> {L("Prijslijst uploaden", "Upload price list", "Subir lista de precios")}
+                </button>
+                <button type="button" className="btn-ghost" data-onboarding-finish style={{ width: "100%", fontSize: 11, padding: "12px 20px" }} onClick={finish}>{L("Later, naar je dashboard", "Later, go to your dashboard", "Más tarde, ir al panel")}</button>
+              </>)}
             </div>
-          )}
+            );
+          })()}
           </div>
         </div>
         <div aria-hidden="true" style={{ flex: "1 1 0px", minHeight: "calc(32px + env(safe-area-inset-bottom, 0px))" }} />
@@ -4666,11 +4717,11 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
         <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 24, fontWeight: 400, marginBottom: 4 }}>{lang === "nl" ? "Import controleren" : lang === "es" ? "Revisar importación" : "Review import"}</div>
         <div style={{ fontSize: 12, color: c.textSub, marginBottom: 8 }}>
           {lang === "nl"
-            ? `${preview.rows.length} klanten gevonden in ${preview.fileName}`
+            ? `${preview.rows.length} ${preview.rows.length === 1 ? "klant" : "klanten"} gevonden in ${preview.fileName}`
             : lang === "es"
-            ? `${preview.rows.length} clientes encontrados en ${preview.fileName}`
-            : `${preview.rows.length} clients found in ${preview.fileName}`}
-          {preview.skipped > 0 && (lang === "nl" ? ` · ${preview.skipped} regels overgeslagen (geen naam/email)` : lang === "es" ? ` · ${preview.skipped} filas omitidas (sin nombre/correo)` : ` · ${preview.skipped} rows skipped (no name/email)`)}
+            ? `${preview.rows.length} ${preview.rows.length === 1 ? "cliente encontrado" : "clientes encontrados"} en ${preview.fileName}`
+            : `${preview.rows.length} ${preview.rows.length === 1 ? "client" : "clients"} found in ${preview.fileName}`}
+          {preview.skipped > 0 && (lang === "nl" ? ` · ${preview.skipped} ${preview.skipped === 1 ? "regel" : "regels"} overgeslagen (geen naam/email)` : lang === "es" ? ` · ${preview.skipped} ${preview.skipped === 1 ? "fila omitida" : "filas omitidas"} (sin nombre/correo)` : ` · ${preview.skipped} ${preview.skipped === 1 ? "row" : "rows"} skipped (no name/email)`)}
           {/* Verjaardagen die we niet konden lezen (bijv. 12/31/1990): die
               klanten komen wel binnen, maar zonder verjaardag. */}
           {preview.badBirthdays > 0 && (
@@ -4717,7 +4768,7 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
             {(() => {
               if (busy) return lang === "nl" ? "Bezig…" : lang === "es" ? "Importando…" : "Importing…";
               const p = preview.plan;
-              if (!p) return lang === "nl" ? `Importeer ${preview.rows.length} klanten` : lang === "es" ? `Importar ${preview.rows.length} clientes` : `Import ${preview.rows.length} clients`;
+              if (!p) return lang === "nl" ? `Importeer ${preview.rows.length} ${preview.rows.length === 1 ? "klant" : "klanten"}` : lang === "es" ? `Importar ${preview.rows.length} ${preview.rows.length === 1 ? "cliente" : "clientes"}` : `Import ${preview.rows.length} ${preview.rows.length === 1 ? "client" : "clients"}`;
               if (clientImportWork(p) === 0) return lang === "nl" ? "Niets te importeren" : lang === "es" ? "Nada que importar" : "Nothing to import";
               if (p.fresh === 0) return lang === "nl" ? `Vul ${p.filled} ${p.filled === 1 ? "klant" : "klanten"} aan` : lang === "es" ? `Completar ${p.filled} ${p.filled === 1 ? "cliente" : "clientes"}` : `Fill in ${p.filled} ${p.filled === 1 ? "client" : "clients"}`;
               if (p.filled === 0) return lang === "nl" ? `Importeer ${p.fresh} ${p.fresh === 1 ? "klant" : "klanten"}` : lang === "es" ? `Importar ${p.fresh} ${p.fresh === 1 ? "cliente" : "clientes"}` : `Import ${p.fresh} ${p.fresh === 1 ? "client" : "clients"}`;
@@ -4734,7 +4785,7 @@ function ClientImportPreview({ preview, busy, onConfirm, onCancel, lang, c }) {
 // `loyalty`: { enabled, visits, pct, since, salonName, slug } — stempelkaart-
 // instellingen van de salon; null/uit = geen stempelkaart-blok op de kaarten.
 // hideMoney: saloncomputer op slot (06-12-2026), dan geen "Besteed" per klant.
-function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0, requireUnlock = null, focusEmail = "", onFocusDone = null, onBackToNewsletter = null }) {
+function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm = null, staffList = [], serviceList = [], cur = "€", birthdayOn = false, loyalty = null, countryCode = "NL", timezone = null, onOpenReceivables = null, hideMoney = false, onBookAgain = null, onOpenAgendaDay = null, apptsStamp = 0, requireUnlock = null, focusEmail = "", onFocusDone = null, onBackToNewsletter = null, startAdding = false, onStartedAdding = null }) {
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState([]);
   // Verborgen klanten ("Klant verwijderen" bij een klant met afspraken):
@@ -4823,7 +4874,9 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
   const CLIENTS_FOLD = 6, CLIENTS_STEP = 25;
   const [clientsShown, setClientsShown] = useState(CLIENTS_FOLD);
   const [lastAddedClient, setLastAddedClient] = useState(null);
-  const [addOpen, setAddOpen] = useState(false);
+  // startAdding: de startlijst op het dashboard opent Klanten met dit venster open.
+  const [addOpen, setAddOpen] = useState(startAdding);
+  useEffect(() => { if (startAdding) onStartedAdding?.(); }, [startAdding, onStartedAdding]);
   const [addForm, setAddForm] = useState({ name: "", email: "", phone: "", notes: "", isBusiness: false, contactName: "" });
   const [saving, setSaving] = useState(false);
   // CSV import flow: pick file → parse → preview → bulk insert. Kept in a
@@ -5553,10 +5606,10 @@ function CustomersView({ ownerId, lang, c, accent, isMobile, toast, askConfirm =
     // vanzelf terug (trigger appointments_unhide_client).
     const confirmMsg = hasHistory
       ? (lang === "nl"
-          ? `Klant verwijderen? ${editing.appts.length} afspra(a)k(en) blijven in je agenda en klanthistorie staan; de klant verdwijnt alleen uit deze lijst. Je vindt haar terug onder Verborgen klanten${editing.email ? "; bij een nieuwe afspraak komt ze vanzelf terug" : ""}.${soloLine}`
+          ? `Klant verwijderen? ${editing.appts.length} ${editing.appts.length === 1 ? "afspraak blijft" : "afspraken blijven"} in je agenda en klanthistorie staan; de klant verdwijnt alleen uit deze lijst. Je vindt haar terug onder Verborgen klanten${editing.email ? "; bij een nieuwe afspraak komt ze vanzelf terug" : ""}.${soloLine}`
           : lang === "es"
-          ? `¿Eliminar el cliente? Sus ${editing.appts.length} cita(s) siguen en tu agenda y en el historial; el cliente solo desaparece de esta lista. Lo encontrarás en Clientes ocultos${editing.email ? "; con una nueva cita vuelve solo a la lista" : ""}.${soloLine}`
-          : `Delete client? ${editing.appts.length} appointment(s) stay in your agenda and history; the client is only hidden from this list. You can find them under Hidden clients${editing.email ? "; a new appointment brings them back automatically" : ""}.${soloLine}`)
+          ? `¿Eliminar el cliente? ${editing.appts.length === 1 ? "Su cita sigue" : `Sus ${editing.appts.length} citas siguen`} en tu agenda y en el historial; el cliente solo desaparece de esta lista. Lo encontrarás en Clientes ocultos${editing.email ? "; con una nueva cita vuelve solo a la lista" : ""}.${soloLine}`
+          : `Delete client? ${editing.appts.length} ${editing.appts.length === 1 ? "appointment stays" : "appointments stay"} in your agenda and history; the client is only hidden from this list. You can find them under Hidden clients${editing.email ? "; a new appointment brings them back automatically" : ""}.${soloLine}`)
       : (lang === "nl" ? "Klant definitief verwijderen?" : lang === "es" ? "¿Eliminar este cliente de forma permanente?" : "Permanently delete this client?");
     if (!window.confirm(confirmMsg)) return;
     setDeleting(true);
@@ -8544,9 +8597,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [calFeedCopied, setCalFeedCopied] = useState(false);
   const [calFeedBusy, setCalFeedBusy] = useState(false);
   const [calHelpOpen, setCalHelpOpen] = useState(false);
-  const [hasSharedLink, setHasSharedLink] = useState(() => {
-    try { return !!localStorage.getItem(`vellu_shared_${salonData.id}`); } catch { return false; }
-  });
+  const [hasSharedLink, setHasSharedLink] = useState(() => wasShared(salonData.id));
   // Kortingscode afbakenen (11-10-2026): alleen bepaalde behandelingen en/of
   // alleen afspraken binnen een periode — voor acties als "15% op deze vijf
   // gezichtsbehandelingen, november t/m januari". Optioneel; een code zonder
@@ -9016,6 +9067,12 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // Klant die "Opnieuw boeken" (Klanten) in de kiezer moet aanvinken zodra
   // clientList geladen is (zie openAddApptForClient).
   const pendingClientPickRef = useRef(null);
+  // Tikte of typte de eigenaar al iets bij de klant? Dan zet de app het
+  // formulier niet meer zelf op "Nieuwe klant" (01-01-2027).
+  const clientTouchedRef = useRef(false);
+  // "Nog een afspraak": het venster blijft open, maar de klantenlijst moet
+  // opnieuw (met de klant van net erbij).
+  const [addApptRound, setAddApptRound] = useState(0);
   // Exception/blocked days
   const [newException, setNewException] = useState(EMPTY_EXCEPTION);
   const [exceptionBase, setExceptionBase] = useState(EMPTY_EXCEPTION); // het formulier zoals het openging
@@ -9085,10 +9142,18 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     try { window.scrollTo(0, 0); document.querySelector(".vl-app-scroll")?.scrollTo(0, 0); } catch { /* oudere browsers */ }
   }, [view, settingsTab]);
   // ?tab=salon&look=1 wacht hier tot het dashboard echt staat (zie het
-  // effect na startTour). lookAskedRef: we hebben er al één keer heen
+  // effect na startTour). jumpAskedRef: we hebben er al één keer heen
   // gestuurd; gaat de eigenaar daarna zelf ergens anders heen, dan stopt het.
-  const [lookPending, setLookPending] = useState(false);
-  const lookAskedRef = useRef(false);
+  // Sinds 01-01-2027 voor elke plek in Instellingen: { tab, sel }, ook voor
+  // ?tab=meldingen en de startlijst.
+  const [jumpTo, setJumpTo] = useState(null);
+  const jumpAskedRef = useRef(false);
+  const goSettings = (tab, sel) => { jumpAskedRef.current = false; setJumpTo({ tab, sel }); };
+  // ?tab=addappt: wacht tot de gegevens er zijn (en de introductie dicht is).
+  const [addApptLink, setAddApptLink] = useState(false);
+  // Startlijst: Klanten openen met het toevoegvenster open.
+  const [clientAdding, setClientAdding] = useState(false);
+  const clientAddingDone = useCallback(() => setClientAdding(false), []);
   // Links uit mails (verlengen, plan kiezen, betaling mislukt) openen
   // /owner?tab=billing — oudere mails nog ?tab=settings, en die gaan over
   // hetzelfde. Beide openen Instellingen → Abonnement; daarna gaat de
@@ -9097,12 +9162,22 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     try {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
-      if (tab !== "billing" && tab !== "settings" && tab !== "services" && tab !== "import" && tab !== "salon") return;
+      if (tab !== "billing" && tab !== "settings" && tab !== "services" && tab !== "import" && tab !== "salon" && tab !== "addappt" && tab !== "meldingen") return;
       // ?tab=import: agenda met het venster Afspraken importeren open (om
       // naar een salon te sturen die overstapt).
       if (tab === "import") {
         setView("agenda");
         setShowApptImport(true);
+        params.delete("tab");
+        const rest0 = params.toString();
+        window.history.replaceState(window.history.state, "", window.location.pathname + (rest0 ? `?${rest0}` : "") + window.location.hash);
+        return;
+      }
+      // ?tab=addappt: agenda met Afspraak toevoegen open (mails aan nieuwe
+      // salons, 01-01-2027). Het venster zelf: het effect bij openAddAppt.
+      if (tab === "addappt") {
+        setView("agenda");
+        setAddApptLink(true);
         params.delete("tab");
         const rest0 = params.toString();
         window.history.replaceState(window.history.state, "", window.location.pathname + (rest0 ? `?${rest0}` : "") + window.location.hash);
@@ -9120,10 +9195,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         // ?tab=salon&look=1: "Make it yours" in de welkomstmail
         // (send-source-request, 07-12-2026). Opent Instellingen → Salon en
         // scrolt naar merkkleur, stijl, logo en cover; dat doet het effect
-        // bij lookPending (na de wizard en de pincode, zie daar).
+        // bij jumpTo (na de wizard en de pincode, zie daar).
         setSettingsTab("salon");
-        if (params.get("look") === "1") setLookPending(true);
+        if (params.get("look") === "1") setJumpTo({ tab: "salon", sel: "[data-settings-look]" });
         params.delete("look");
+      } else if (tab === "meldingen") {
+        // ?tab=meldingen: Planning, bij "Meldingen & agenda".
+        setSettingsTab("planning");
+        setJumpTo({ tab: "planning", sel: "#set-meldingen" });
       } else {
         setSettingsTab("billing");
       }
@@ -9232,32 +9311,39 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setTourOpen(false);
     try { localStorage.setItem(tourKey, "1"); } catch { /* private mode */ }
   };
-  // "Make it yours" uit de welkomstmail (?tab=salon&look=1, 07-12-2026). Pas
-  // als de gegevens er zijn en de wizard dicht is: dan Instellingen → Salon
-  // (op een saloncomputer eerst de pincode) en scrollen naar merkkleur, stijl,
-  // logo en cover. De wizard start in dat geval geen rondleiding (die zet
-  // setView("dashboard")); de knop Rondleiding blijft gewoon werken.
+  // Naar een plek in Instellingen: "Make it yours" uit de welkomstmail
+  // (?tab=salon&look=1, 07-12-2026), ?tab=meldingen en de startlijst. Pas als de
+  // gegevens er zijn en de wizard dicht is: dan Instellingen met het goede
+  // tabblad (op een saloncomputer eerst de pincode) en scrollen. De wizard start
+  // in dat geval geen rondleiding (die zet setView("dashboard")); de knop
+  // Rondleiding blijft gewoon werken.
   useEffect(() => {
-    if (!lookPending || !dataLoaded || showOnboarding) return;
-    if (view !== "instellingen" || settingsTab !== "salon") {
-      if (lookAskedRef.current) { setLookPending(false); return; }
-      lookAskedRef.current = true;
-      setSettingsTab("salon");
+    if (!jumpTo || !dataLoaded || showOnboarding) return;
+    if (view !== "instellingen" || settingsTab !== jumpTo.tab) {
+      if (jumpAskedRef.current) { setJumpTo(null); return; }
+      jumpAskedRef.current = true;
+      setSettingsTab(jumpTo.tab);
       setView("instellingen");
       return;
     }
-    let tries = 0;
-    let t = null;
+    // Pas scrollen als de plek niet meer verschuift: wat erboven staat kan nog
+    // binnenkomen (no-shows, blokkades).
+    let tries = 0, t = null, was = null;
     const seek = () => {
-      const el = document.querySelector("[data-settings-look]");
-      if (el) {
+      const el = document.querySelector(jumpTo.sel), top = el && el.getBoundingClientRect().top;
+      if (el && (top === was || tries >= 14)) {
         try { el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* oudere browsers */ }
-        setLookPending(false);
-      } else if (++tries < 15) t = setTimeout(seek, 200);
+        setJumpTo(null);
+      } else if (++tries < 15) { was = top; t = setTimeout(seek, 200); }
     };
     t = setTimeout(seek, 150);
     return () => clearTimeout(t);
-  }, [lookPending, dataLoaded, showOnboarding, view, settingsTab]);
+  }, [jumpTo, dataLoaded, showOnboarding, view, settingsTab]);
+  // Startlijst op het dashboard (01-01-2027): zie useStartList.js.
+  const start = useStartList({
+    ownerId: salonData.owner_id, createdAt: salonData.created_at, appts: salonData.appointments, apptsFailed: salonData.appts_failed,
+    services: salonData.services, shared: hasSharedLink, loaded: dataLoaded, active: view === "dashboard" && !showOnboarding,
+  });
   // Custom Google Font (Professional). Verified against the Fonts API before
   // applying, so a typo can't silently leave the page on the fallback font.
   const [customFontName, setCustomFontName] = useState("");
@@ -9292,7 +9378,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       if (data) {
         // Load all related data in parallel for faster dashboard load
         const [
-          { data: appts },
+          { data: appts, error: apptsError },
           { data: reviews },
           { data: staffData },
           { data: catData },
@@ -9495,6 +9581,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             .slice()
             .sort((a, b) => ((a.position ?? 0) - (b.position ?? 0)) || ((a.created_at || "") < (b.created_at || "") ? -1 : 1)),
           appointments: appts || [],
+          // Mislukt: dan is "0 afspraken" niet waar (startlijst).
+          appts_failed: !!apptsError,
           reviews: reviews || [],
           // Owner first, then the rest in their position order — the salon
           // owner should lead the team list and every staff picker.
@@ -11361,7 +11449,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         // Samenvoegregel gelijk aan CustomersView: op e-mail matchen, en de
         // handmatig ingevoerde waarden winnen van de afspraakgegevens.
         const extra = [];
-        const { data: manual } = await fetchAllRows(() => supabase
+        const { data: manual, error: manualError } = await fetchAllRows(() => supabase
           .from("manual_clients")
           .select("id, name, email, phone, notes, hidden, birthday")
           .eq("owner_id", salonData.owner_id)
@@ -11390,8 +11478,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             });
           }
         }
-        setClientList([...Object.values(uniqueClients), ...extra]
-          .sort((a, b) => (a.first_name || "").localeCompare(b.first_name || "")));
+        const all = [...Object.values(uniqueClients), ...extra];
+        setClientList(all.sort((a, b) => (a.first_name || "").localeCompare(b.first_name || "")));
+        // Nog geen enkele klant: dan valt er niets te kiezen en staat het
+        // formulier meteen op "Nieuwe klant" (01-01-2027).
+        if (!manualError && all.length === 0 && !pendingClientPickRef.current && !clientTouchedRef.current) setClientMode("new");
       })();
     }
     // De gebruiker merkte hier niets van — dit was alleen een lint-melding.
@@ -11407,7 +11498,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // die net een klant had aangeklikt zou zijn keuze zien wegspringen zodra er
     // ergens een boeking binnenkomt, met twee extra databasequery's per keer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAddAppt, salonData.owner_id]);
+  }, [showAddAppt, addApptRound, salonData.owner_id]);
   // "Opnieuw boeken" vanuit de klantkaart: zodra de kiezerlijst er is, dezelfde
   // klant aanvinken als een tik in de kiezer. Alleen bij een zekere match:
   // zelfde e-mailadres (heeft ze er een) of zelfde nummer (heeft ze er geen),
@@ -15994,6 +16085,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     // Een nog openstaande "Opnieuw boeken"-keuze hoort niet bij deze opening
     // (openAddApptForClient zet hem hierna opnieuw).
     pendingClientPickRef.current = null;
+    clientTouchedRef.current = false;
     setShowAddAppt(true); setAddApptDone(false);
     setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: agendaStaff || "" }], date: fmt(salonNow(salonData)), time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true });
     setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false);
@@ -16003,6 +16095,24 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // `blockStart` = begin van het vrije blok: blijft op die dag te kiezen, ook
   // als het buiten het tijdrooster van de salon valt.
   const openAddApptAt = (date, time, blockStart = "") => { openAddAppt(); setAddApptForm(f => ({ ...f, date: date || f.date, time: time || "", block_start: blockStart ? { date, time: blockStart } : null })); };
+  // Na het opslaan meteen de volgende: leeg formulier, zelfde dag, en de klant
+  // op dezelfde manier als net ("Nieuwe klant" of kiezen). Ook het vinkje voor
+  // de bevestiging blijft staan zoals het stond: wie haar bestaande afspraken
+  // overzet en het uitzette, mailt anders de volgende klant ongewild. 01-01-2027.
+  const addAnotherAppt = () => {
+    const mode = clientMode, notify = addApptForm.notify_client;
+    openAddApptAt(addApptForm.date);
+    setAddApptForm(f => ({ ...f, notify_client: notify }));
+    setClientMode(mode);
+    setAddApptRound(n => n + 1);
+  };
+  // ?tab=addappt uit een mail (zie addApptLink).
+  useEffect(() => {
+    if (!addApptLink || !dataLoaded || showOnboarding) return;
+    setAddApptLink(false);
+    openAddAppt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addApptLink, dataLoaded, showOnboarding]);
   // Vanuit de klantkaart (Klanten, december 2026): zelfde formulier, met de
   // klant en — als die nog bestaan — dienst en stylist van vorige keer al
   // ingevuld. De klantenkiezer laadt pas na het openen; zodra die lijst er is,
@@ -16023,12 +16133,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     setClientSearch(name);
     pendingClientPickRef.current = { email: String(email || "").trim().toLowerCase(), phone: String(phone || "").trim(), name: String(name || "").trim() };
   };
-  const copyLink = () => {
-    navigator.clipboard.writeText(`vellu.cc/${salonData.id}`).catch(() => {});
+  // "Gekopieerd" pas als het echt op het klembord staat (01-01-2027, shareLink.js).
+  const linkShared = () => { markShared(salonData.id); setHasSharedLink(true); };
+  const copyLink = async () => {
+    if (!(await copyText(pageLinkOf(salonData.id)))) { toast.show(copyFailedText(lang, salonData.id), "error", 9000); return false; }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-    try { localStorage.setItem(`vellu_shared_${salonData.id}`, "1"); } catch {}
-    setHasSharedLink(true);
+    linkShared();
+    return true;
+  };
+  const shareSalonLink = async () => {
+    const r = await sharePage(salonData.id, salonData.name);
+    if (r === "shared") linkShared();
+    else if (r === "failed") copyLink();
   };
 
   // Build the public iCal subscription URL from the owner's feed token.
@@ -16809,10 +16926,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       before: () => setView("dashboard"),
       title: lang === "nl" ? `Welkom bij Vellu, ${salonData.name || ""}` : lang === "es" ? `Bienvenido a Vellu, ${salonData.name || ""}` : `Welcome to Vellu, ${salonData.name || ""}`,
       body: lang === "nl"
-        ? "In één minuut laten we zien waar alles staat. Je kunt op elk moment overslaan — de rondleiding staat later gewoon weer bij Instellingen → Overig."
+        ? "In één minuut laten we zien waar alles staat. Je kunt op elk moment overslaan. De rondleiding vind je later terug bij Instellingen, onder Abonnement & account."
         : lang === "es"
-        ? "En un minuto te enseñamos dónde está todo. Puedes saltártelo cuando quieras — el recorrido siempre vuelve a estar en Ajustes → Otros."
-        : "In one minute we'll show you where everything lives. Skip whenever you like — you can restart the tour any time under Settings → Other."
+        ? "En un minuto te enseñamos dónde está todo. Puedes saltártelo cuando quieras. Después encuentras la visita guiada en Ajustes, en Suscripción y cuenta."
+        : "In one minute we'll show you where everything lives. Skip whenever you like. You'll find the tour later in Settings, under Subscription & account."
     },
     {
       key: "link",
@@ -16918,20 +17035,30 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     }
   ];
 
+  // Onder "Dashboard": nog geen enkele afspraak, dan is "Welkom terug" gek.
+  const dashSub = start.count === 0 ? (lang === "nl" ? "Fijn dat je er bent" : lang === "es" ? "Qué bueno tenerte aquí" : "Good to have you here") : t.welcomeBack;
+
   // Eerste keer laden: hetzelfde opstartscherm als bij openen (AppSplash),
   // zodat opstarten één doorlopend scherm is tot het dashboard er staat
   // (10-12-2026; eerst een skelet in de app-opmaak, na een donkere spinner).
   if (!dataLoaded) return <AppSplash />;
 
+  // Groet en "Wat is er nieuw": zie waar ze staan, verderop.
+  const newsMayShow = !tourOpen && !apptLink && !findApptRow(apptDetail?.id) && !addApptLink && !showAddAppt && !showApptImport && !showPriceImport;
+
   // Show onboarding wizard for new salons
   if (showOnboarding) {
-    return <OnboardingWizard salonData={salonData} update={update} lang={lang} setLang={setLang} accent={accent} onFinish={() => {
+    return <OnboardingWizard salonData={salonData} update={update} lang={lang} setLang={setLang} accent={accent} startImport={showPriceImport} onShared={() => setHasSharedLink(true)} onFinish={() => {
       setShowOnboarding(false);
+      // Binnen via de link naar de prijslijst: die vraag is in de introductie al
+      // gesteld, dus niet nog eens hetzelfde venster eroverheen (01-01-2027).
+      if (showPriceImport) { setShowPriceImport(false); setView("dashboard"); }
       // Straight from "your salon is ready" into the tour of where things
       // live — but only the first time on this device.
       let seen = "1";
       try { seen = localStorage.getItem(tourKey); } catch { /* private mode */ }
-      if (!seen && !lookPending) setTimeout(startTour, 350);
+      // Kwam ze voor iets anders (link uit een mail), dan eerst dat.
+      if (!seen && !jumpTo && !addApptLink && !showApptImport) setTimeout(startTour, 350);
     }} />;
   }
 
@@ -16983,9 +17110,10 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       )}
 
       {tourOpen && <AppTour key={tourRun} steps={tourSteps} lang={lang} c={c} accent={accent} onFinish={endTour} />}
-      {/* Niet over een afspraak heen die net geopend is (tik op een melding): eerst die. */}
-      {greeting && !tourOpen && !apptLink && !findApptRow(apptDetail?.id) && <GreetingModal lang={lang} c={c} accent={accent} country={salonData.country_code} region={salonData.tax_region} onClose={() => { setGreeting(false); greetingSeen(user?.id); }} />}
-      {whatsNew && !tourOpen && !apptLink && !findApptRow(apptDetail?.id) && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
+      {/* Niet over een afspraak heen die net geopend is (tik op een melding), en niet
+          over een venster waarin je bezig bent (link uit een mail): eerst die. */}
+      {greeting && newsMayShow && <GreetingModal lang={lang} c={c} accent={accent} country={salonData.country_code} region={salonData.tax_region} onClose={() => { setGreeting(false); greetingSeen(user?.id); }} />}
+      {whatsNew && newsMayShow && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
 
       {/* Floating AI help assistant — knowledge-only support for the owner.
           Hidden while the guided tour is running so they don't overlap. */}
@@ -17024,7 +17152,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           link in Safari). In de geïnstalleerde app toont hij zich nooit. */}
       {!isMobile && (
         <InstallAppPrompt
-          dismissKey="vellu_install_dismissed_owner"
+          dismissKey="vellu_install_dismissed_owner" doneSnoozeDays={7}
           title={lang === "nl" ? "Installeer Vellu" : lang === "es" ? "Instalar Vellu" : "Install Vellu"}
           subtitle={lang === "nl" ? "Snelle toegang tot je dashboard" : lang === "es" ? "Acceso rápido a tu panel" : "Quick access to your dashboard"}
           lang={lang} c={c}
@@ -18213,7 +18341,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           {isMobile && (
             <div style={{ flexShrink: 0 }}>
               <InstallAppPrompt
-                dismissKey="vellu_install_dismissed_owner"
+                dismissKey="vellu_install_dismissed_owner" doneSnoozeDays={7}
                 title={lang === "nl" ? "Installeer Vellu" : lang === "es" ? "Instalar Vellu" : "Install Vellu"}
                 subtitle={lang === "nl" ? "Snelle toegang tot je dashboard" : lang === "es" ? "Acceso rápido a tu panel" : "Quick access to your dashboard"}
                 lang={lang} c={c}
@@ -18273,7 +18401,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {navItems.find(([k]) => k === view)?.[2] || t.dashboard}
                   </h1>
                   <div style={{ fontSize: 12, color: c.textLabel }}>
-                    {view === "dashboard" ? t.welcomeBack : view === "agenda" ? t.manageAppts : view === "klanten" ? (lang === "nl" ? "Bekijk en beheer je klanten." : lang === "es" ? "Consulta y gestiona tus clientes." : "View and manage your clients.") : view === "analytics" ? (t.salonInsight) : view === "facturen" ? t.completedTreatments : view === "instellingen" ? t.manageSalon : t.welcomeBack}
+                    {view === "dashboard" ? dashSub : view === "agenda" ? t.manageAppts : view === "klanten" ? (lang === "nl" ? "Bekijk en beheer je klanten." : lang === "es" ? "Consulta y gestiona tus clientes." : "View and manage your clients.") : view === "analytics" ? (t.salonInsight) : view === "facturen" ? t.completedTreatments : view === "instellingen" ? t.manageSalon : t.welcomeBack}
                   </div>
                 </div>
                 {/* Bekijk/Kopieer zitten sinds de restyle in de salon-kaart in de
@@ -18312,7 +18440,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
           {/* DASHBOARD */}
           {view === "dashboard" && (
             <div className="fade-up" style={{ maxWidth: 960, margin: "0 auto", overflow: "hidden" }}>
-              {isMobile && <PTitle sub={t.welcomeBack}>{t.dashboard}</PTitle>}
+              {isMobile && <PTitle sub={dashSub}>{t.dashboard}</PTitle>}
 
               {/* Proefperiode loopt af: banner vanaf 5 dagen vooraf, met knop naar
                   het plan-scherm. Na afloop ziet de salon dit dashboard niet meer
@@ -18373,37 +18501,29 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 );
               })()}
 
-              {/* Onboarding checklist for new salons. Weg zodra de eerste
-                  afspraak er is — óf zodra alle stappen zijn afgevinkt (Faisal
-                  22-09-2026: TT Bonaire had alles gedaan en zag de kaart nog
-                  steeds, omdat er nog geen boeking was). */}
-              {appts.length === 0 && (() => {
-                const steps = [
-                  { done: salonData.services?.length > 0, label: t.addServices, action: () => setView("instellingen") },
-                  { done: !!(salonData.business_hours && Object.values(salonData.business_hours).some(d => !d.closed)), label: t.setHours, action: () => setView("instellingen") },
-                  { done: !!salonData.logo_url, label: t.uploadLogo, action: () => setView("instellingen") },
-                  { done: hasSharedLink, label: t.shareLink + "vellu.cc/" + salonData.id, action: copyLink },
-                ];
-                if (steps.every(x => x.done)) return null;
-                return (
-                <div data-welcome-checklist style={{ background: `${accent}08`, border: `1px solid ${accent}22`, borderRadius: 14, padding: "24px 22px", marginBottom: 20 }}>
-                  <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300, marginBottom: 12 }}>{t.welcomeVellu}</div>
-                  <div style={{ fontSize: 12, color: c.textSub, marginBottom: 16, lineHeight: 1.6 }}>{t.followSteps}</div>
-                  {steps.map((step, i) => (
-                    <div key={i} onClick={step.action} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, cursor: "pointer", marginBottom: 4, background: step.done ? `${accent}08` : "transparent", border: `1px solid ${step.done ? accent + "22" : c.border}` }}>
-                      <div style={{ width: 22, height: 22, borderRadius: "50%", border: `2px solid ${step.done ? accent : c.textMuted}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        {step.done && <NavIcon name="check" size={12} color={accent} />}
-                      </div>
-                      <div style={{ fontSize: 12, color: step.done ? c.textSub : c.text, textDecoration: step.done ? "line-through" : "none" }}>{step.label}</div>
-                    </div>
-                  ))}
-                  <div onClick={startTour} style={{ fontSize: 11, color: accent, cursor: "pointer", marginTop: 12, paddingLeft: 12 }}>
-                    {lang === "nl" ? "Of bekijk eerst de rondleiding" : lang === "es" ? "O haz primero el recorrido" : "Or take the tour first"}
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 5, verticalAlign: "-1px" }}><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
-                  </div>
-                </div>
-                );
-              })()}
+              {/* Startlijst voor een nieuwe salon (01-01-2027): blijft staan tot er
+                  4 echte afspraken zijn. De oude verdween na één testafspraak. */}
+              {start.visible && (
+                <StartList
+                  start={start} slug={salonData.id} userId={salonData.owner_id} lang={lang} c={c} accent={accent} isMobile={isMobile}
+                  toast={toast} copied={copied} hasServices={(salonData.services || []).length > 0}
+                  on={{
+                    priceList: () => { if (setView("instellingen") === false) return; setSettingsTab("diensten"); setShowPriceImport(true); },
+                    addService: () => { if (setView("instellingen") === false) return; setSettingsTab("diensten"); setShowNewServiceForm(true); },
+                    addAppt: openAddAppt,
+                    importAppts: () => setShowApptImport(true),
+                    addClient: () => { setClientAdding(true); setView("klanten"); },
+                    importClients: () => goSettings("facturatie", "#set-klantenbestand"),
+                    share: shareSalonLink,
+                    copy: async () => { if (await copyLink()) toast.show(lang === "nl" ? "Link gekopieerd" : lang === "es" ? "Enlace copiado" : "Link copied"); },
+                    view: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer"),
+                    hours: () => goSettings("planning", "#set-openingstijden"),
+                    look: () => goSettings("salon", "[data-settings-look]"),
+                    tour: startTour,
+                  }}
+                />
+              )}
+              {start.justHidden && <StartListHidden start={start} lang={lang} c={c} />}
 
               {/* Teamlid kiezen — dezelfde knoppen als in de agenda. Alles
                   eronder (vandaag, nog afronden, de cijfers) volgt de keuze:
@@ -18440,6 +18560,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   alleen in Analytics. Jarigen staan in Even regelen. */}
               <DashboardView
                 salonData={salonData} lang={lang} c={c} accent={accent} isMobile={isMobile} cur={cur}
+                startOpen={start.visible || start.pending}
                 dashStaff={dashStaff} dashAppts={dashAppts} todayAppts={todayAppts} renderApptCard={renderApptCard}
                 mailMissed={dashAppts.filter(a => mailFailsFor(a) && !mailProblems.get(mailKey(a.client_email)))}
                 receivables={dashStaff ? receivables.filter(a => apptInvolvesStaff(a, dashStaff)) : receivables} bdayToday={bdayToday} isStarter={isStarter}
@@ -19183,6 +19304,8 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
               hideMoney={pcLocked}
               focusEmail={clientFocus}
               onFocusDone={() => setClientFocus("")}
+              startAdding={clientAdding}
+              onStartedAdding={clientAddingDone}
               onBackToNewsletter={clientFromNews ? () => { newsletterBack.at = Date.now(); setSettingsTab("facturatie"); setView("instellingen"); } : null}
               // Stempel met de hand op de saloncomputer: eerst de pincode.
               requireUnlock={(fn) => { if (pcLockedRef.current) { setPcDialog({ mode: "unlock", onUnlock: fn }); return; } fn(); }}
@@ -20447,7 +20570,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   hele week of maand. */}
               {calViewMode !== "year" && calAppts.length > 0 && (
                 <button type="button" data-cal-export className="btn-ghost" style={{ width: "100%", marginBottom: 14, display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center" }} onClick={() => exportCalendar(filteredAgendaAppts.filter(a => a.date === calDate))}>
-                  <NavIcon name="upload" size={13} color="currentColor" /> {lang === "nl" ? `Exporteer ${calAppts.length} afspraak(en)` : lang === "es" ? `Exportar ${calAppts.length} cita(s)` : `Export ${calAppts.length} appointment(s)`}
+                  <NavIcon name="upload" size={13} color="currentColor" /> {lang === "nl" ? `Exporteer ${calAppts.length} ${calAppts.length === 1 ? "afspraak" : "afspraken"}` : lang === "es" ? `Exportar ${calAppts.length} ${calAppts.length === 1 ? "cita" : "citas"}` : `Export ${calAppts.length} ${calAppts.length === 1 ? "appointment" : "appointments"}`}
                   {calViewMode !== "day" && <span style={{ opacity: 0.7 }}> · {parseDate(calDate).toLocaleDateString(dateLocale(lang), { weekday: "short", day: "numeric", month: "short" })}</span>}
                 </button>
               )}
@@ -20545,7 +20668,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 {calViewMode !== "day" && (
                 <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                   <button className="btn-ghost" style={{ flex: 1, padding: "12px 18px", borderStyle: "dashed", borderColor: `${accent}44`, color: accent, display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "center" }}
-                    onClick={() => { setShowAddAppt(true); setAddApptDone(false); setAddApptForm({ services: [{ id: `s_${Date.now()}`, service_id: "", variant_id: "", extra_ids: [], staff_id: agendaStaff || "" }], date: calDate, time: "", client_name: "", client_email: "", client_phone: "", client_allergies: "", client_birthday: "", notify_client: true }); setClientSearch(""); setClientMode("existing"); setShowClientDropdown(false); }}>
+                    onClick={() => openAddApptAt(calDate)}>
                     <NavIcon name="plus" size={14} color="currentColor" /> {t.addAppointment}
                   </button>
                   {/* Verse verkoop: ook korting, kadobon en de vorige bevestiging
@@ -24549,7 +24672,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         onDone={({ added, staffOk }) => {
                           setShowPriceImport(false);
                           toast.show(staffOk
-                            ? (lang === "nl" ? `${added} behandelingen toegevoegd` : lang === "es" ? `${added} tratamientos añadidos` : `${added} treatments added`)
+                            ? addedTreatmentsText(lang, added)
                             : (lang === "nl" ? "Toegevoegd, maar niet aan je team gekoppeld; zet ze aan onder Team" : lang === "es" ? "Añadidos, pero no asignados a tu equipo; actívalos en Equipo" : "Added, but not assigned to your team; switch them on under Team"),
                             staffOk ? "success" : "error");
                         }}
@@ -27681,7 +27804,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           {/* Met automatisch betalen blijft het dashboard na het
                               einde van de proef open zolang de eerste afschrijving
                               loopt (planIsActive); dan niet dagenlang "vandaag". */}
-                          {trialEnded ? L("afgelopen", "ended", "terminada") : trialDaysLeft === 0 ? (lang === "nl" ? "vandaag" : lang === "es" ? "hoy" : "today") : (lang === "nl" ? `nog ${trialDaysLeft} dagen` : lang === "es" ? `${trialDaysLeft} días restantes` : `${trialDaysLeft} days left`)}
+                          {trialEnded ? L("afgelopen", "ended", "terminada") : trialDaysLeft === 0 ? (lang === "nl" ? "vandaag" : lang === "es" ? "hoy" : "today") : (lang === "nl" ? `nog ${trialDaysLeft} ${trialDaysLeft === 1 ? "dag" : "dagen"}` : lang === "es" ? (trialDaysLeft === 1 ? "queda 1 día" : `${trialDaysLeft} días restantes`) : `${trialDaysLeft} ${trialDaysLeft === 1 ? "day" : "days"} left`)}
                         </span>}
                         control={<span style={valueStyle}>{fmtDate(trialEnds)}</span>} />
                     )}
@@ -27690,7 +27813,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         // past_due: de afschrijving is mislukt; zonder coulance (planIsActive) is deze datum het einde van de toegang, geen volgende afschrijving (08-12-2026).
                         label={(willCancel || isYearlyOneOff || isPastDue) ? (lang === "nl" ? "Toegang tot" : lang === "es" ? "Acceso hasta" : "Access until") : (lang === "nl" ? "Volgende afschrijving" : lang === "es" ? "Próximo cobro" : "Next charge")}
                         hint={(daysLeft !== null || freeDays > 0) ? (<>
-                          {daysLeft !== null && <span>{lang === "nl" ? `over ${daysLeft} dagen` : lang === "es" ? `en ${daysLeft} días` : `in ${daysLeft} days`}</span>}
+                          {daysLeft !== null && <span>{lang === "nl" ? `over ${daysLeft} ${daysLeft === 1 ? "dag" : "dagen"}` : lang === "es" ? `en ${daysLeft} ${daysLeft === 1 ? "día" : "días"}` : `in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`}</span>}
                           {/* Zelfde woorden als de factuurmail ("referral-tegoed"). */}
                           {freeDays > 0 && (
                             <span data-billing-free-days style={{ display: "block", marginTop: 3 }}>
@@ -29397,6 +29520,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 22, fontWeight: 300 }}>{t.addAppointment}</div>
                   <div style={{ fontSize: 11, color: c.textSub, marginTop: 4 }}>{t.addAppointmentDesc}</div>
                 </div>
+                {/* Zonder behandelingen is er niets te kiezen: zeg dat, met de weg erheen. */}
+                {salonData.services.length === 0 && (
+                  <div data-addappt-noservices style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", background: `${accent}0d`, border: `1px solid ${accent}44`, borderRadius: 12, marginBottom: 14 }}>
+                    <div style={{ flex: "1 1 180px", fontSize: 12.5, lineHeight: 1.5 }}>{lang === "nl" ? "Een afspraak hoort bij een behandeling. Zet die er dus eerst op." : lang === "es" ? "Cada cita lleva un tratamiento. Por eso, agrégalos primero." : "Every appointment has a treatment. So add those first."}</div>
+                    <button type="button" className="btn-ghost" onClick={() => { /* eerst dit: op een saloncomputer vraagt setView de pincode en wisselt daarna alleen het scherm */ setSettingsTab("diensten"); setShowAddAppt(false); setView("instellingen"); }} style={{ width: "auto", fontSize: 11, padding: "9px 14px", color: c.text }}>{lang === "nl" ? "Naar je behandelingen" : lang === "es" ? "Ir a tus tratamientos" : "Go to your treatments"}</button>
+                  </div>
+                )}
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {/* Multi-service list — the owner picks one or more services
                       per client. Each row can point at its own stylist. */}
@@ -29551,13 +29681,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     <SL>{t.clientDetails}</SL>
                     {/* Client mode toggle */}
                     <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-                      <div onClick={() => { setClientMode("existing"); setClientSearch(""); setSelectedClientKey(""); }} style={{
+                      <div data-client-mode={clientMode === "existing" ? "on" : "off"} onClick={() => { clientTouchedRef.current = true; setClientMode("existing"); setClientSearch(""); setSelectedClientKey(""); }} style={{
                         flex: 1, padding: "10px 14px", borderRadius: 12, cursor: "pointer", fontSize: 11, fontWeight: 600, textAlign: "center",
                         background: clientMode === "existing" ? `${accent}18` : "transparent",
                         color: clientMode === "existing" ? accent : c.textSub,
                         border: `1px solid ${clientMode === "existing" ? `${accent}44` : c.inputBorder}`
                       }}>{t.selectClient}</div>
-                      <div onClick={() => { setClientMode("new"); setSelectedClientKey(""); }} style={{
+                      <div data-client-mode-new={clientMode === "new" ? "on" : "off"} onClick={() => { clientTouchedRef.current = true; setClientMode("new"); setSelectedClientKey(""); }} style={{
                         flex: 1, padding: "10px 14px", borderRadius: 12, cursor: "pointer", fontSize: 11, fontWeight: 600, textAlign: "center",
                         background: clientMode === "new" ? `${accent}18` : "transparent",
                         color: clientMode === "new" ? accent : c.textSub,
@@ -29568,7 +29698,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {clientMode === "existing" ? (
                       <div>
                         <input className="input-field" placeholder={t.searchClients} value={clientSearch}
-                          onChange={e => setClientSearch(e.target.value)}
+                          onChange={e => { clientTouchedRef.current = true; setClientSearch(e.target.value); }}
                           style={{ fontSize: 13, marginBottom: 12 }} />
                         {/* Client list -- inline, not a dropdown */}
                         <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto" }}>
@@ -30058,7 +30188,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {confirmStatusLine(lang, addApptConf) && (
                     <div style={{ fontSize: 13, lineHeight: 1.5, color: addApptConf?.status === "failed" ? c.danger : c.textMuted, overflowWrap: "anywhere" }}>{confirmStatusLine(lang, addApptConf)}</div>
                   )}
-                  <button className="btn-primary" style={{ marginTop: 16 }} onClick={() => setShowAddAppt(false)}>{t.close}</button>
+                  {/* Nieuwe salon zet er een hele week in: meteen door met de volgende (01-01-2027). */}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 18 }}>
+                    <button type="button" className="btn-ghost" data-addappt-another onClick={addAnotherAppt} style={{ flex: "1 1 170px", minHeight: 46, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, color: c.text }}><NavIcon name="plus" size={14} color="currentColor" /> {lang === "nl" ? "Nog een afspraak" : lang === "es" ? "Otra cita" : "Add another"}</button>
+                    <button type="button" className="btn-primary" data-addappt-close style={{ flex: "1 1 130px", width: "auto" }} onClick={() => setShowAddAppt(false)}>{t.close}</button>
+                  </div>
                 </div>
               )}
             </div>
