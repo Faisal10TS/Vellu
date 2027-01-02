@@ -12,17 +12,20 @@ import { createPortal } from "react-dom";
 // missing selector is worse than no tour.
 
 // Both the desktop sidebar and the mobile bottom bar carry the same data-tour
-// attributes, so one selector can match twice — return whichever is actually
-// laid out on screen.
-function visibleTarget(sel) {
-  if (!sel) return null;
+// attributes, so one selector can match twice — take whichever is actually laid
+// out on screen. With `all` every visible match counts and the spotlight goes
+// around the lot (Analytics + Invoices + Settings in the sidebar).
+function visibleTargets(step) {
+  if (!step.target) return [];
   let nodes = [];
-  try { nodes = Array.from(document.querySelectorAll(sel)); } catch { return null; }
-  for (const n of nodes) {
-    const r = n.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) return n;
-  }
-  return null;
+  try { nodes = Array.from(document.querySelectorAll(step.target)); } catch { return []; }
+  nodes = nodes.filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+  return step.all ? nodes : nodes.slice(0, 1);
+}
+function rectOf(nodes) {
+  const rs = nodes.map((n) => n.getBoundingClientRect());
+  const top = Math.min(...rs.map((r) => r.top)), left = Math.min(...rs.map((r) => r.left));
+  return { top, left, width: Math.max(...rs.map((r) => r.right)) - left, height: Math.max(...rs.map((r) => r.bottom)) - top };
 }
 
 const PAD = 6;          // spotlight breathing room around the target
@@ -34,6 +37,7 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   const [rect, setRect] = useState(null);
   const [cardH, setCardH] = useState(190);
   const cardRef = useRef(null);
+  const nextRef = useRef(null);
   const step = steps[i] || steps[0];
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const last = i === steps.length - 1;
@@ -41,63 +45,84 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   const finish = (completed) => { if (onFinish) onFinish(completed); };
 
   // Run the step's side effect (view switch), then wait for its target to
-  // appear before measuring. Re-rendering a whole tab isn't instant, hence the
+  // appear before measuring. Again when the target changes: turning an iPad
+  // swaps the sidebar for the bottom bar. Re-rendering a whole tab isn't instant, hence the
   // poll rather than a single rAF.
   useEffect(() => {
     let cancelled = false, tries = 0, raf = 0, to = 0;
     setRect(null);
     try { step.before && step.before(); } catch { /* navigation is best-effort */ }
 
-    const measure = (el) => {
-      if (cancelled) return;
-      const r = el.getBoundingClientRect();
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+    const measure = () => {
+      const els = visibleTargets(step);
+      if (!cancelled && els.length) setRect(rectOf(els));
     };
 
     const find = () => {
       if (cancelled) return;
-      const el = visibleTarget(step.target);
+      const el = visibleTargets(step)[0];
       if (!el) {
         if (tries++ < 40) to = setTimeout(find, 25);
         return; // rect stays null → centred card, no spotlight
       }
-      measure(el); // show the spotlight straight away
+      measure(); // show the spotlight straight away
       const r0 = el.getBoundingClientRect();
-      // The phone's bottom bar is always on screen and sits outside the
-      // scroll area: scrollIntoView there could only shift the window.
-      if (!el.closest("[data-mobile-nav]") && (r0.top < 90 || r0.bottom > window.innerHeight - 120)) {
+      // The phone's bottom bar, its More menu and the help button are always on
+      // screen and sit outside the scroll area: scrollIntoView there could only
+      // shift the window.
+      if (!el.closest("[data-mobile-nav], [data-more-sheet], [data-tour=help]") && (r0.top < 90 || r0.bottom > window.innerHeight - 120)) {
         try { el.scrollIntoView({ block: "center", behavior: "auto" }); } catch { /* older browsers */ }
         // Re-measure once the scroll has landed. rAF is the accurate signal,
         // but it never fires in a tab that isn't compositing — so never make
         // the spotlight depend on it alone.
-        raf = requestAnimationFrame(() => measure(el));
-        to = setTimeout(() => measure(el), 90);
+        raf = requestAnimationFrame(measure);
+        to = setTimeout(measure, 90);
       }
     };
     find();
     return () => { cancelled = true; clearTimeout(to); cancelAnimationFrame(raf); };
-  }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [i, step.target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the spotlight glued to its target while the page moves underneath.
   useEffect(() => {
     const h = () => {
-      const el = visibleTarget(step.target);
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+      const els = visibleTargets(step);
+      if (els.length) setRect(rectOf(els));
     };
     window.addEventListener("resize", h);
     window.addEventListener("scroll", h, true);
     return () => { window.removeEventListener("resize", h); window.removeEventListener("scroll", h, true); };
-  }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [i, step.target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (cardRef.current) setCardH(cardRef.current.offsetHeight || 190);
   }, [i, rect, lang]);
 
+  // Keyboard and screen readers: start on Next, stay inside the card, and give
+  // the focus back afterwards.
+  useEffect(() => {
+    const was = document.activeElement;
+    const back = () => nextRef.current?.focus({ preventScroll: true });
+    // The till puts the cursor in its search field: on a phone that would pop
+    // up the keyboard, and a barcode scanner would type behind the card.
+    // Another dialog (a PIN, a question) may take the focus.
+    const stay = (e) => { if (cardRef.current && !cardRef.current.contains(e.target) && !e.target.closest?.("[role=dialog]")) back(); };
+    back();
+    document.addEventListener("focusin", stay);
+    return () => { document.removeEventListener("focusin", stay); if (was?.isConnected) was.focus?.({ preventScroll: true }); };
+  }, []);
+
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      // Enter on one of the card's own buttons is simply a click on it.
+      if (e.key === "Enter" && cardRef.current?.contains(e.target)) return;
+      if (e.key === "Tab") {
+        const all = Array.from(cardRef.current?.querySelectorAll("button") || []);
+        const at = all.indexOf(document.activeElement);
+        const to = at < 0 ? all.length - 1 : (at + (e.shiftKey ? -1 : 1) + all.length) % all.length;
+        e.preventDefault(); all[to]?.focus();
+      }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
       else if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); last ? finish(true) : setI(v => v + 1); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); setI(v => Math.max(0, v - 1)); }
     };
@@ -106,27 +131,37 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   }, [i, last]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const vw = window.innerWidth, vh = window.innerHeight;
+  const pad = step.pad ?? PAD;
   const cardW = Math.min(370, vw - EDGE * 2);
 
-  // Below the target when it fits, above when it doesn't, centred when there's
-  // no target at all.
+  // Beside a sidebar item (so the card doesn't cover the rest of the menu),
+  // otherwise below the target when it fits, above when it doesn't, then to its
+  // left (help button on a phone held sideways). Fits nowhere: as far from the
+  // target as possible, never on top of its middle. Centred without a target.
+  const beside = rect ? rect.left + rect.width + PAD + GAP : 0;
   let cardStyle;
   if (!rect) {
     cardStyle = { left: Math.round((vw - cardW) / 2), top: Math.round(Math.max(EDGE, (vh - cardH) / 2)) };
+  } else if (beside < vw * 0.4 && beside + cardW <= vw - EDGE) {
+    cardStyle = { left: Math.round(beside), top: Math.round(Math.max(EDGE, Math.min(rect.top - PAD, vh - cardH - EDGE))) };
   } else {
     const below = rect.top + rect.height + PAD + GAP;
     const above = rect.top - PAD - GAP - cardH;
-    let top;
+    const leftOf = rect.left - PAD - GAP - cardW;
+    let top, wanted = rect.left + rect.width / 2 - cardW / 2;
     if (below + cardH <= vh - EDGE) top = below;
     else if (above >= EDGE) top = above;
-    else top = Math.max(EDGE, (vh - cardH) / 2);
-    const wanted = rect.left + rect.width / 2 - cardW / 2;
+    else if (leftOf >= EDGE) { wanted = leftOf; top = Math.max(EDGE, Math.min(rect.top + rect.height / 2 - cardH / 2, vh - cardH - EDGE)); }
+    else {
+      top = rect.top + rect.height / 2 > vh / 2 ? EDGE / 2 : Math.max(EDGE / 2, vh - cardH - EDGE / 2);
+      if (rect.width > cardW * 1.5) wanted = vw; // wide target: right side, its labels are on the left
+    }
     const left = Math.min(Math.max(wanted, EDGE), vw - cardW - EDGE);
     cardStyle = { left: Math.round(left), top: Math.round(top) };
   }
 
   const btn = {
-    padding: "9px 18px", borderRadius: 8, fontSize: 12, fontWeight: 600,
+    minHeight: 40, padding: "9px 18px", borderRadius: 8, fontSize: 12.5, fontWeight: 600,
     letterSpacing: "0.04em", cursor: "pointer", border: "1px solid transparent",
     fontFamily: "var(--body-font, 'Jost', sans-serif)"
   };
@@ -138,9 +173,9 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
       {rect ? (
         <div style={{
           position: "fixed",
-          top: rect.top - PAD, left: rect.left - PAD,
-          width: rect.width + PAD * 2, height: rect.height + PAD * 2,
-          borderRadius: 14,
+          top: rect.top - pad, left: rect.left - pad,
+          width: rect.width + pad * 2, height: rect.height + pad * 2,
+          borderRadius: step.round ? 999 : 16,
           boxShadow: `0 0 0 9999px rgba(0,0,0,0.68), 0 0 0 2px ${accent}, 0 0 22px ${accent}66`,
           transition: "top .3s cubic-bezier(.4,0,.2,1), left .3s cubic-bezier(.4,0,.2,1), width .3s cubic-bezier(.4,0,.2,1), height .3s cubic-bezier(.4,0,.2,1)",
           pointerEvents: "none"
@@ -152,6 +187,8 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
       {/* Swallow clicks on the page behind — the tour drives navigation itself,
           so letting the owner click through would desync the steps. */}
       <div style={{ position: "fixed", inset: 0 }} onClick={(e) => e.stopPropagation()} />
+      {/* A card that says "tap here" has to work when you do. */}
+      {rect && step.onTap && <div data-tour-tap onClick={step.onTap} style={{ position: "fixed", top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2, borderRadius: step.round ? 999 : 16, cursor: "pointer" }} />}
 
       <div
         ref={cardRef}
@@ -174,16 +211,23 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
           }}>
             {L("Rondleiding", "Tour", "Visita guiada")} · {i + 1}/{steps.length}
           </div>
-          <div onClick={() => finish(false)} style={{ fontSize: 11, color: c.textMuted, cursor: "pointer" }}>
-            {L("Overslaan", "Skip", "Saltar")}
-          </div>
+          {!last && (
+            <button type="button" onClick={() => finish(false)} style={{ background: "none", border: "none", margin: "-10px -10px -10px 0", padding: 10, font: "inherit", fontSize: 12, color: c.textSub, cursor: "pointer" }}>
+              {L("Overslaan", "Skip", "Saltar")}
+            </button>
+          )}
         </div>
 
         <div style={{ fontFamily: "var(--display-font, 'Cormorant Garamond', serif)", fontSize: 23, fontWeight: 300, marginBottom: 6, lineHeight: 1.25 }}>
           {step.title}
         </div>
-        <div style={{ fontSize: 12.5, color: c.textSub, lineHeight: 1.65, marginBottom: 18 }}>
+        <div aria-live="polite" style={{ fontSize: 13.5, color: c.textSub, lineHeight: 1.6, marginBottom: 18 }}>
           {step.body}
+          {step.rows && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: step.body ? 8 : 0 }}>
+              {step.rows.map(([name, text]) => <div key={name}><b style={{ fontWeight: 600, color: c.text }}>{name}:</b> {text}</div>)}
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -197,15 +241,15 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
             ))}
           </div>
           {i > 0 && (
-            <div onClick={() => setI(v => Math.max(0, v - 1))}
+            <button type="button" onClick={() => setI(v => Math.max(0, v - 1))}
                  style={{ ...btn, background: "transparent", borderColor: c.inputBorder, color: c.textSub }}>
               {L("Terug", "Back", "Atrás")}
-            </div>
+            </button>
           )}
-          <div onClick={() => (last ? finish(true) : setI(v => v + 1))}
+          <button type="button" ref={nextRef} onClick={() => (last ? finish(true) : setI(v => v + 1))}
                style={{ ...btn, background: accent, borderColor: accent, color: c.btnOnDark, boxShadow: `inset 0 0 0 2px ${c.bg}` }}>
-            {last ? L("Klaar", "Done", "Listo") : L("Volgende", "Next", "Siguiente")}
-          </div>
+            {last ? (step.done || L("Klaar", "Done", "Listo")) : L("Volgende", "Next", "Siguiente")}
+          </button>
         </div>
       </div>
     </div>

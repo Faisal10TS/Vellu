@@ -135,6 +135,9 @@ export const delen = {
     const kaart = await h.p.evaluate(() => document.body.innerText.replace(/\s+/g, " ")); t.goed("maandinkomen", /Monthly income €140 5 paying salons/.test(kaart), kaart.slice(0, 300));
     const omzet = await tekst(h, "[data-salon-revenue]"); t.goed("omzet per munt, nooit bij elkaar", ["€113.530", "$40.150", "Afl. 23.100", "XCG 8.580"].every((x) => omzet.includes(x)), omzet);
     await naar(h, "billing", "invoices"); await h.klik('[data-rev-view="quarter"]'); await wacht(200);
+    // Het drukste kwartaal: in de eerste dagen van een nieuw kwartaal staan er nog bijna geen facturen in.
+    const perKw = {}; for (const i of G.admin_subscription_invoices) { const k = `Q${Math.ceil(+i.issued_on.slice(5, 7) / 3)} ${i.issued_on.slice(0, 4)}`; perKw[k] = (perKw[k] || 0) + 1; }
+    const drukste = Object.entries(perKw).sort((a, b) => b[1] - a[1])[0][0]; await h.p.evaluate((k) => [...document.querySelectorAll("[data-rev-row] button")].find((b) => b.innerText.includes(k)).click(), drukste); await wacht(200);
     // Rubriek 1a van het gekozen kwartaal, nagerekend uit de losse facturen.
     const kwartaal = await h.p.$eval('[data-rev-row] button[aria-pressed="true"]', (e) => e.innerText.trim()), [, q, jaar] = /Q(\d) (\d{4})/.exec(kwartaal), lijst = G.admin_subscription_invoices.filter((i) => i.issued_on.slice(0, 4) === jaar && Math.ceil(+i.issued_on.slice(5, 7) / 3) === +q), nl = lijst.filter((i) => i.vat_treatment === "nl_vat");
     t.goed("er zijn facturen met en zonder btw", nl.length > 0 && nl.length < lijst.length);

@@ -131,7 +131,7 @@ export default function SupportChat({ lang = "nl", c, accent, isMobile, greeting
       {!open && !hideLauncher && (
         <button
           onClick={() => { setOpen(true); setTimeout(() => inputRef.current?.focus(), 100); }}
-          aria-label={tr("Hulp", "Help", "Ayuda")}
+          aria-label={tr("Hulp", "Help", "Ayuda")} data-tour="help"
           style={{
             position: "fixed", bottom: bottomOffset, zIndex: 480, ...anchorX,
             width: 52, height: 52, borderRadius: "50%", border: "none", cursor: "pointer",

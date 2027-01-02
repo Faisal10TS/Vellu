@@ -3,7 +3,8 @@ import { afspraak, open, totdat, wacht } from "./lib.mjs";
 import { beheerGegevens } from "./beheer-gegevens.mjs";
 import { addPage, countFailed } from "../supabase/functions/check-mail-delivery/outcomes.ts";
 
-const datum = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+// De dag op Bonaire, waar de testsalon staat: 's nachts is het daar nog gisteren.
+const datum = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString("sv-SE", { timeZone: "America/Kralendijk" });
 const klant = (id, naam, dagen, meer = {}) => afspraak({ id, date: datum(dagen), time: "14:00", client_name: naam, client_email: naam.split(" ")[0].toLowerCase() + "@example.test", client_phone: "+31 6 1234567" + id.slice(1), service_name: "Manicure", service_price: 45, ...meer });
 // Anna staat er twee keer in (met een hoofdletter), Carla is geweest, Dina is afgezegd, Esra krijgt haar mail gewoon.
 export const afspraken = () => [klant("m1", "Anna Voorbeeld", 1), klant("m2", "Anna Voorbeeld", 8, { client_email: "Anna@Example.test " }), klant("m3", "Bella Test", 2, { client_phone: "", lang: "en" }),

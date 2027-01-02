@@ -9274,6 +9274,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // for the first time gets the same introduction to the mobile layout.
   const [tourOpen, setTourOpen] = useState(false);
   const [tourRun, setTourRun] = useState(0); // remount key — always restart at step 1
+  const [tourHelp, setTourHelp] = useState(false); // laatste stap: de hulpknop staat er
   const tourKey = `vellu_tour_v1_${salonData.id || "new"}`;
   // "Wat is er nieuw": één keer per release (per apparaat, localStorage), pas
   // als het dashboard staat en er geen wizard of rondleiding open is — die
@@ -9282,10 +9283,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   const [greeting, setGreeting] = useState(false);
   useEffect(() => {
     if (!dataLoaded || showOnboarding || tourOpen || !user?.id) return;
+    // Staat de chat open (de rondleiding eindigt met een tik op de hulpknop), dan
+    // de volgende keer: zo'n venster haalt de chat weg.
+    const chatOpen = () => !!document.querySelector("[data-support-chat]");
     // Nieuwjaarsgroet eerst; "Wat is er nieuw" komt dan bij de volgende keer
     // openen, zodat er nooit twee vensters achter elkaar staan.
     if (greetingDue(user.id, salonData.created_at)) {
-      const t = setTimeout(() => setGreeting(true), 600);
+      const t = setTimeout(() => { if (!chatOpen()) setGreeting(true); }, 600);
       return () => clearTimeout(t);
     }
     let lastSeen = null;
@@ -9299,16 +9303,23 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       try { if (lastSeen !== LATEST_RELEASE_ID) localStorage.setItem(seenKey(user.id), LATEST_RELEASE_ID); } catch { /* private mode */ }
       return;
     }
-    const t = setTimeout(() => setWhatsNew(unseen), 600);
+    const t = setTimeout(() => { if (!chatOpen()) setWhatsNew(unseen); }, 600);
     return () => clearTimeout(t);
   }, [dataLoaded, showOnboarding, tourOpen, user?.id]);
   const closeWhatsNew = () => {
     setWhatsNew(null);
     try { localStorage.setItem(seenKey(user?.id), LATEST_RELEASE_ID); } catch { /* private mode */ }
   };
-  const startTour = () => { setView("dashboard"); setTourRun(n => n + 1); setTourOpen(true); };
+  const openTour = () => { tourWanted.current = false; setTourRun(n => n + 1); setTourOpen(true); };
+  // Staat er nog iets niet opgeslagen, dan eerst die vraag; finishLeave start hem daarna.
+  const tourWanted = useRef(false);
+  const startTour = () => { if (setView("dashboard") === false) tourWanted.current = true; else openTour(); };
   const endTour = () => {
-    setTourOpen(false);
+    setMoreOpen(false);
+    // Nieuwe salon: altijd terug naar de startlijst, ook na Overslaan. Eerst het
+    // scherm, dan pas de rondleiding dicht: zo telt het niet als stap voor de terugpijl.
+    if (start.visible && !pcLockedRef.current) setView("dashboard");
+    setTimeout(() => { setTourOpen(false); setTourHelp(false); }, 0);
     try { localStorage.setItem(tourKey, "1"); } catch { /* private mode */ }
   };
   // Naar een plek in Instellingen: "Make it yours" uit de welkomstmail
@@ -10270,6 +10281,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // er met "Bezig…" en gaat hij daarna vanzelf door. "Niet opslaan" kan dan niet
   // meer: de uitnodiging kan al weg zijn.
   const askLeave = (target) => {
+    tourWanted.current = false;
     setLeaveAsk({ target });
     if (!savingRef.current) return;
     setLeaveSaving(true);
@@ -10323,6 +10335,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (target === "__logout") { logoutNow(); return; }
     if (target === "__back") { leaveApp(); return; }
     setViewRaw(target);
+    if (target === "dashboard" && tourWanted.current) openTour();
   };
 
   // ── Saloncomputer: slot erop, eraf, aan- en uitzetten ──
@@ -10442,8 +10455,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // het team gewoon kan afrekenen. Terug naar Verkopen = weer op slot.
   const pcLockedPlace = SALON_PC_LOCKED_VIEWS.has(view) || (view === "kassa" && kassaTab === "overview");
   useEffect(() => {
-    if (salonPc && pcUnlocked && !pcLockedPlace) setPcUnlocked(false);
-  }, [salonPc, pcUnlocked, pcLockedPlace]);
+    // De rondleiding loopt zelf langs agenda en klanten: slot pas erna.
+    if (salonPc && pcUnlocked && !pcLockedPlace && !tourOpen) setPcUnlocked(false);
+  }, [salonPc, pcUnlocked, pcLockedPlace, tourOpen]);
+  // Slot erop midden in de rondleiding (2 minuten niets, scherm uit): die stopt.
+  useEffect(() => { if (pcLocked && tourOpen) { setMoreOpen(false); setTourOpen(false); setTourHelp(false); } }, [pcLocked, tourOpen]);
   // Gaat het slot erop (Vergrendel, 2 minuten niets, scherm uit, ander
   // tabblad) terwijl het Kassa-overzicht openstaat: terug naar Verkopen.
   // Wat vanuit het Overzicht openstond ligt als venster over de Kassa
@@ -16915,123 +16931,70 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     ["instellingen", "instellingen", t.settings]
   ];
 
-  // Guided tour steps. `before` moves the app to the right screen so the
-  // spotlight lands on the real UI; `target` matches the data-tour attributes
-  // on the sidebar (desktop) and bottom bar (mobile) — AppTour picks whichever
-  // is on screen, and falls back to a centred card if neither is.
+  // Rondleiding (korter sinds 02-01-2027: was 10 kaarten, zonder Kassa, en op de
+  // telefoon wees de helft naar niets). `before` zet de app op het goede scherm,
+  // `target` is een data-tour-plek in het zijmenu (computer) of de onderbalk
+  // (telefoon); AppTour pakt wat in beeld is en zet de kaart anders in het midden.
+  // Op de telefoon gaat bij "more" het Meer-menu echt open.
+  const tourGo = (v, { more = false, help = false } = {}) => () => { setView(v); setMoreOpen(more && isMobile); setTourHelp(help); };
+  const tourL = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  // Zoals het tabblad heet: op de telefoon staat daar de korte naam.
+  const tourPlek = isMobile ? tourL("Abonnement", "Subscription", "Suscripción") : tourL("Abonnement & account", "Subscription & account", "Suscripción y cuenta");
   const tourSteps = [
     {
-      key: "welcome",
-      target: null,
-      before: () => setView("dashboard"),
-      title: lang === "nl" ? `Welkom bij Vellu, ${salonData.name || ""}` : lang === "es" ? `Bienvenido a Vellu, ${salonData.name || ""}` : `Welcome to Vellu, ${salonData.name || ""}`,
-      body: lang === "nl"
-        ? "In één minuut laten we zien waar alles staat. Je kunt op elk moment overslaan. De rondleiding vind je later terug bij Instellingen, onder Abonnement & account."
-        : lang === "es"
-        ? "En un minuto te enseñamos dónde está todo. Puedes saltártelo cuando quieras. Después encuentras la visita guiada en Ajustes, en Suscripción y cuenta."
-        : "In one minute we'll show you where everything lives. Skip whenever you like. You'll find the tour later in Settings, under Subscription & account."
+      key: "dashboard", target: "[data-tour='nav-dashboard']", before: tourGo("dashboard"),
+      title: tourL("Je dashboard", "Your dashboard", "Tu panel"),
+      body: tourL(
+        "Hier begin je. Je ziet je afspraken van vandaag en knoppen voor wat je vaak doet, zoals een afspraak toevoegen of je boekingslink kopiëren.",
+        "This is where you start. You see today's appointments and buttons for what you do often, like adding an appointment or copying your booking link.",
+        "Aquí empiezas. Ves tus citas de hoy y botones para lo que haces a menudo, como agregar una cita o copiar tu enlace de reservas.")
     },
     {
-      key: "link",
-      // Desktop shows the link chip in the sidebar; on mobile there is no
-      // sidebar, so fall through to the dashboard's Preview / Copy-link row.
-      // Document order decides, and the chip comes first.
-      target: "[data-tour='salon-link'], [data-tour='quick-actions']",
-      before: () => setView("dashboard"),
-      title: lang === "nl" ? "Je boekingslink" : lang === "es" ? "Tu enlace de reserva" : "Your booking link",
-      body: lang === "nl"
-        ? `Dit is jouw pagina: vellu.cc/${salonData.id}. Zet 'm in je Instagram-bio of stuur 'm via WhatsApp — klanten boeken daar zelf, ook 's nachts. Er is ook een QR-code om af te drukken.`
-        : lang === "es"
-        ? `Esta es tu página: vellu.cc/${salonData.id}. Ponla en tu bio de Instagram o mándala por WhatsApp — tus clientes reservan solos, también de noche. También hay un código QR para imprimir.`
-        : `This is your page: vellu.cc/${salonData.id}. Put it in your Instagram bio or send it over WhatsApp — clients book themselves, day or night. There's a printable QR code too.`
+      key: "agenda", target: "[data-tour='nav-agenda']", before: tourGo("agenda"),
+      title: t.agenda,
+      body: tourL(
+        "Al je afspraken, per dag, week of maand. Tik op een afspraak om die te verzetten of af te ronden. Ben je vrij? Blokkeer die tijd, dan kunnen klanten niet boeken.",
+        "All your appointments, by day, week or month. Tap an appointment to reschedule or complete it. Taking time off? Block it, so clients can't book then.",
+        "Todas tus citas, por día, semana o mes. Toca una cita para reprogramarla o finalizarla. ¿Tienes libre? Bloquea ese tiempo y tus clientes no podrán reservar.")
+    },
+    // Op Starter staat hier alleen de uitleg over Professional: geen stap waard.
+    ...(salonData.plan === "professional" ? [{
+      key: "kassa", target: "[data-tour='nav-kassa']", before: tourGo("kassa"),
+      title: tourL("Kassa", "Sales", "Caja"),
+      body: tourL(
+        "Verkoop hier producten en kadobonnen. Bij Overzicht zie je wat je vandaag verkocht en tel je aan het eind van de dag je kas.",
+        "Sell products and gift cards here. Under Overview you see what you sold today and count your till at the end of the day.",
+        "Vende aquí productos y tarjetas regalo. En Resumen ves lo que vendiste hoy y cuadras la caja al final del día.")
+    }] : []),
+    {
+      key: "klanten", target: "[data-tour='nav-klanten']", before: tourGo("klanten"),
+      title: tourL("Klanten", "Clients", "Clientes"),
+      body: tourL(
+        "Wie bij je boekt, komt hier vanzelf in te staan. Je ziet alle bezoeken en bewaart je eigen notities. Heb je al een klantenlijst? Die kun je importeren.",
+        "Anyone who books with you is added here automatically. You see every visit and keep your own notes. Already have a client list? You can import it.",
+        "Quien reserva contigo se agrega aquí automáticamente. Ves todas las visitas y guardas tus propias notas. ¿Ya tienes una lista de clientes? Puedes importarla.")
     },
     {
-      key: "dashboard",
-      target: "[data-tour='nav-dashboard']",
-      before: () => setView("dashboard"),
-      title: lang === "nl" ? "Dashboard" : lang === "es" ? "Panel" : "Dashboard",
-      body: lang === "nl"
-        ? "Je startscherm: de afspraken van vandaag, wat je deze week en maand verdient, en hoeveel klanten er terugkomen."
-        : lang === "es"
-        ? "Tu pantalla de inicio: las citas de hoy, lo que ganas esta semana y este mes, y cuántos clientes vuelven."
-        : "Your home screen: today's appointments, what you're earning this week and month, and how many clients come back."
+      key: "more", all: true, pad: isMobile ? 0 : undefined, before: tourGo("instellingen", { more: true }),
+      target: isMobile ? "[data-more-panel]" : (isStarter ? "" : "[data-tour='nav-analytics'], ") + "[data-tour='nav-facturen'], [data-tour='nav-instellingen']",
+      // Kort: op een kleine telefoon past de kaart anders niet boven het menu.
+      title: isMobile ? tourL("De rest staat onder Meer", "The rest is under More", "Lo demás está en Más") : tourL("De rest", "The rest", "Lo demás"),
+      rows: [
+        ...(isStarter ? [] : [[t.analytics, tourL("wat je verdient", "what you earn", "lo que ganas")]]),
+        [t.invoices, tourL("van elke afgeronde afspraak", "for every completed appointment", "de cada cita finalizada")],
+        [t.settings, tourL("behandelingen, uren en team", "treatments, hours and team", "tratamientos, horario y equipo")],
+      ]
     },
     {
-      key: "agenda",
-      target: "[data-tour='nav-agenda']",
-      before: () => setView("agenda"),
-      title: lang === "nl" ? "Agenda" : "Agenda",
-      body: lang === "nl"
-        ? "Al je afspraken per dag, week of maand. Zelf een afspraak inplannen, verzetten, afronden, of een dag blokkeren als je vrij bent. Tik op een afspraak voor alle details."
-        : lang === "es"
-        ? "Todas tus citas por día, semana o mes. Puedes crear una cita, reprogramarla, cerrarla o bloquear un día libre. Toca una cita para ver todos los detalles."
-        : "All your appointments by day, week or month. Book one yourself, reschedule, complete it, or block a day off. Tap an appointment for the full details."
-    },
-    {
-      key: "klanten",
-      target: "[data-tour='nav-klanten']",
-      before: () => setView("klanten"),
-      title: lang === "nl" ? "Klanten" : lang === "es" ? "Clientes" : "Clients",
-      body: lang === "nl"
-        ? "Iedereen die ooit bij je geboekt heeft, met hun historie en je eigen notities — zoals welke kleur ze de vorige keer had."
-        : lang === "es"
-        ? "Todos los que alguna vez han reservado contigo, con su historial y tus propias notas — como el color que llevó la última vez."
-        : "Everyone who ever booked with you, with their history and your own notes — like which colour they had last time."
-    },
-    {
-      key: "analytics",
-      target: "[data-tour='nav-analytics']",
-      before: () => setView("analytics"),
-      title: lang === "nl" ? "Analytics" : lang === "es" ? "Estadísticas" : "Analytics",
-      body: lang === "nl"
-        ? "Je omzet over tijd, je populairste behandelingen en je drukste dagen. Werk je met een team, dan kun je per medewerker filteren."
-        : lang === "es"
-        ? "Tus ingresos a lo largo del tiempo, tus tratamientos más populares y tus días con más trabajo. ¿Trabajas con un equipo? Puedes filtrar por profesional."
-        : "Your revenue over time, your most popular treatments and your busiest days. Working with a team? Filter it per staff member."
-    },
-    {
-      key: "facturen",
-      target: "[data-tour='nav-facturen']",
-      before: () => setView("facturen"),
-      title: lang === "nl" ? "Facturen" : lang === "es" ? "Facturas" : "Invoices",
-      body: lang === "nl"
-        ? "Elke afgeronde behandeling met btw erbij. Stuur de factuur direct naar je klant, of download een omzetrapport als PDF — voor het hele team of per medewerker."
-        : lang === "es"
-        ? "Cada tratamiento cerrado con sus impuestos incluidos. Envía la factura directamente a tu cliente o descarga un informe de ingresos en PDF — de todo el equipo o por profesional."
-        : "Every completed treatment with VAT included. Email the invoice straight to your client, or download a revenue report as PDF — for the whole team or per staff member."
-    },
-    {
-      key: "instellingen",
-      target: "[data-tour='nav-instellingen']",
-      before: () => setView("instellingen"),
-      title: lang === "nl" ? "Instellingen" : lang === "es" ? "Ajustes" : "Settings",
-      body: lang === "nl"
-        ? "Hier stel je je salon in. De belangrijkste plek in de app — zeker in het begin."
-        : lang === "es"
-        ? "Aquí configuras tu salón. El sitio más importante de la app, sobre todo al principio."
-        : "This is where you set your salon up. The most important place in the app, especially at the start."
-    },
-    {
-      key: "settingstabs",
-      target: "[data-tour='settings-tabs']",
-      before: () => { setView("instellingen"); setSettingsTab("diensten"); },
-      title: lang === "nl" ? "Alles onder Instellingen" : lang === "es" ? "Todo en Ajustes" : "Everything under Settings",
-      body: lang === "nl"
-        ? "Salon: je profiel, stijl en factuurgegevens. Diensten & producten: behandelingen en prijzen. Team: je medewerkers. Planning & boekingen: uren, boekingsregels en herinneringen. Klanten & marketing: reviews, verjaardag en nieuwsbrief. Abonnement & account: je Vellu-abonnement en inloggegevens."
-        : lang === "es"
-        ? "Salón: tu perfil, estilo y datos de facturación. Servicios y productos: tratamientos y precios. Equipo: tus profesionales. Horario y reservas: horas, reglas de reserva y recordatorios. Clientes y marketing: reseñas, cumpleaños y boletín. Suscripción y cuenta: tu plan de Vellu y tus datos de acceso."
-        : "Salon: your profile, style and invoice details. Services & products: treatments and prices. Team: your staff. Schedule & bookings: hours, booking rules and reminders. Clients & marketing: reviews, birthdays and newsletter. Subscription & account: your Vellu plan and login details."
-    },
-    {
-      key: "done",
-      target: null,
-      before: () => { setView("dashboard"); setSettingsTab("salon"); },
-      title: lang === "nl" ? "Dat was 'm!" : lang === "es" ? "¡Eso es todo!" : "That's it!",
-      body: lang === "nl"
-        ? "Zet als eerste je behandelingen en openingstijden klaar, deel daarna je link. Vanaf dat moment lopen boekingen, bevestigingsmails en herinneringen vanzelf."
-        : lang === "es"
-        ? "Empieza por añadir tus tratamientos y tus horas de apertura, y después comparte tu enlace. A partir de ahí las reservas, los correos de confirmación y los recordatorios funcionan solos."
-        : "Start by adding your treatments and opening hours, then share your link. From then on bookings, confirmation emails and reminders run by themselves."
+      key: "help", round: true, target: "[data-tour='help']", before: tourGo("dashboard", { help: true }),
+      title: tourL("Kom je er niet uit?", "Stuck on something?", "¿Te quedas con dudas?"),
+      body: tourL(
+        "Tik hier en stel je vraag, dan krijg je meteen antwoord. De rondleiding vind je later terug bij Instellingen, onder " + tourPlek + ".",
+        "Tap here and ask your question, you get an answer right away. You'll find the tour again in Settings, under " + tourPlek + ".",
+        "Toca aquí y haz tu pregunta: recibes respuesta al momento. Después encuentras la visita guiada en Ajustes, en " + tourPlek + "."),
+      // De kaart zegt "tik hier", dus dat werkt ook: rondleiding klaar, chat open.
+      onTap: () => { endTour(); setTimeout(() => window.dispatchEvent(new CustomEvent("vellu-open-chat")), 60); },
+      done: start.visible ? tourL("Aan de slag", "Get started", "Empezar") : undefined
     }
   ];
 
@@ -17109,18 +17072,19 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         </div>
       )}
 
-      {tourOpen && <AppTour key={tourRun} steps={tourSteps} lang={lang} c={c} accent={accent} onFinish={endTour} />}
+      {tourOpen && !pcLocked && <AppTour key={tourRun} steps={tourSteps} lang={lang} c={c} accent={accent} onFinish={endTour} />}
       {/* Niet over een afspraak heen die net geopend is (tik op een melding), en niet
           over een venster waarin je bezig bent (link uit een mail): eerst die. */}
       {greeting && newsMayShow && <GreetingModal lang={lang} c={c} accent={accent} country={salonData.country_code} region={salonData.tax_region} onClose={() => { setGreeting(false); greetingSeen(user?.id); }} />}
       {whatsNew && newsMayShow && <WhatsNewModal releases={whatsNew} lang={lang} c={c} accent={accent} onClose={closeWhatsNew} />}
 
       {/* Floating AI help assistant — knowledge-only support for the owner.
-          Hidden while the guided tour is running so they don't overlap. */}
+          Hidden while the guided tour is running so they don't overlap, except
+          on its last step, which points at this button. */}
       {/* Chatknop weg zolang de rondleiding of "Wat is er nieuw" open is — hij
           zweefde anders over de feedbackregel van dat venster (Faisal, 07-09). */}
       {/* Niet tijdens het prijslijstvenster: de chatknop lag dan over "Voeg … toe". */}
-      {!tourOpen && !whatsNew && !greeting && !showPriceImport && !showApptImport && !copyExtrasFrom && !stockCountOpen && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
+      {(!tourOpen || tourHelp) && !whatsNew && !greeting && !showPriceImport && !showApptImport && !copyExtrasFrom && !stockCountOpen && <SupportChat lang={lang} c={c} accent={accent} isMobile={isMobile} />}
 
       {showApptImport && (
         <AfsprakenImport

@@ -1,5 +1,5 @@
 // Gaat elk scherm open, zonder fout? Grof, maar het vangt een kapotte versie.
-import { open, wacht } from "./lib.mjs";
+import { open, totdat, wacht } from "./lib.mjs";
 
 const TABS = ["dashboard", "agenda", "klanten", "kassa", "facturen", "analytics", "instellingen"];
 const heel = (t, p, naam) => p.evaluate(() => document.body.innerText).then((s) => t.goed(`${naam} gaat open`, s.trim().length > 120 && !/Er ging iets mis|Something went wrong/.test(s), s.slice(0, 160)));
@@ -46,10 +46,12 @@ export const delen = {
         const [h, p, m] = await maat("laptop", 1536, 695); t.goed("laptop: maat", Math.abs(m.telefoon - 240) <= 1 && m.balk && m.breed <= 0, JSON.stringify(m));
         const rust = async () => { let y = -1; for (let i = 0; i < 40; i++) { const n = await p.evaluate(() => scrollY); if (n === y && i > 3) return n; y = n; await wacht(120); } return y; };
         await p.click("[data-hero-how]"); await rust();
-        const naast = await p.evaluate(() => document.getElementById("how-it-works").getBoundingClientRect().top - document.querySelector(".atelier nav").getBoundingClientRect().bottom); t.goed("laptop: doorscrollen komt precies onder de balk uit", Math.abs(naast) <= 3, naast);
+        // Op een trage computer begint het doorscrollen later: wachten tot hij er is, dan kijken of hij daar blijft.
+        const afstand = () => p.evaluate(() => document.getElementById("how-it-works").getBoundingClientRect().top - document.querySelector(".atelier nav").getBoundingClientRect().bottom); await totdat(async () => Math.abs(await afstand()) <= 3, 10000); await rust();
+        const naast = await afstand(); t.goed("laptop: doorscrollen komt precies onder de balk uit", Math.abs(naast) <= 3, naast);
         const kaart = await p.$("[data-faq-card]"); await kaart.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" })); await wacht(900);
-        const k = await kaart.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top }; }); await p.mouse.move(k.x + 80, k.y + 16); await wacht(100);
-        const gloed = await kaart.evaluate((e) => [e.style.getPropertyValue("--mx"), e.style.getPropertyValue("--my")].map(parseFloat)); t.goed("laptop: gloed onder de muis", Math.abs(gloed[0] - 100) <= 2 && Math.abs(gloed[1] - 20) <= 2, gloed.join(" "));
+        const k = await kaart.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top }; }); await p.mouse.move(k.x + 80, k.y + 16);
+        const lees = () => kaart.evaluate((e) => [e.style.getPropertyValue("--mx"), e.style.getPropertyValue("--my")].map(parseFloat)); await totdat(async () => (await lees()).every((n) => n >= 0), 5000); const gloed = await lees(); t.goed("laptop: gloed onder de muis", Math.abs(gloed[0] - 100) <= 2 && Math.abs(gloed[1] - 20) <= 2, gloed.join(" "));
         const chat = await p.$$eval("body > div.vl-schaal > button", (l) => l.map((e) => Math.round(e.getBoundingClientRect().width))); t.goed("laptop: chatknop even klein als de rest", chat.join() === "42", chat.join());
         await p.$eval("[data-plan-compare-toggle]", (e) => { e.scrollIntoView({ block: "center", behavior: "instant" }); e.click(); }); await wacht(600);
         const v = await p.evaluate(() => { const a = document.querySelector("[data-plan-compare-overlay]").getBoundingClientRect(), d = document.querySelector("[data-plan-compare-dialog]").getBoundingClientRect(); return { dekt: a.left <= 0 && a.top <= 0 && a.right >= document.documentElement.clientWidth && a.bottom >= innerHeight, past: d.top >= 0 && d.bottom <= innerHeight, breed: Math.round(d.width) }; }); t.goed("laptop: vergelijkvenster dekt het scherm en past erin", v.dekt && v.past && v.breed === 656, JSON.stringify(v));
