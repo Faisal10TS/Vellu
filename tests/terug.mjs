@@ -97,9 +97,9 @@ export const delen = {
   "terug tijdens de rondleiding, als allereerste scherm": { doe: async (t) => {
     const h = await begin(t, { vooraf: (S) => { S.afspraken = []; } }), p = h.p, stap = () => p.evaluate(() => document.querySelector("[data-app-tour]")?.dataset.appTour ?? "weg");
     await h.druk("^Of bekijk eerst de rondleiding$", "[data-welcome-checklist] button"); await wacht(900); t.goed("rondleiding open", (await stap()) === "0", await stap());
-    for (let i = 0; i < 4; i++) { await p.keyboard.press("ArrowRight"); await wacht(350); } t.goed("bij de rest", (await stap()) === "4" && (await plek(p)) === "/owner owner:instellingen/salon 0", `${await stap()} ${await plek(p)}`);
-    await ga(p, -1); t.goed("terug: Klanten", (await stap()) === "3" && (await plek(p)) === "/owner owner:klanten 0", `${await stap()} ${await plek(p)}`);
-    for (let i = 0; i < 3; i++) await ga(p, -1); t.goed("terug tot het begin", (await stap()) === "0" && (await plek(p)) === "/owner owner:dashboard 0", `${await stap()} ${await plek(p)}`);
+    for (let i = 0; i < 6; i++) { await p.keyboard.press("ArrowRight"); await wacht(350); } t.goed("bij Instellingen", (await stap()) === "6" && (await plek(p)) === "/owner owner:instellingen/salon 0", `${await stap()} ${await plek(p)}`);
+    await ga(p, -1); t.goed("terug: Facturen", (await stap()) === "5" && (await plek(p)) === "/owner owner:facturen 0", `${await stap()} ${await plek(p)}`);
+    for (let i = 0; i < 5; i++) await ga(p, -1); t.goed("terug tot het begin", (await stap()) === "0" && (await plek(p)) === "/owner owner:dashboard 0", `${await stap()} ${await plek(p)}`);
     await ga(p, -1); t.goed("rondleiding dicht, nog in de app", (await stap()) === "weg" && (await plek(p)) === "/owner owner:dashboard 0", `${await stap()} ${await plek(p)}`);
     await ga(p, -1); t.goed("dan de homepage, ook echt in beeld", (await wordt(p, "homepage")) && (await plek(p)) === "/ - -", `${await beeld(p)} ${await plek(p)}`); await h.dicht();
   } },

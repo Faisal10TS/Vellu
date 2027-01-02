@@ -13,24 +13,25 @@ import { createPortal } from "react-dom";
 
 // Both the desktop sidebar and the mobile bottom bar carry the same data-tour
 // attributes, so one selector can match twice — take whichever is actually laid
-// out on screen. With `all` every visible match counts and the spotlight goes
-// around the lot (Analytics + Invoices + Settings in the sidebar).
-function visibleTargets(step) {
-  if (!step.target) return [];
+// out on screen.
+function visibleTarget(step) {
+  if (!step.target) return null;
   let nodes = [];
-  try { nodes = Array.from(document.querySelectorAll(step.target)); } catch { return []; }
-  nodes = nodes.filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
-  return step.all ? nodes : nodes.slice(0, 1);
+  try { nodes = Array.from(document.querySelectorAll(step.target)); } catch { return null; }
+  return nodes.find((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || null;
 }
-function rectOf(nodes) {
-  const rs = nodes.map((n) => n.getBoundingClientRect());
-  const top = Math.min(...rs.map((r) => r.top)), left = Math.min(...rs.map((r) => r.left));
-  return { top, left, width: Math.max(...rs.map((r) => r.right)) - left, height: Math.max(...rs.map((r) => r.bottom)) - top };
+// `clear`: something right next to the menu that the card talks about and so
+// shouldn't cover (the list of tabs in Settings).
+function rectOf(node, step) {
+  const { top, left, width, height, right } = node.getBoundingClientRect();
+  const o = step.clear && document.querySelector(step.clear)?.getBoundingClientRect();
+  return { top, left, width, height, clear: o && o.width > 0 && o.left >= right ? o.right : 0 };
 }
 
 const PAD = 6;          // spotlight breathing room around the target
 const GAP = 14;         // distance between spotlight and card
 const EDGE = 16;        // minimum distance to the viewport edge
+const DIM = "rgba(0,0,0,0.5)"; // light enough to see the page the card is about
 
 export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   const [i, setI] = useState(0);
@@ -38,6 +39,7 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   const [cardH, setCardH] = useState(190);
   const cardRef = useRef(null);
   const nextRef = useRef(null);
+  const since = useRef(0); // when this card appeared
   const step = steps[i] || steps[0];
   const L = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
   const last = i === steps.length - 1;
@@ -51,33 +53,33 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   useEffect(() => {
     let cancelled = false, tries = 0, raf = 0, to = 0;
     setRect(null);
+    since.current = Date.now();
     try { step.before && step.before(); } catch { /* navigation is best-effort */ }
 
     const measure = () => {
-      const els = visibleTargets(step);
-      if (!cancelled && els.length) setRect(rectOf(els));
+      const el = visibleTarget(step);
+      if (!cancelled && el) setRect(rectOf(el, step));
     };
 
     const find = () => {
       if (cancelled) return;
-      const el = visibleTargets(step)[0];
+      const el = visibleTarget(step);
       if (!el) {
         if (tries++ < 40) to = setTimeout(find, 25);
         return; // rect stays null → centred card, no spotlight
       }
       measure(); // show the spotlight straight away
       const r0 = el.getBoundingClientRect();
-      // The phone's bottom bar, its More menu and the help button are always on
-      // screen and sit outside the scroll area: scrollIntoView there could only
-      // shift the window.
-      if (!el.closest("[data-mobile-nav], [data-more-sheet], [data-tour=help]") && (r0.top < 90 || r0.bottom > window.innerHeight - 120)) {
+      // The phone's bottom bar and the help button are always on screen and sit
+      // outside the scroll area: scrollIntoView there could only shift the window.
+      if (!el.closest("[data-mobile-nav], [data-tour=help]") && (r0.top < 90 || r0.bottom > window.innerHeight - 120)) {
         try { el.scrollIntoView({ block: "center", behavior: "auto" }); } catch { /* older browsers */ }
         // Re-measure once the scroll has landed. rAF is the accurate signal,
         // but it never fires in a tab that isn't compositing — so never make
         // the spotlight depend on it alone.
         raf = requestAnimationFrame(measure);
         to = setTimeout(measure, 90);
-      }
+      } else if (step.clear) to = setTimeout(measure, 90); // its page is only just opening
     };
     find();
     return () => { cancelled = true; clearTimeout(to); cancelAnimationFrame(raf); };
@@ -85,13 +87,16 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
 
   // Keep the spotlight glued to its target while the page moves underneath.
   useEffect(() => {
+    let to = 0;
     const h = () => {
-      const els = visibleTargets(step);
-      if (els.length) setRect(rectOf(els));
+      const el = visibleTarget(step);
+      if (el) setRect(rectOf(el, step));
     };
-    window.addEventListener("resize", h);
+    // Turning an iPad swaps the sidebar for the bottom bar, just after the event.
+    const turned = () => { h(); clearTimeout(to); to = setTimeout(h, 150); };
+    window.addEventListener("resize", turned);
     window.addEventListener("scroll", h, true);
-    return () => { window.removeEventListener("resize", h); window.removeEventListener("scroll", h, true); };
+    return () => { clearTimeout(to); window.removeEventListener("resize", turned); window.removeEventListener("scroll", h, true); };
   }, [i, step.target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
@@ -131,7 +136,6 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   }, [i, last]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const vw = window.innerWidth, vh = window.innerHeight;
-  const pad = step.pad ?? PAD;
   const cardW = Math.min(370, vw - EDGE * 2);
 
   // Beside a sidebar item (so the card doesn't cover the rest of the menu),
@@ -139,11 +143,12 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
   // left (help button on a phone held sideways). Fits nowhere: as far from the
   // target as possible, never on top of its middle. Centred without a target.
   const beside = rect ? rect.left + rect.width + PAD + GAP : 0;
+  const past = rect?.clear ? rect.clear + GAP : 0;
   let cardStyle;
   if (!rect) {
     cardStyle = { left: Math.round((vw - cardW) / 2), top: Math.round(Math.max(EDGE, (vh - cardH) / 2)) };
   } else if (beside < vw * 0.4 && beside + cardW <= vw - EDGE) {
-    cardStyle = { left: Math.round(beside), top: Math.round(Math.max(EDGE, Math.min(rect.top - PAD, vh - cardH - EDGE))) };
+    cardStyle = { left: Math.round(past && past + cardW <= vw - EDGE ? past : beside), top: Math.round(Math.max(EDGE, Math.min(rect.top - PAD, vh - cardH - EDGE))) };
   } else {
     const below = rect.top + rect.height + PAD + GAP;
     const above = rect.top - PAD - GAP - cardH;
@@ -173,22 +178,23 @@ export default function AppTour({ steps, lang = "nl", c, accent, onFinish }) {
       {rect ? (
         <div style={{
           position: "fixed",
-          top: rect.top - pad, left: rect.left - pad,
-          width: rect.width + pad * 2, height: rect.height + pad * 2,
+          top: rect.top - PAD, left: rect.left - PAD,
+          width: rect.width + PAD * 2, height: rect.height + PAD * 2,
           borderRadius: step.round ? 999 : 16,
-          boxShadow: `0 0 0 9999px rgba(0,0,0,0.68), 0 0 0 2px ${accent}, 0 0 22px ${accent}66`,
+          boxShadow: `0 0 0 9999px ${DIM}, 0 0 0 2px ${accent}, 0 0 22px ${accent}66`,
           transition: "top .3s cubic-bezier(.4,0,.2,1), left .3s cubic-bezier(.4,0,.2,1), width .3s cubic-bezier(.4,0,.2,1), height .3s cubic-bezier(.4,0,.2,1)",
           pointerEvents: "none"
         }} />
       ) : (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.68)" }} />
+        <div style={{ position: "fixed", inset: 0, background: DIM }} />
       )}
 
       {/* Swallow clicks on the page behind — the tour drives navigation itself,
           so letting the owner click through would desync the steps. */}
       <div style={{ position: "fixed", inset: 0 }} onClick={(e) => e.stopPropagation()} />
-      {/* A card that says "tap here" has to work when you do. */}
-      {rect && step.onTap && <div data-tour-tap onClick={step.onTap} style={{ position: "fixed", top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2, borderRadius: step.round ? 999 : 16, cursor: "pointer" }} />}
+      {/* A card that says "tap here" has to work when you do. Not straight away: on a
+          phone this sits where Next was, so someone tapping through would hit it. */}
+      {rect && step.onTap && <div data-tour-tap onClick={() => { if (Date.now() - since.current > 700) step.onTap(); }} style={{ position: "fixed", top: rect.top - PAD, left: rect.left - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2, borderRadius: step.round ? 999 : 16, cursor: "pointer" }} />}
 
       <div
         ref={cardRef}

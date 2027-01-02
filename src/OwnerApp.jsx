@@ -16931,13 +16931,16 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     ["instellingen", "instellingen", t.settings]
   ];
 
-  // Rondleiding (korter sinds 02-01-2027: was 10 kaarten, zonder Kassa, en op de
-  // telefoon wees de helft naar niets). `before` zet de app op het goede scherm,
-  // `target` is een data-tour-plek in het zijmenu (computer) of de onderbalk
-  // (telefoon); AppTour pakt wat in beeld is en zet de kaart anders in het midden.
-  // Op de telefoon gaat bij "more" het Meer-menu echt open.
-  const tourGo = (v, { more = false, help = false } = {}) => () => { setView(v); setMoreOpen(more && isMobile); setTourHelp(help); };
+  // Rondleiding: één kaart per menu-onderdeel, met de echte pagina erachter.
+  // `before` zet de app op het goede scherm, `target` is een data-tour-plek in
+  // het zijmenu (computer) of de onderbalk (telefoon); AppTour pakt wat in beeld
+  // is en zet de kaart anders in het midden. Verandert het menu, dan dit ook.
+  const tourGo = (v, { help = false } = {}) => () => { setView(v); setMoreOpen(false); setTourHelp(help); };
   const tourL = (nl, en, es) => (lang === "nl" ? nl : lang === "es" ? es : en);
+  // Op de telefoon staan Analytics, Facturen en Instellingen onder Meer: dan wijst
+  // de kaart die knop aan en zegt dat erbij.
+  const tourRest = (k) => isMobile ? "[data-tour='nav-more']" : `[data-tour='nav-${k}']`;
+  const tourMeer = (nl, en, es) => isMobile ? tourL(" " + nl, " " + en, " " + es) : "";
   // Zoals het tabblad heet: op de telefoon staat daar de korte naam.
   const tourPlek = isMobile ? tourL("Abonnement", "Subscription", "Suscripción") : tourL("Abonnement & account", "Subscription & account", "Suscripción y cuenta");
   const tourSteps = [
@@ -16974,15 +16977,37 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
         "Anyone who books with you is added here automatically. You see every visit and keep your own notes. Already have a client list? You can import it.",
         "Quien reserva contigo se agrega aquí automáticamente. Ves todas las visitas y guardas tus propias notas. ¿Ya tienes una lista de clientes? Puedes importarla.")
     },
+    // Op Starter staat daar alleen de uitleg over Professional.
+    ...(isStarter ? [] : [{
+      key: "analytics", target: tourRest("analytics"), before: () => { tourGo("analytics")(); setAnalyticsTab("overview"); },
+      title: t.analytics,
+      body: tourL(
+        "Je omzet, je populairste behandelingen en wanneer het druk is. Hoe meer afspraken je afrondt, hoe meer je hier ziet.",
+        "Your revenue, your most popular treatments and when you're busy. The more appointments you complete, the more you see here.",
+        "Tus ingresos, tus tratamientos más populares y cuándo tienes más trabajo. Cuantas más citas finalizas, más ves aquí.")
+        + tourMeer("Je vindt dit onder Meer.", "You'll find this under More.", "Lo encuentras en Más.")
+    }]),
     {
-      key: "more", all: true, pad: isMobile ? 0 : undefined, before: tourGo("instellingen", { more: true }),
-      target: isMobile ? "[data-more-panel]" : (isStarter ? "" : "[data-tour='nav-analytics'], ") + "[data-tour='nav-facturen'], [data-tour='nav-instellingen']",
-      // Kort: op een kleine telefoon past de kaart anders niet boven het menu.
-      title: isMobile ? tourL("De rest staat onder Meer", "The rest is under More", "Lo demás está en Más") : tourL("De rest", "The rest", "Lo demás"),
+      key: "facturen", target: tourRest("facturen"), before: tourGo("facturen"),
+      title: t.invoices,
+      body: tourL(
+        "Rond je een afspraak af, dan staat de factuur hier klaar om naar je klant te mailen. Je downloadt hier ook je omzet voor je boekhouding.",
+        "Once you complete an appointment, its invoice is ready here to email to your client. You can also download your revenue for your bookkeeping.",
+        "Cuando finalizas una cita, la factura queda lista aquí para enviarla a tu cliente. También puedes descargar tus ingresos para tu contabilidad.")
+        // Op Starter is dit de eerste kaart die Meer noemt: dan geen "ook".
+        + (isStarter ? tourMeer("Je vindt dit onder Meer.", "You'll find this under More.", "Lo encuentras en Más.") : tourMeer("Ook dit staat onder Meer.", "This is under More too.", "También está en Más."))
+    },
+    {
+      // De namen zijn die van de tabbladen daar: op de telefoon de korte.
+      key: "instellingen", target: tourRest("instellingen"), clear: "[data-tour='settings-tabs']", before: () => { tourGo("instellingen")(); setSettingsTab("salon"); },
+      title: t.settings,
+      body: tourL("Hier maak je Vellu van jou.", "This is where you make Vellu yours.", "Aquí adaptas Vellu a tu salón.")
+        + tourMeer("Ook onder Meer.", "Under More as well.", "También en Más."),
       rows: [
-        ...(isStarter ? [] : [[t.analytics, tourL("wat je verdient", "what you earn", "lo que ganas")]]),
-        [t.invoices, tourL("van elke afgeronde afspraak", "for every completed appointment", "de cada cita finalizada")],
-        [t.settings, tourL("behandelingen, uren en team", "treatments, hours and team", "tratamientos, horario y equipo")],
+        [tourL("Salon", "Salon", "Salón"), tourL("je stijl, logo en boekingslink", "your style, logo and booking link", "tu estilo, logo y enlace de reservas")],
+        [isMobile ? tourL("Diensten", "Services", "Servicios") : tourL("Diensten & producten", "Services & products", "Servicios y productos"), tourL("je behandelingen en prijzen", "your treatments and prices", "tus tratamientos y precios")],
+        [tourL("Team", "Team", "Equipo"), tourL("je medewerkers", "your staff", "tus profesionales")],
+        [isMobile ? tourL("Planning", "Schedule", "Horario") : tourL("Planning & boekingen", "Schedule & bookings", "Horario y reservas"), tourL("je openingstijden en herinneringen", "your opening hours and reminders", "tu horario y los recordatorios")],
       ]
     },
     {
