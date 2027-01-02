@@ -3,5 +3,5 @@
   "private": true,
   "type": "module",
   "description": "Los van de app: Vercel installeert dit niet mee.",
-  "dependencies": { "puppeteer-core": "23.11.1" }
+  "dependencies": { "puppeteer-core": "26.3.0" }
 }
