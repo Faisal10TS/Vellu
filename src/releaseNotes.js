@@ -14,6 +14,23 @@
 
 export const RELEASES = [
   {
+    // 02-01-2027: Tammy Taylor Bonaire. Leden krijgen korting op wat ze
+    // doorverkopen, maar niet op cabineproducten op dezelfde factuur.
+    id: "2027-01-02a",
+    date: "2027-01-02",
+    title: { nl: "Korting per product", en: "Discount per product", es: "Descuento por producto" },
+    items: [
+      {
+        kind: "new", audience: ["owner"],
+        text: {
+          nl: "Geef je korting in de Kassa? Dan kies je nu per product of het meedoet. Handig als een klant wel korting krijgt op het ene product en niet op het andere. Op de bon en de factuur staat de korting onder het juiste product.",
+          en: "Giving a discount in Sales? You can now choose which products it applies to. Handy when a client gets a discount on one product but not on another. The receipt and invoice show the discount under the right product.",
+          es: "¿Haces un descuento en Caja? Ahora eliges a qué productos se aplica. Práctico cuando un cliente tiene descuento en un producto y en otro no. En el recibo y la factura, el descuento aparece debajo del producto correcto.",
+        },
+      },
+    ],
+  },
+  {
     // 01-01-2027: Tammy Taylor Bonaire. Het team zag in de Kassa niet dat je de
     // betaalwijze kiest en de factuur mailt; en de voorraad moest van 0 af aan.
     id: "2027-01-01a",

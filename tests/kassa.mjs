@@ -81,7 +81,48 @@ const vandaag = (apparaat, donker, accent) => async (t) => {
   await p.click(KNOP); await wacht(400); t.goed("terug naar vandaag, knop weg", !(await p.$(KNOP)) && /Vandaag/.test(await tekst(p, "[data-kassa-sold-nav]"))); await h.dicht();
 };
 
+// Korting per product: wie korting krijgt op wat ze doorverkoopt, betaalt cabineproducten gewoon vol.
+const korting = (apparaat, taal, donker) => async (t) => {
+  const W = { nl: ["Korting", "Geen korting", /Korting 25% op 2 van 3 producten/, "Afrekenen"], en: ["Discount", "No discount", /Discount 25% on 2 of 3 products/, "Checkout"] }[taal];
+  const h = await open(t, { scherm: "kassa", apparaat, taal, donker, vooraf: (S) => { S.producten[2].name_nl = S.producten[2].name_en = "Vitamine B met een heel erg lange naam, kristalhelder 210 gram"; S.rpc = { next_receipt_number: 7, next_invoice_number: 31 }; S.rijen = { ...S.rijen, appointments: [] }; S.antwoord = { "send-emails": { success: true } }; } }), p = h.p, rij = () => h.S.rijen.appointments.at(-1) || {};
+  const pak = async (...namen) => { for (const n of namen) { await p.evaluate((x) => [...document.querySelectorAll("[data-kassa-products] button")].find((b) => b.textContent.includes(x)).click(), n); await wacht(250); } }, druk = async (w) => { await p.$eval(w, (e) => { e.scrollIntoView({ block: "center" }); e.click(); }); await wacht(250); };
+  const open_ = async () => { await p.evaluate((w) => [...document.querySelectorAll("[data-kassa-cart] button")].find((b) => b.textContent.trim() === w).click(), W[0]); await wacht(350); }, pct = () => p.evaluate(() => [...document.querySelectorAll("[data-kassa-disc] button")].at(-1).click()), vul = async (s) => { await p.click("[data-kassa-disc] input", { clickCount: 3 }); await p.keyboard.press("Backspace"); if (s) await p.type("[data-kassa-disc] input", s); await wacht(250); };
+  const keus = () => p.$$eval("[data-kassa-line-disc]", (l) => l.map((e) => e.textContent.trim() + (e.getAttribute("aria-pressed") === "true" ? " aan" : " uit"))), totaal = async () => +/(\d+)[.,](\d\d)/.exec((await tekst(p, "[data-kassa-checkout]")).replace(",", "."))?.slice(1).join(".");
+
+  await pak("Handzeep"); await open_(); t.goed("kortingveld in beeld, niet achter het menu onderin", await p.$eval("[data-kassa-disc] input", (e) => { const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e === x; })); t.goed("één product: niets te kiezen", !(await keus()).length && !(await p.$("[data-kassa-disc-hint]")));
+  await pak("Wimperserum", "Vitamine B"); await pct(); await vul("25"); t.goed("drie producten, allemaal korting", (await keus()).join() === Array(3).fill(W[0] + " 25% aan").join(), (await keus()).join()); t.goed("25% van alles", (await totaal()) === 61.87, await totaal()); await h.plaat("korting-alles");
+  await druk("[data-kassa-line-disc=p001]"); t.goed("één product zonder korting", (await keus()).filter((x) => x === W[1] + " uit").length === 1 && (await totaal()) === 67.87, `${await keus()} ${await totaal()}`); t.goed("zegt op hoeveel producten", W[2].test(await tekst(p, MANDJE)), await tekst(p, "[data-kassa-disc-total]")); await p.$eval("[data-kassa-disc]", (e) => e.scrollIntoView({ block: "center" })); await wacht(200); await h.plaat("korting-deel");
+  t.goed("lange productnaam maakt het mandje niet breder dan het scherm", await p.$eval("[data-kassa-cart]", (e) => e.getBoundingClientRect().right <= innerWidth));
+  t.goed("knoppen passen", await p.$$eval("[data-kassa-line-disc]", (l) => l.every((e) => { const r = e.getBoundingClientRect(), k = e.closest("[data-kassa-cart]").getBoundingClientRect(); return r.left >= k.left && r.right <= k.right && e.scrollWidth <= e.clientWidth + 1; })) && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await druk("[data-kassa-line-disc=p006]"); await druk("[data-kassa-line-disc=p002]"); t.goed("nergens korting: volle prijs, en dat staat er", (await totaal()) === 82.5 && /geen enkel|No product/.test(await tekst(p, "[data-kassa-disc-hint]")), await totaal()); await druk("[data-kassa-line-disc=p006]"); await druk("[data-kassa-line-disc=p002]");
+  // Product eruit en er weer in: dan krijgt het gewoon weer korting.
+  const min = () => p.evaluate(() => { const r = document.querySelector("[data-kassa-line-disc=p001]").parentElement.parentElement; r.querySelectorAll("button")[1].click(); }); await min(); await wacht(250); t.goed("weg uit het mandje", (await keus()).length === 2); await pak("Wimperserum"); t.goed("opnieuw erin: weer korting", (await keus()).every((x) => x.endsWith("aan"))); await druk("[data-kassa-line-disc=p001]");
+
+  const mandje = await totaal(); await p.$eval("[data-kassa-email]", (e) => e.scrollIntoView({ block: "center" })); await p.type("[data-kassa-email]", "klant@example.test"); await druk("[data-kassa-checkout]"); await totdat(() => rij().invoice_sent === true, 9000); await wacht(500);
+  const wat = (rij().products || []).map((x) => `${x.kind === "discount" ? x.name + ">" + x.for : x.id} ${x.price}`).join(" | "), moet = `p001 24 | p006 37.5 | ${W[0]} 25%>p006 -9.38 | p002 21 | ${W[0]} 25%>p002 -5.25`;
+  t.goed("geboekt: korting onder de goede producten", wat.split(" | ").sort().join() === moet.split(" | ").sort().join() && /p006 37.5 \| \S+ 25%>p006/.test(wat) && /p002 21 \| \S+ 25%>p002/.test(wat), wat); t.goed("zelfde bedrag als in het mandje", rij().service_price === mandje && mandje === 67.87, `${rij().service_price} ${mandje}`);
+  const mail = (h.S.functies || []).filter((x) => x.naam === "send-emails" && x.wat.type === "invoice").at(-1)?.wat.booking; t.goed("factuurmail heeft dezelfde regels", mail?.items?.length === 5 && mail.items.filter((x) => x.name === W[0] + " 25%").length === 2 && Math.abs(mail.items.reduce((n, x) => n + x.price, 0) - 67.87) < 0.005, JSON.stringify(mail?.items)); t.goed("bevroren belasting telt op", Math.abs((rij().tax_snapshot?.grand_total || 0) - 67.87) < 0.005, JSON.stringify(rij().tax_snapshot?.grand_total));
+  t.goed("bedrag van de korting staat er netjes", /[−-]\$5[.,]25/.test(await tekst(p, MANDJE)) && !/\$[−-]/.test(await tekst(p, MANDJE)), await tekst(p, MANDJE)); t.goed("voorraad: alleen de drie producten", h.S.vragen.filter((x) => x.naam === "adjust_product_stock").length === 3); await h.plaat("korting-klaar");
+
+  // Volgende klant begint schoon. Alles aan = één regel, zoals het altijd was; een vast bedrag ook.
+  await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Volgende klant|Next customer/i.test(b.textContent)).click()); await wacht(400); await pak("Handzeep", "Wimperserum"); t.goed("volgende klant: geen korting meer", !(await p.$("[data-kassa-disc]")) && !(await keus()).length);
+  await open_(); await vul("10"); t.goed("vast bedrag", (await totaal()) === 51.5 && (await keus()).every((x) => x === W[0] + " aan"), `${await totaal()} ${await keus()}`); await druk("[data-kassa-checkout]"); await totdat(() => h.S.rijen.appointments.length === 2, 8000); await wacht(400);
+  const kort = rij().products.filter((x) => x.kind === "discount"); t.goed("alles korting: één regel onderaan", kort.length === 1 && kort[0].price === -10 && kort[0].name === W[0] && !kort[0].for && rij().products.at(-1) === kort[0] && rij().service_price === 51.5, JSON.stringify(rij().products));
+
+  // Klant ziet ervan af: product weg met de min-knop. De volgende betaalt gewoon de volle prijs.
+  await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Volgende klant|Next customer/i.test(b.textContent)).click()); await wacht(400); await pak("Handzeep"); await open_(); await pct(); await vul("25"); const met = await totaal();
+  await p.evaluate(() => [...document.querySelectorAll("[data-kassa-cart] button")].find((b) => /^(Eén minder|One less)$/.test(b.getAttribute("aria-label") || "")).click()); await wacht(300); await pak("Wimperserum");
+  t.goed("leeg mandje: korting weg voor de volgende klant", met === 28.12 && (await totaal()) === 24 && !(await p.$("[data-kassa-disc]")), `${met} ${await totaal()}`);
+
+  // Analytics: twee verkopen, vijf producten. De drie kortingsregels zijn geen verkochte producten.
+  await h.nav("analytics"); await totdat(() => p.$("[data-products-sold]"), 8000); const top = (await tekst(p, "[data-products-sold]")).replace(/\s+/g, " ");
+  t.goed("Analytics: korting telt niet als verkocht product", /(^|\D)5 (stuks|items)/i.test(top) && !/Korting|Discount/.test(top) && /Handzeep 2×/.test(top) && /Wimperserum 2×/.test(top), top); await p.$eval("[data-products-sold]", (e) => e.scrollIntoView({ block: "center" })); await wacht(300); await h.plaat("korting-analytics");
+  await h.dicht();
+};
+
 export const delen = {
+  "kassa: korting per product, laptop": { doe: korting("laptop", "nl") },
+  "kassa: korting per product, telefoon donker Engels": { doe: korting("iphone", "en", true) },
   "kassa: knop Vandaag in het overzicht, laptop donker": { doe: vandaag("laptop", true, "#FF9AC6") },
   "kassa: knop Vandaag in het overzicht, telefoon": { doe: vandaag("iphone", false, "#2F4A3C") },
   "kassa: tweede factuurprofiel en betaald betaalverzoek": { doe: profielen },

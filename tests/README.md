@@ -17,7 +17,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `boeken.mjs` | een klant boekt een afspraak; de website en losse pagina's |
 | `scanner.mjs` | barcodescanner en camera, op alle plekken en in alle bekende standen |
 | `tellen.mjs` | voorraad tellen, en dat bewerken, verkopen of een ander apparaat een telling niet wist |
-| `kassa.mjs` | betaalwijze kiezen en achteraf wijzigen, factuur mailen, op een saloncomputer die op slot staat |
+| `kassa.mjs` | korting per product, betaalwijze kiezen en achteraf wijzigen, factuur mailen, op een saloncomputer die op slot staat |
 | `nieuweversie.mjs` | Vellu openen terwijl er net een nieuwe versie live gaat: een onderdeel ontbreekt even, blijft weg, of de browser onthoudt dat het weg was. Ook iets kleins (scanner, Excel) dat niet laadt terwijl iemand werkt |
 | `medewerker.mjs` | de app van een teamlid: elk scherm gaat open, taal en licht of donker op telefoon en laptop |
 | `team.mjs` | medewerker bewerken: één Opslaan-knop, en niets gaat stil verloren |
@@ -31,7 +31,7 @@ Eén keer per computer: `npm ci --prefix tests` en `node tests/slot.mjs --aan`.
 | `nieuwsbrief.mjs` | de salon ziet wie de nieuwsbrief niet kreeg, de beheerder hoeveel er terugkwamen |
 | `mail.mjs` | mails die niet aankomen: het nakijken bij Resend (nagebouwd), de melding bij de afspraak en op het dashboard |
 | `beheer.mjs` | vellu.cc/admin: elke pagina gaat open, de links kloppen, en een salon uitzetten vraagt eerst (gegevens in `beheer-gegevens.mjs`) |
-| `reken.mjs` | barcodes vergelijken, belasting per land, automatisch betalen |
+| `reken.mjs` | barcodes vergelijken, korting per product, belasting per land, automatisch betalen |
 | `lib.mjs` | de verzonnen salon en de hulpjes om erdoorheen te klikken |
 
 ## Het slot

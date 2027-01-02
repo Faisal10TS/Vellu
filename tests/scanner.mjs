@@ -133,6 +133,7 @@ export const delen = {
     await azertyScan(p, "VB-731"); await azertyScan(p, "SKU 01"); await azertyScan(p, "SKU_10234"); t.goed("codes met weinig cijfers, een spatie of een liggend streepje", (await n(14)) === 1 && (await n(15)) === 1 && (await n(16)) === 1, await h.bon());
     // Cursor nog op de knop van een product: de Enter van de scanner mag die niet indrukken.
     await opKnop(p, "Lippotlood"); await azertyScan(p, "VB-731"); t.goed("cursor op een productknop", (await n(14)) === 2 && !/Lippotlood/.test(await h.bon()), await h.bon());
+    await opKnop(p, "Lippotlood"); await azertyScan(p, "SKU 01"); t.goed("spatie in de code drukt niet op die knop", (await n(15)) === 2 && !/Lippotlood/.test(await h.bon()), await h.bon());
     await azertyScan(p, KORT); t.goed("korte eigen code", (await h.inBon("Vitamine B")) === 1); await azertyScan(p, VREEMD2); t.goed("onbekende code gemeld in cijfers", (await h.melding()).includes("Onbekende barcode: " + VREEMD2), await h.melding()); t.goed("er kwam niets verkeerds bij", await leeg());
     const bon = await h.bon(); await p.click("[data-kassa-search]"); await azertyTyp(p, "crème à l'été", { scanner: "fr", tempo: 90 }); await wacht(500); t.goed("gewoon typen met accenten blijft staan", (await zoek()) === "crème à l'été", await zoek());
     await p.$eval("[data-kassa-search]", (e) => e.select()); await azertyTyp(p, "éàç", { scanner: "fr", tempo: 90 }); await enter(p); await wacht(500); t.goed("éàç en Enter voegt niets toe", (await h.bon()) === bon);

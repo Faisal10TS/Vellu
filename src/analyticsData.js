@@ -175,14 +175,19 @@ export function summarize(rows, from, to, ctx) {
       const items = Array.isArray(a.products) ? a.products : [];
       for (const it of items) {
         const q = parseInt(it?.qty) || 1, v = (parseFloat(it?.price) || 0) * q;
-        out.products += v; out.productItems += q;
-        const name = String(it?.name || "?");
-        const p = prod[name] || (prod[name] = { name, qty: 0, revenue: 0 });
-        p.qty += q; p.revenue += v;
+        // Korting en een ingewisselde kadobon zijn geen verkocht product: wel in
+        // het bedrag, niet in het aantal of de lijst (net als het verkooprapport).
+        const n = v < 0 || it?.kind === "voucher_redeem" ? 0 : q;
+        out.products += v; out.productItems += n;
+        if (n) {
+          const name = String(it?.name || "?");
+          const p = prod[name] || (prod[name] = { name, qty: 0, revenue: 0 });
+          p.qty += n; p.revenue += v;
+        }
         const sid = a.staff_id || "";
         const who = (sid && staffList.find(m => m.id === sid)?.name) || String(a.staff_name || "").split(",")[0].trim() || "";
         const g = prodStaff[who] || (prodStaff[who] = { name: who, qty: 0, revenue: 0 });
-        g.qty += q; g.revenue += v;
+        g.qty += n; g.revenue += v;
       }
       if (!sale) {
         out.visits++; out.visitRevenue += r; out.byDowVisits[dowOf(a.date)]++;

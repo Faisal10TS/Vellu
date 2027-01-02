@@ -29,6 +29,28 @@ export const delen = {
     is(A + " Chrome/143.0.0.0 Mobile Safari/537.36", "android chrome", 5); is(A + " Chrome/143.0.0.0 Safari/537.36", "android_tablet chrome", 5); is(A + " SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36", "android samsung", 5); is("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) " + K + " Chrome/143.0.0.0 Safari/537.36", "chromebook chrome"); is("Mozilla/5.0 (X11; Linux x86_64) " + K + " Chrome/143.0.0.0 Safari/537.36", "linux chrome"); is("Mozilla/5.0 (X11; Linux x86_64) " + K + " SamsungBrowser/28.0 Chrome/130.0.0.0 Safari/537.36", "android_tablet samsung", 5); is("", "other other");
     t.goed("geopend als app", deviceOf({ ua: M, standalone: true }).app === true && deviceOf({ ua: M }).app === false);
   } },
+  "korting per product in de Kassa": { chrome: false, doe: async (t) => {
+    const { saleDiscount, withDiscount, saleWhat } = await import("../src/saleDiscount.js"), { productReportData, discountOf } = await import("../src/reportData.js"), { receiptHTML } = await import("../src/productReport.js"), { computeTax, linesFromSale } = await import("../src/taxEngine.js");
+    const R = [{ id: "a", gross: 40 }, { id: "b", gross: 30 }, { id: "c", gross: 9.9 }], is = (wat, kreeg, moet) => t.goed(wat, JSON.stringify(kreeg) === JSON.stringify(moet), "kreeg " + JSON.stringify(kreeg));
+    is("25% op alles, zoals altijd", saleDiscount(R, "25", true).total, 19.98); is("25% zonder b", saleDiscount(R, "25", true, { b: true }).total, 12.48);
+    is("b krijgt niets", saleDiscount(R, "25", true, { b: true }).per.b, undefined); is("alles uit", saleDiscount(R, "25", true, { a: true, b: true, c: true }).total, 0);
+    is("vast bedrag nooit meer dan wat korting krijgt", saleDiscount(R, "50", false, { a: true, b: true }).total, 9.9); is("leeg, letters en min", [saleDiscount(R, "", true).total, saleDiscount(R, "x", false).total, saleDiscount(R, "-5", false).total], [0, 0, 0]); is("150% is 100%", saleDiscount(R, "150", true).total, 79.9);
+    // Honderden mandjes: de delen tellen precies op, geen regel krijgt meer dan hij kost, en alles aan = het oude rekenwerk.
+    let fout = ""; for (let i = 1; i <= 600 && !fout; i++) {
+      const L = Array.from({ length: 1 + (i % 7) }, (_, k) => ({ id: "r" + k, gross: ((i * 37 + k * 411) % 9000) / 100 + 0.05 })), skip = Object.fromEntries(L.filter((_, k) => (i >> k) & 1).map((l) => [l.id, true])), pct = i % 2 === 0, raw = pct ? (i % 101) : (i % 90) + 0.35;
+      const d = saleDiscount(L, String(raw), pct, skip), som = Math.round(Object.values(d.per).reduce((n, x) => n + x, 0) * 100) / 100; if (som !== d.total) fout = `${i}: delen ${som}, totaal ${d.total}`;
+      if (L.some((l) => (d.per[l.id] || 0) > l.gross + 1e-9 || (skip[l.id] && d.per[l.id]))) fout = `${i}: regel krijgt te veel`;
+      const sub = L.reduce((n, l) => n + l.gross, 0), oud = +Math.min(Math.max(0, pct ? Math.round(+(sub * raw).toFixed(6)) / 100 : raw), sub).toFixed(2); if (saleDiscount(L, String(raw), pct).total !== oud) fout = `${i}: ${saleDiscount(L, String(raw), pct).total} was ${oud}`;
+    } t.goed("600 mandjes kloppen op de cent", !fout, fout);
+    const P = [{ id: "a", name: "Lak", price: 20, qty: 2 }, { id: "b", name: "Cabinecrème", price: 30, qty: 1 }, { id: "c", name: "Vijl", price: 9.9, qty: 1 }], alles = withDiscount(P, saleDiscount(R, "25", true), "nl"), deel = withDiscount(P, saleDiscount(R, "25", true, { b: true }), "nl");
+    is("alles: één regel onderaan", alles.map((x) => x.name + " " + x.price), ["Lak 20", "Cabinecrème 30", "Vijl 9.9", "Korting -19.98"]); is("per product eronder", deel.map((x) => x.name + " " + x.price), ["Lak 20", "Korting 25% -10", "Cabinecrème 30", "Vijl 9.9", "Korting 25% -2.48"]);
+    is("een kadobon krijgt nooit korting", withDiscount([...P, { id: "giftcard", kind: "voucher_sale", name: "Kadobon", price: 50, qty: 1 }], saleDiscount(R, "10", true, { b: true }), "es").map((x) => x.name), ["Lak", "Descuento 10%", "Cabinecrème", "Vijl", "Descuento 10%", "Kadobon"]);
+    is("op één regel", saleWhat(deel), "Lak ×2, Cabinecrème, Vijl, Korting 25%"); is("oude verkoop blijft gelijk", saleWhat(alles), "Lak ×2, Cabinecrème, Vijl, Korting");
+    const rij = { id: "x1", date: "2027-01-02", time: "10:00", is_sale: true, service_price: 67.42, products: deel, payment_method: "pin" }, D = productReportData({ appointments: [rij], cfg: { registered: true, productRate: 21, serviceRate: 21, showTax: true, showTaxInternal: true }, lang: "nl" });
+    is("rapport: korting is één rij, drie artikelen plus één extra lak", [D.products.find((x) => x.name === "Korting")?.revenue, D.totalQty, Math.round(D.totalRevenue * 100) / 100], [-12.48, 4, 67.42]); is("omzetrapport ziet de hele korting", discountOf(rij).amount, 12.48);
+    const T = computeTax(linesFromSale(rij), { registered: true, productRate: 21, serviceRate: 21, showTax: true }); is("belasting over het bedrag na korting", [T.taxableGross, T.grandTotal, T.lines.length], [67.42, 67.42, 5]);
+    const bon = receiptHTML({ salon: { name: "Voorbeeld" }, sale: rij, lang: "nl", taxCfg: {} }).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); t.goed("op de bon staat de korting onder het product", /2 x Lak .?40,00 Korting 25% -.?10,00 Cabinecrème .?30,00 Vijl .?9,90 Korting 25% -.?2,48/.test(bon), bon.slice(0, 300));
+  } },
   "belasting per land": { chrome: false, doe: script("scripts/tax-engine-check.mjs") },
   "automatisch betalen": { chrome: false, doe: script("src/autopay.test.mjs") },
 };

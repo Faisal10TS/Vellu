@@ -11,6 +11,7 @@
 // diensten belast, doorverkochte producten niet; NL: 9% en 21%), en een
 // ingewisselde kadobon verlaagt het ontvangen bedrag maar niet de grondslag.
 
+import { reportName, saleWhat } from "./saleDiscount.js";
 import { computeTax, linesFromSale, cfgFromSnapshot } from "./taxEngine.js";
 
 const s = (v) => (v === null || v === undefined ? "" : String(v));
@@ -222,7 +223,6 @@ export function productReportData({ appointments, cfg, lang = "nl" }) {
     const prods = Array.isArray(a.products) ? a.products : [];
     if (!prods.length) continue;
     let rowRevenue = 0, rowQty = 0;
-    const names = [];
     const staff = s(a.staff_name || "").split(",")[0].trim();
     // Geen betaalwijze = "Later / factuur", niet "in de salon".
     const pm = a.payment_method || "later";
@@ -234,10 +234,9 @@ export function productReportData({ appointments, cfg, lang = "nl" }) {
       // geld (er kwam minder binnen) maar is geen verkocht stuk.
       const counts = rev >= 0 && it.kind !== "voucher_redeem";
       rowRevenue += rev; rowQty += counts ? qty : 0;
-      names.push(qty > 1 ? `${s(it.name)} ×${qty}` : s(it.name));
-      const p = byProduct.get(s(it.name)) || { qty: 0, revenue: 0 };
+      const p = byProduct.get(reportName(it)) || { qty: 0, revenue: 0 };
       p.qty += counts ? qty : 0; p.revenue += rev;
-      byProduct.set(s(it.name), p);
+      byProduct.set(reportName(it), p);
       items.push({
         date: a.date, time: a.time || "", name: s(it.name), qty, price, amount: rev,
         kind: it.kind === "voucher_redeem" ? "voucher" : (it.kind === "voucher_sale" || it.id === "giftcard") ? "voucher_issue" : "product",
@@ -279,7 +278,7 @@ export function productReportData({ appointments, cfg, lang = "nl" }) {
     totalRevenue += rowRevenue; totalQty += rowQty;
     lines.push({
       date: a.date, time: a.time || "",
-      what: names.join(", "),
+      what: saleWhat(prods),
       staff,
       paymentMethod: pm,
       pay: payLabel(a.payment_method, lang),

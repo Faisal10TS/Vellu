@@ -48,6 +48,7 @@ import { unseenReleases, LATEST_RELEASE_ID, seenKey } from "./releaseNotes.js";
 import PushSettingsCard from "./PushSettings.jsx";
 // Belastingmotor: de enige plek waar netto/belasting wordt uitgerekend. Klein
 // genoeg om gewoon mee te bundelen — jsPDF blijft lazy.
+import { saleDiscount, withDiscount, saleWhat, pctText } from "./saleDiscount.js";
 import { computeTax, linesFromSale, buildSnapshot, taxForSale, cfgFromSnapshot } from "./taxEngine.js";
 
 // PDF generator is lazy-loaded on first use — see RevenueReportBlock.download().
@@ -11697,6 +11698,15 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
   // productregel zodat bon én belastinggrondslag vanzelf kloppen.
   const [kassaDiscount, setKassaDiscount] = useState("");
   const [kassaDiscountPct, setKassaDiscountPct] = useState(false);
+  // Producten in het mandje die géén korting krijgen, { [id]: true }.
+  const [kassaDiscSkip, setKassaDiscSkip] = useState({});
+  // Mandje leeg = korting weg, hoe het ook leeg raakte (min-knop, of een product
+  // bij een afspraak). Anders krijgt de volgende klant ongemerkt dezelfde korting.
+  const kassaLeeg = !Object.values(productSaleSel).some(q => q > 0);
+  useEffect(() => {
+    if (!kassaLeeg) return;
+    setKassaDiscount(""); setKassaDiscountPct(false); setKassaDiscSkip({}); setKassaDiscOpen(false);
+  }, [kassaLeeg]);
   // Reschedule modal state — holds the appointment being moved, or null.
   const [rescheduling, setRescheduling] = useState(null);
   const [qrOpen, setQrOpen] = useState(false);
@@ -14348,7 +14358,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       toast.show(lang === "nl" ? "Controleer het e-mailadres van de klant" : lang === "es" ? "Revisa el correo electrónico del cliente" : "Check the client's email address", "error");
       return;
     }
-    const items = sel.map(([pid, qty]) => {
+    let items = sel.map(([pid, qty]) => {
       const p = (salonData.products || []).find(x => x.id === pid);
       return p ? { id: p.id, name: prodName(p), price: parseFloat(p.price) || 0, qty } : null;
     }).filter(Boolean);
@@ -14390,16 +14400,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       createdVoucherId = vRow ? vRow.id : null;
       items.push({ id: "giftcard", kind: "voucher_sale", voucher_id: vRow ? vRow.id : null, name: `${lang === "nl" ? "Kadobon" : lang === "es" ? "Tarjeta regalo" : "Gift card"} ${voucherCode}`, price: voucherAmt, qty: 1 });
     }
-    // Korting: % rekent over het productsubtotaal (zonder kadobonverkoop),
-    // een bedrag is erop gemaximeerd. Als negatieve regel in items zodat de
-    // bon 'm toont en linesFromSale → computeTax de grondslag mee verlaagt.
-    const prodSubtotal = items.filter(it => it.kind !== "voucher_sale").reduce((s, it) => s + it.price * it.qty, 0);
-    const rawKorting = parseFloat(kassaDiscount) || 0;
-    let kortingAmt = kassaDiscountPct ? Math.round(prodSubtotal * rawKorting) / 100 : rawKorting;
-    kortingAmt = +Math.min(Math.max(0, kortingAmt), prodSubtotal).toFixed(2);
-    if (kortingAmt > 0) {
-      items.push({ id: "discount", kind: "discount", name: lang === "nl" ? "Korting" : lang === "es" ? "Descuento" : "Discount", price: -kortingAmt, qty: 1 });
-    }
+    // Korting: % rekent over de producten die korting krijgen (zonder
+    // kadobonverkoop), een bedrag is daarop gemaximeerd. Als negatieve regel(s)
+    // in items zodat de bon 'm toont en linesFromSale → computeTax de grondslag
+    // mee verlaagt. Zelfde rekenwerk als het mandje: src/saleDiscount.js.
+    const korting = saleDiscount(items.filter(it => !it.kind).map(it => ({ id: it.id, gross: it.price * it.qty })), kassaDiscount, kassaDiscountPct, kassaDiscSkip);
+    const kortingAmt = korting.total;
+    items = withDiscount(items, korting, lang);
     const saleTotal = items.reduce((s, it) => s + it.price * it.qty, 0);
     // Kadobon inwisselen. De omzet is al geboekt toen de bon VERKOCHT werd, dus
     // dit deel mag niet nog een keer meetellen: het komt als negatieve regel in
@@ -14533,7 +14540,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
       // Op rekening: meteen in de lijst Nog te ontvangen, zonder herladen.
       if (isOpenReceivable(data)) setReceivables(r => [...r.filter(x => x.id !== data.id), data]);
       if (onAccount) toast.show(`${lang === "nl" ? "Op rekening gezet" : lang === "es" ? "Puesto a cuenta" : "Put on account"} · ${fmtAmt(cur, netTotal)}`);
-      setProductSaleFor(null); setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaVoucher(""); setRedeemVoucher(null); setRedeemCode(""); setKassaDiscount(""); setKassaDiscountPct(false);
+      setProductSaleFor(null); setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaVoucher(""); setRedeemVoucher(null); setRedeemCode(""); setKassaDiscount(""); setKassaDiscountPct(false); setKassaDiscSkip({});
       setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false);
       // Bevestiging in beeld houden: bedrag, betaalwijze en knoppen voor de bon.
       setLastSale(data);
@@ -17637,7 +17644,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                 {lines.map((it, i) => (
                   <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12, padding: "5px 0", borderBottom: i < lines.length - 1 ? `1px solid ${c.border}` : "none", color: amt(it) < 0 ? c.success : c.text }}>
                     <span style={{ minWidth: 0 }}>{(parseInt(it.qty) || 1) > 1 ? `${it.qty}× ` : ""}{it.name}</span>
-                    <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, amt(it))}</span>
+                    <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{amt(it) < 0 ? "−" : ""}{fmtAmt(cur, Math.abs(amt(it)))}</span>
                   </div>
                 ))}
                 <div style={{ marginTop: 10, paddingTop: 8, borderTop: `1px solid ${c.border}` }}>
@@ -18565,7 +18572,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       // Verse verkoop: ook korting, een gekoppelde kadobon en de
                       // bevestiging van de vorige klant weg — anders betaalde
                       // klant B met de kadobon van een afgebroken verkoop van A.
-                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setView("kassa"); } }] : []),
+                      onClick: () => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setKassaDiscSkip({}); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setView("kassa"); } }] : []),
                     { key: "preview", icon: "eye", label: isMobile ? L("Bekijk", "Preview", "Ver") : L("Bekijk boekingspagina", "View booking page", "Ver página de reservas"), title: L("Open je boekingspagina in een nieuw tabblad", "Open your booking page in a new tab", "Abre tu página de reservas en una pestaña nueva"), onClick: () => window.open(`/${salonData.id}`, "_blank", "noopener,noreferrer") },
                     { key: "copy", icon: copied ? "check" : "link", label: copied ? t.copied : (isMobile ? L("Kopieer link", "Copy link", "Copiar enlace") : L("Kopieer boekingslink", "Copy booking link", "Copiar enlace de reservas")), title: L("Kopieer de link naar je boekingspagina", "Copy the link to your booking page", "Copiar el enlace a tu página de reservas"), onClick: copyLink },
                     // Live telefoon-agenda: springt naar de abonnements-kaart in
@@ -18607,11 +18614,11 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
             const voucherAmt = parseFloat(kassaVoucher) || 0;
             const items = sel.map(([pid, qty]) => { const p = activeProducts.find(x => x.id === pid) || (salonData.products || []).find(x => x.id === pid); return p ? { p, qty } : null; }).filter(Boolean);
             const gross = items.reduce((s, it) => s + (parseFloat(it.p.price) || 0) * it.qty, 0) + voucherAmt;
-            // Kortingpreview: zelfde regels als completeWalkinSaleInner —
-            // alleen over het productdeel, % afgerond op centen, gemaximeerd.
-            const prodSub = gross - voucherAmt;
+            // Kortingpreview: dezelfde functie als completeWalkinSaleInner, dus
+            // alleen over het productdeel en de producten die korting krijgen.
             const rawK = parseFloat(kassaDiscount) || 0;
-            const discountPreview = +Math.min(Math.max(0, kassaDiscountPct ? Math.round(prodSub * rawK) / 100 : rawK), prodSub).toFixed(2);
+            const korting = saleDiscount(items.map(({ p, qty }) => ({ id: p.id, gross: (parseFloat(p.price) || 0) * qty })), kassaDiscount, kassaDiscountPct, kassaDiscSkip);
+            const discountPreview = korting.total;
             // Een ingewisselde kadobon betaalt hooguit het hele (gekorte) mandje.
             const redeemPreview = redeemVoucher ? Math.min(redeemVoucher.remaining, gross - discountPreview) : 0;
             const tot = +(gross - discountPreview - redeemPreview).toFixed(2);
@@ -18811,7 +18818,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                           {lines.map((it, i) => (
                             <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, padding: "3px 0", color: (parseFloat(it.price) || 0) < 0 ? c.success : c.textSub }}>
                               <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(parseInt(it.qty) || 1) > 1 ? `${it.qty}× ` : ""}{it.name}</span>
-                              <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ((parseFloat(it.price) || 0) * (parseInt(it.qty) || 1)))}</span>
+                              <span style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{(parseFloat(it.price) || 0) < 0 ? "−" : ""}{fmtAmt(cur, Math.abs((parseFloat(it.price) || 0) * (parseInt(it.qty) || 1)))}</span>
                             </div>
                           ))}
                         </div>
@@ -18838,14 +18845,32 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   const needsEmail = walkinPay === "request" || walkinPay === "account";
                   const showRedeem = kassaRedeemOpen || !!redeemVoucher;
                   const showDisc = kassaDiscOpen || rawK > 0;
+                  // Per product kiezen: zodra er iets te kiezen valt. Ook als er
+                  // één product overblijft dat op "Geen korting" staat.
+                  const pickDisc = showDisc && (items.length > 1 || korting.partial);
+                  const pctTxt = pctText(korting, lang);
                   return (<>
                     {items.length === 0 && voucherAmt <= 0 && (
                       <div style={{ fontSize: 11, color: c.textMuted, padding: "10px 0" }}>{L("Tik producten aan of scan ze — ze verschijnen hier.", "Tap or scan products — they show up here.", "Toca o escanea productos — aparecen aquí.")}</div>
                     )}
                     {items.map(({ p, qty }) => (
                       <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: `1px solid ${c.border}` }}>
-                        <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prodName(p)}</div>
-                        <button type="button" aria-label={L("Eén minder", "One less", "Uno menos")} onClick={() => setProductSaleSel(s => ({ ...s, [p.id]: Math.max(0, qty - 1) }))} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>−</button>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12, color: c.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prodName(p)}</div>
+                          {pickDisc && (() => {
+                            const on = !kassaDiscSkip[p.id];
+                            return (
+                              <button type="button" data-kassa-line-disc={p.id} aria-pressed={on} aria-label={L(`Korting op ${prodName(p)}`, `Discount on ${prodName(p)}`, `Descuento en ${prodName(p)}`)}
+                                onClick={() => setKassaDiscSkip(s => { const n = { ...s }; if (on) n[p.id] = true; else delete n[p.id]; return n; })}
+                                style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 5, padding: isMobile ? "7px 11px" : "4px 9px", borderRadius: 6, cursor: "pointer", fontSize: 10, fontWeight: 600, fontFamily: "inherit", whiteSpace: "nowrap",
+                                  background: on ? `${accent}18` : "transparent", border: `1px solid ${on ? accent : c.inputBorder}`, color: on ? c.text : c.textMuted }}>
+                                {on && <NavIcon name="check" size={10} color={accent} />}
+                                {on ? `${L("Korting", "Discount", "Descuento")}${pctTxt}` : L("Geen korting", "No discount", "Sin descuento")}
+                              </button>
+                            );
+                          })()}
+                        </div>
+                        <button type="button" aria-label={L("Eén minder", "One less", "Uno menos")} onClick={() => { setProductSaleSel(s => ({ ...s, [p.id]: Math.max(0, qty - 1) })); if (qty <= 1) setKassaDiscSkip(s => { const n = { ...s }; delete n[p.id]; return n; }); }} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>−</button>
                         <span style={{ minWidth: 14, textAlign: "center", fontSize: 12, fontWeight: 600 }}>{qty}</span>
                         <button type="button" aria-label={L("Eén meer", "One more", "Uno más")} onClick={() => setProductSaleSel(s => ({ ...s, [p.id]: Math.min(20, qty + 1) }))} style={{ width: 22, height: 22, borderRadius: "50%", border: `1px solid ${accent}66`, background: "transparent", color: accent, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 }}>+</button>
                         <span style={{ width: 58, textAlign: "right", fontSize: 12, color: accent, fontVariantNumeric: "tabular-nums" }}>{fmtAmt(cur, ((parseFloat(p.price) || 0) * qty))}</span>
@@ -18862,7 +18887,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     {(items.length > 0 || voucherAmt > 0) && (!showRedeem || (!showDisc && items.length > 0)) && (
                       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 10 }}>
                         {!showRedeem && <button type="button" style={linkBtn} onClick={() => setKassaRedeemOpen(true)}>{plusIco}{L("Kadobon inwisselen", "Redeem gift card", "Canjear tarjeta")}</button>}
-                        {!showDisc && items.length > 0 && <button type="button" style={linkBtn} onClick={() => setKassaDiscOpen(true)}>{plusIco}{L("Korting", "Discount", "Descuento")}</button>}
+                        {!showDisc && items.length > 0 && <button type="button" style={linkBtn} onClick={() => { setKassaDiscOpen(true); setTimeout(() => document.querySelector("[data-kassa-disc]")?.scrollIntoView({ block: isMobile ? "center" : "nearest" }), 60); }}>{plusIco}{L("Korting", "Discount", "Descuento")}</button>}
                       </div>
                     )}
                     {(items.length > 0 || voucherAmt > 0) && showRedeem && (
@@ -18896,7 +18921,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                       </div>
                     )}
                     {items.length > 0 && showDisc && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
+                      <div data-kassa-disc style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
                         <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: c.textLabel, flex: 1 }}>{L("Korting", "Discount", "Descuento")}</span>
                         {[[false, cur], [true, "%"]].map(([pct, sym]) => (
                           <button type="button" key={sym} onClick={() => setKassaDiscountPct(pct)} aria-pressed={kassaDiscountPct === pct}
@@ -18908,6 +18933,13 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                         <input className="input-field" type="number" min="0" step="0.01" max={kassaDiscountPct ? 100 : undefined} value={kassaDiscount} onChange={e => setKassaDiscount(e.target.value)} placeholder="0" style={{ width: 74, fontSize: 12, padding: "7px 10px", borderRadius: 10, textAlign: "right" }} />
                       </div>
                     )}
+                    {pickDisc && (
+                      <div data-kassa-disc-hint style={{ fontSize: 10, color: korting.count ? c.textMuted : c.warning, marginTop: 6, lineHeight: 1.45 }}>
+                        {korting.count
+                          ? L("Geen korting op een product? Tik bij dat product op Korting.", "No discount on a product? Tap Discount next to that product.", "¿Un producto sin descuento? Toca Descuento en ese producto.")
+                          : L("Nu krijgt geen enkel product korting.", "No product gets the discount now.", "Ahora ningún producto tiene descuento.")}
+                      </div>
+                    )}
                     {(redeemPreview > 0 || discountPreview > 0) && (
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textMuted, marginTop: 12 }}>
                         <span>{L("Subtotaal", "Subtotal", "Subtotal")}</span>
@@ -18916,7 +18948,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     )}
                     {discountPreview > 0 && (
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: c.textMuted, marginTop: 2 }}>
-                        <span>{L("Korting", "Discount", "Descuento")}{kassaDiscountPct && rawK > 0 ? ` (${rawK}%)` : ""}</span>
+                        <span data-kassa-disc-total>{L("Korting", "Discount", "Descuento")}{pctTxt}{korting.partial ? L(` op ${korting.count} van ${items.length} producten`, ` on ${korting.count} of ${items.length} products`, ` en ${korting.count} de ${items.length} productos`) : ""}</span>
                         <span style={{ fontVariantNumeric: "tabular-nums" }}>−{fmtAmt(cur, discountPreview)}</span>
                       </div>
                     )}
@@ -19148,7 +19180,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     </div>
                   ) : rows.map(a => {
                     const amt = linesSum(a);
-                    const what = (a.products || []).map(it => (parseInt(it.qty) || 1) > 1 ? `${it.name} ×${it.qty}` : it.name).join(", ");
+                    const what = saleWhat(a.products);
                     return (
                       <div key={a.id} role="button" tabIndex={0}
                         onClick={() => { setSaleDeleteArm(false); setSaleDetail(a); }}
@@ -19248,7 +19280,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                     )}
                   </div>
                   {kassaTab === "overview" && !pcLocked ? overview : (<>
-                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.4fr 1fr", gap: 14, alignItems: "start" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1.4fr) minmax(0, 1fr)", gap: 14, alignItems: "start" }}>
                       {productsCard}
                       {cartCard}
                     </div>
@@ -20665,7 +20697,7 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
                   {salonData.plan === "professional" && (salonData.products || []).some(p => p.active) && (
                     <button className="btn-ghost" style={{ flexShrink: 0, padding: "12px 16px", borderStyle: "dashed", borderColor: `${accent}44`, color: accent, display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center" }}
                       title={lang === "nl" ? "Product verkopen zonder afspraak (walk-in)" : lang === "es" ? "Vender producto sin cita (walk-in)" : "Sell a product without an appointment (walk-in)"}
-                      onClick={() => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setView("kassa"); }}>
+                      onClick={() => { setProductSaleSel({}); setWalkinName(""); setWalkinEmail(""); setWalkinStaff(""); setWalkinPay("pin"); setKassaCashIn(""); setKassaSearch(""); setKassaVoucher(""); setKassaDiscount(""); setKassaDiscountPct(false); setKassaDiscSkip({}); setRedeemVoucher(null); setRedeemCode(""); setLastSale(null); setKassaTab("sell"); setKassaGiftOpen(false); setKassaRedeemOpen(false); setKassaDiscOpen(false); setView("kassa"); }}>
                       <NavIcon name="kassa" size={13} color="currentColor" /> {lang === "nl" ? "Verkoop" : lang === "es" ? "Venta" : "Sale"}
                     </button>
                   )}

@@ -816,7 +816,7 @@ export default function AnalyticsView({ salonData, appts, lang, c, accent, isMob
             ) : svcTop.map((s, i) => <ServiceRow key={s.key} s={s} svc={s.svc} max={svcTop[0].count} last={i === svcTop.length - 1} c={c} accent={accent} cur={cur} categories={salonData.categories} />)}
           </div>
           {isPro && curS.productList.length > 0 && (
-            <div style={card}>
+            <div style={card} data-products-sold>
               <CardHead title={tx.productsSold} sub={tx.itemsN(curS.productItems)} c={c} />
               {curS.productList.slice(0, 5).map((p, i) => (
                 <div key={p.name} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, paddingTop: i ? 10 : 0, marginTop: i ? 10 : 0, borderTop: i ? `1px solid ${c.border}` : "none" }}>
