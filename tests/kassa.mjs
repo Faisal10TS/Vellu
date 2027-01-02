@@ -1,7 +1,7 @@
 // Kassa: betaalwijze en factuur, zoals het team hem ziet op een saloncomputer
 // die op slot staat (daar zijn Facturen en Overzicht dicht).
 import { createHash } from "node:crypto";
-import { open, totdat, wacht } from "./lib.mjs";
+import { afspraak, open, totdat, wacht } from "./lib.mjs";
 
 const tekst = (p, w) => p.$eval(w, (e) => e.innerText.replace(/\s+/g, " "));
 const MANDJE = "[data-kassa-cart]";
@@ -120,7 +120,33 @@ const korting = (apparaat, taal, donker) => async (t) => {
   await h.dicht();
 };
 
+// Klant A legt een kadobon neer en ziet ervan af. Klant B mag daar nooit mee betalen.
+const kadobon = (apparaat) => async (t) => {
+  const h = await open(t, { scherm: "kassa", apparaat, vooraf: (S) => { S.rpc = { next_receipt_number: 7 }; S.rijen = { ...S.rijen, appointments: [afspraak()], gift_vouchers: [{ id: "v1", owner_id: S.uid, code: "GIFT-AAAA", amount: 100, remaining: 100, active: true }] }; } }), p = h.p, bon = () => h.S.rijen.gift_vouchers[0].remaining, verkopen = () => h.S.rijen.appointments.filter((a) => a.is_sale);
+  const pak = async (...namen) => { for (const n of namen) { await p.evaluate((x) => [...document.querySelectorAll("[data-kassa-products] button")].find((b) => b.textContent.includes(x)).click(), n); await wacht(250); } }, knop = async (w) => { await p.evaluate((w) => [...document.querySelectorAll("[data-kassa-cart] button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === w).click(), w); await wacht(300); };
+  const weg = async (naam) => { await p.evaluate((x) => [...document.querySelectorAll("[data-kassa-cart] button[aria-label='Eén minder']")].find((b) => b.parentElement.textContent.includes(x)).click(), naam); await wacht(300); }, vast = async () => /GIFT-AAAA/.test(await tekst(p, MANDJE));
+  const koppel = async () => { await knop("Kadobon inwisselen"); await p.type("[data-kassa-cart] input[placeholder='Code van de kadobon']", "GIFT-AAAA"); await knop("Toepassen"); await totdat(vast, 5000); };
+
+  await pak("Handzeep"); await koppel(); t.goed("kadobon gekoppeld", (await vast()) && /Nog te betalen \$0,00/i.test((await tekst(p, MANDJE)).replace(/\s+/g, " ")), await tekst(p, MANDJE));
+  await weg("Handzeep"); await pak("Wimperserum"); t.goed("min-knop: bon weg bij de volgende klant", !(await vast()) && /\$24,00/.test(await tekst(p, "[data-kassa-checkout]")), await tekst(p, MANDJE)); await h.plaat("kadobon-weg");
+  const al = verkopen().length; await p.$eval("[data-kassa-checkout]", (e) => e.click()); await totdat(() => verkopen().length === al + 1, 8000); await wacht(400); const rij = verkopen().at(-1); t.goed("volle prijs geboekt, saldo van de bon niet aangeraakt", rij.service_price === 24 && rij.products.length === 1 && bon() === 100, `${JSON.stringify(rij.products)} saldo ${bon()}`);
+
+  // Zolang er nog iets te betalen is, blijft de bon juist staan.
+  await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Volgende klant").click()); await wacht(400); await pak("Handzeep", "Wimperserum"); await koppel(); await weg("Handzeep"); t.goed("één van twee producten weg: bon blijft", (await vast()) && /Wimperserum/.test(await tekst(p, MANDJE)), await tekst(p, MANDJE));
+  await pak("Kadobon"); await p.evaluate(() => [...document.querySelectorAll("button[aria-pressed]")].find((b) => /^\$\s?50/.test(b.textContent.trim())).click()); await wacht(300); await weg("Wimperserum"); t.goed("alleen nog een kadobon in de verkoop: bon blijft", await vast(), await tekst(p, MANDJE));
+  await knop("Kadobon weghalen"); await pak("Handzeep"); t.goed("ook die weg: bon ook weg", !(await vast()) && /\$37,50/.test(await tekst(p, "[data-kassa-checkout]")), await tekst(p, MANDJE));
+
+  // Andere route: tussendoor een product bij een afspraak verkopen.
+  await koppel(); await h.nav("agenda"); const tas = () => p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /Product verkopen (bij deze|— komt)/.test(x.title || "") && x.offsetParent); b?.click(); return !!b; });
+  if (!(await tas())) { await p.evaluate(() => [...document.querySelectorAll("*")].reverse().find((x) => x.children.length === 0 && /Testklant/.test(x.textContent))?.click()); await wacht(900); t.goed("tasje bij de afspraak", await tas()); }
+  await wacht(500); await p.keyboard.press("Escape"); await wacht(300); await p.evaluate(() => { const d = [...document.querySelectorAll("button[aria-label]")].filter((b) => /^Sluiten$/.test(b.getAttribute("aria-label")) && b.offsetParent).pop(); d?.click(); }); await wacht(400);
+  await h.nav("kassa"); await pak("Handzeep"); t.goed("via een afspraak: bon weg", !(await vast()) && /\$37,50/.test(await tekst(p, "[data-kassa-checkout]")), await tekst(p, MANDJE)); t.goed("saldo nog steeds heel", bon() === 100, bon());
+  await h.dicht();
+};
+
 export const delen = {
+  "kassa: kadobon blijft niet hangen, laptop": { doe: kadobon("laptop") },
+  "kassa: kadobon blijft niet hangen, telefoon": { doe: kadobon("iphone") },
   "kassa: korting per product, laptop": { doe: korting("laptop", "nl") },
   "kassa: korting per product, telefoon donker Engels": { doe: korting("iphone", "en", true) },
   "kassa: knop Vandaag in het overzicht, laptop donker": { doe: vandaag("laptop", true, "#FF9AC6") },

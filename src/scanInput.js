@@ -155,8 +155,9 @@ export function useScannerKeys({ enabled, takes, onScan }) {
         clear(); return;
       }
       // Een spatie midden in een scan ("SKU 01") drukt anders op de knop waar de
-      // cursor nog op staat: een product te veel, of ineens geen korting.
-      if (e.key === " " && buf && e.timeStamp - at <= SCAN_GAP && !fieldOf(document.activeElement)) e.preventDefault();
+      // cursor nog op staat: een product te veel, of ineens geen korting. Ook niet
+      // doorgeven: onze schakelaars luisteren zelf naar de spatie.
+      if (e.key === " " && buf && e.timeStamp - at <= SCAN_GAP && !fieldOf(document.activeElement)) { e.preventDefault(); e.stopPropagation(); }
       if (e.key.length === 1 && !e.ctrlKey) { add(e.key, e.timeStamp, usKey(e)); return; }
       clear();
     };

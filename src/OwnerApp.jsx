@@ -11707,6 +11707,14 @@ function OwnerApp({ user, onLogout, lang, setLang, salons = {}, onSalonUpdate })
     if (!kassaLeeg) return;
     setKassaDiscount(""); setKassaDiscountPct(false); setKassaDiscSkip({}); setKassaDiscOpen(false);
   }, [kassaLeeg]);
+  // Zelfde voor een gekoppelde kadobon: die bleef onzichtbaar hangen, en dan
+  // betaalde de volgende klant met de bon van de vorige. Wordt er nog een
+  // kadobon verkocht, dan blijft hij staan: ook die mag je met een bon betalen.
+  const kassaNiets = kassaLeeg && !(parseFloat(kassaVoucher) > 0);
+  useEffect(() => {
+    if (!kassaNiets) return;
+    setRedeemVoucher(null); setRedeemCode(""); setKassaRedeemOpen(false);
+  }, [kassaNiets, redeemVoucher]);
   // Reschedule modal state — holds the appointment being moved, or null.
   const [rescheduling, setRescheduling] = useState(null);
   const [qrOpen, setQrOpen] = useState(false);
